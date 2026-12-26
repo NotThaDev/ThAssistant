@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tha face mock-up</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1c1c1f; color: #eee; font: 14px system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 24px 0 12px; }
+  p { margin: 0 0 12px; color: #bbb; }
+  label { margin-right: 16px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  figure { margin: 0; }
+  figcaption { margin-top: 6px; color: #bbb; }
+  svg { display: block; width: 320px; height: 240px; border: 1px solid #000; }
+</style>
+<h1>Tha on the board, 320×240</h1>
+<p>Only rounded rectangles, circular arcs and lines, so LVGL can draw all of it. Flat colors, no gradients.</p>
+<label><input type="radio" name="bg" value="screen" checked> A: the logo (screen on dark)</label>
+<label><input type="radio" name="bg" value="full"> B: the whole display is the face</label>
+<label><input type="checkbox" id="anim" checked> animate</label>
+
+<h2>Demo: sleeps, wakes, listens, thinks, flips, answers</h2>
+<div class="grid" id="demo"></div>
+<h2>States</h2>
+<div class="grid" id="states"></div>
+<h2>Expressions (show_face, while Tha speaks)</h2>
+<div class="grid" id="faces"></div>
+<h2>Messages under the face</h2>
+<div class="grid" id="texts"></div>
+
+<script>
+const C = { amethyst: '#7C3AED', lilac: '#C4B5FD', mist: '#F5F0FF', ink: '#1E1038', halo: '#F0AE00',
+            error: '#FDA29B', off: '#8B8499' };
+
+// The three drawing primitives, one per LVGL object type.
+const rect = (x, y, w, h, r, fill) =>
+  `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${Math.min(r, w / 2, h / 2)}" fill="${fill}"/>`;
+const line = (pts, color, width) =>
+  `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+// Circular arc (lv_arc), angles in degrees, clockwise from 3 o'clock.
+const arc = (cx, cy, r, a0, a1, color, width) => {
+  const p = a => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+  return `<path d="M${p(a0)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${p(a1)}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;
+};
+
+// The halo is a polyline: LVGL has no elliptic arc.
+function halo(cx, cy, rx, ry, width, color, tilt = 0) {
+  const t = tilt * Math.PI / 180, pts = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = i / 48 * 2 * Math.PI, x = rx * Math.cos(a), y = ry * Math.sin(a);
+    pts.push([(cx + x * Math.cos(t) - y * Math.sin(t)).toFixed(1), (cy + x * Math.sin(t) + y * Math.cos(t)).toFixed(1)]);
+  }
+  return line(pts, color, width);
+}
+
+// Two tapered horns: three lines of decreasing width.
+function horns(cx, t) {
+  const grow = Math.min((t % 6) * 3, 1), wig = Math.sin(t * 14) * 1.5;
+  return [-1, 1].map(s => {
+    const p = [[cx + s * 58, 56], [cx + s * 78, 42], [cx + s * 84, 24], [cx + s * (76 + wig), 8]]
+      .map(([x, y]) => [x, 56 - (56 - y) * grow]);
+    return line(p.slice(0, 2), C.error, 20) + line(p.slice(1, 3), C.error, 13) + line(p.slice(2), C.error, 7);
+  }).join('');
+}
+
+// The demo tells one short conversation and starts again.
+function demo(t) {
+  const k = t % 14;
+  if (k < 4) return { state: 'sleeping' };
+  if (k < 7) return { state: 'listening' };
+  if (k < 9) return { state: 'thinking' };
+  if (k < 9.8) return { state: 'speaking', face: 'happy', flip: (k - 9) / 0.8 };
+  if (k < 12.5) return { state: 'speaking', face: 'happy' };
+  return { state: 'idle' };
+}
+
+function frame(cfg, t, bg) {
+  const { state, face = 'neutral', text = '', flip = null } = cfg.demo ? demo(t) : cfg;
+  const cx = 160, cy = 124;            // center of the face
+  const eyeY = cy - 14, dx = 40, mouthY = cy + 40;
+  const M = C.mist;
+  let out = `<rect width="320" height="240" fill="${bg === 'full' ? C.amethyst : C.ink}"/>`;
+  if (bg === 'screen') out += rect(cx, cy, 196, 142, 38, C.amethyst);
+
+  // Halo (or horns): each state has its own move
+  const talk = Math.abs(Math.sin(t * 9) * Math.sin(t * 3.7));   // fake voice level
+  const sleeping = state === 'sleeping';
+  if (state === 'disconnected') out += halo(cx + 8, 32, 54, 15, 11, C.off, 14);
+  else if (face === 'angry') out += horns(cx, t);
+  else {
+    let y = 28, rx = 54, ry = 15, w = 11, tilt = 0;
+    if (state === 'idle') { y += Math.sin(t * 1.6) * 3; tilt = Math.sin(t * 0.8) * 3; }
+    if (sleeping) { y = 40 + Math.sin(t * 1.2) * 3; tilt = -12; }             // slips down and breathes
+    if (state === 'listening') {                                             // rings spread out
+      const k = (t * 1.1) % 1;
+      if (k < 0.7) out += halo(cx, 28, 54 + k * 46, 15 + k * 12, 6 * (1 - k), C.lilac);
+      w = 12 + Math.sin(t * 7) * 2;
+    }
+    if (flip !== null) {                                                     // coin flip: the answer is ready
+      y -= Math.sin(flip * Math.PI) * 10;
+      ry = 15 * Math.cos(flip * Math.PI * 4);
+    } else if (state === 'speaking') {
+      if (face === 'neutral') y += talk * 4;
+      if (face === 'happy') { y -= Math.abs(Math.sin(t * 6)) * 9; tilt = Math.sin(t * 6) * 9; }
+      if (face === 'sad') { y = 42; rx = 48; tilt = -16; }
+      if (face === 'surprised') { const k = Math.min((t % 2.5) * 4, 1); y -= Math.sin(k * Math.PI) * 14; rx += Math.sin(k * Math.PI) * 8; }
+    }
+    out += halo(cx, y, rx, ry, w, C.halo, tilt);
+    if (state === 'thinking') {                                              // a spark runs around the ring
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const a = t * 5 + i * 0.13;
+        pts.push([cx + rx * Math.cos(a), y + ry * Math.sin(a)]);
+      }
+      out += line(pts, C.mist, 7);
+    }
+  }
+  const eyes = (w, h, ox = 0, oy = 0) =>
+    [-1, 1].forEach(s => out += rect(cx + s * dx + ox, eyeY + oy, w, h, w / 2, M));
+  const smile = (w = 0) => out += arc(cx, mouthY - 22, 30 + w, 55, 125, M, 10);
+  const blink = (t % 4) > 3.85 ? 0.12 : 1;
+
+  if (state === 'idle') { eyes(28, 52 * blink); smile(); }
+  else if (state === 'listening') { eyes(34, 62); out += arc(cx, mouthY - 14, 20, 55, 125, M, 9); }
+  else if (state === 'thinking') {
+    eyes(26, 40, Math.sin(t * 2.2) * 12, -12);
+    out += rect(cx, mouthY, 30, 9, 5, M);
+  } else if (sleeping) {
+    [-1, 1].forEach(s => out += arc(cx + s * dx, eyeY - 8, 18, 40, 140, M, 9));
+    const d = 12 + (Math.sin(t * 1.2) + 1) * 3;
+    out += rect(cx, mouthY, d, d, d / 2, M);
+    [0, 1, 2].forEach(i => {                                  // z z z drifting up
+      const k = (t * 0.35 + i / 3) % 1, z = 5 + k * 7, x = 262 + k * 26, y = 100 - k * 66;
+      out += line([[x - z, y - z], [x + z, y - z], [x - z, y + z], [x + z, y + z]], C.lilac, 4);
+    });
+  } else if (state === 'error') {
+    [-1, 1].forEach(s => {
+      const x = cx + s * dx;
+      out += line([[x - 13, eyeY - 13], [x + 13, eyeY + 13]], M, 10) + line([[x - 13, eyeY + 13], [x + 13, eyeY - 13]], M, 10);
+    });
+    const w = [];
+    for (let i = 0; i <= 24; i++) w.push([cx - 36 + i * 3, mouthY + Math.sin(i / 24 * 4 * Math.PI) * 6]);
+    out += line(w, M, 8);
+  } else if (state === 'disconnected') {
+    [-1, 1].forEach(s => out += line([[cx + s * dx - 15, eyeY + 4], [cx + s * dx + 15, eyeY + 4]], M, 9));
+    out += rect(cx, mouthY, 40, 9, 5, M);
+  } else if (state === 'speaking') {
+    if (face === 'angry') {
+      eyes(28, 32, 0, 6);
+      [-1, 1].forEach(s => out += line([[cx + s * 16, eyeY - 8], [cx + s * 62, eyeY - 30]], M, 10));
+      const h = 12 + talk * 18;                               // gritted teeth
+      out += rect(cx, mouthY, 66, h, 8, M);
+      for (const x of [-16, 0, 16]) out += line([[cx + x, mouthY - h / 2], [cx + x, mouthY + h / 2]], C.amethyst, 3);
+    }
+    if (face === 'neutral') { eyes(28, 52 * blink); out += rect(cx, mouthY, 48 - talk * 8, 10 + talk * 24, 17, M); }
+    if (face === 'happy') {
+      [-1, 1].forEach(s => out += arc(cx + s * dx, eyeY + 10, 20, 215, 325, M, 12));
+      out += arc(cx, mouthY - 24, 34, 45, 135, M, 11 + talk * 17);   // a grin that opens
+    }
+    if (face === 'sad') {
+      eyes(28, 36, 0, 8);
+      [-1, 1].forEach(s => out += line([[cx + s * 22, eyeY - 30], [cx + s * 56, eyeY - 18]], M, 7));
+      if (talk < 0.25) out += arc(cx, mouthY + 30, 30, 240, 300, M, 10);
+      else out += rect(cx, mouthY + 4, 30, 8 + talk * 16, 12, M);
+    }
+    if (face === 'surprised') {
+      eyes(40, 40 + 16 * blink);
+      const d = 28 + talk * 10;
+      out += rect(cx, mouthY + 2, d, d, d / 2, M);
+    }
+  }
+
+  if (text) {
+    const color = state === 'error' ? C.error : M;   // error on amethyst is too weak, see variant B
+    const c = bg === 'full' ? M : color;
+    // Warning triangle next to error texts: never color alone.
+    const warn = state === 'error' || state === 'disconnected';
+    const lines = text.split('\n');
+    lines.forEach((l, i) => out += `<text x="${warn && i === 0 ? 170 : 160}" y="${(lines.length > 1 ? 213 : 224) + i * 19}" text-anchor="middle" font-size="16" fill="${c}" font-family="system-ui, sans-serif">${l}</text>`);
+    if (warn) {
+      const tw = lines[0].length * 7.6, x = 170 - tw / 2 - 16, y = lines.length > 1 ? 207 : 218;
+      out += line([[x, y - 8], [x + 9, y + 7], [x - 9, y + 7], [x, y - 8]], c, 2) + line([[x, y - 2], [x, y + 1]], c, 2) + line([[x, y + 4], [x, y + 4]], c, 2);
+    }
+  }
+  return out;
+}
+
+const panels = [];
+function add(id, caption, cfg) {
+  const fig = document.createElement('figure');
+  fig.innerHTML = `<svg viewBox="0 0 320 240" role="img" aria-label="${caption}"></svg><figcaption>${caption}</figcaption>`;
+  document.getElementById(id).append(fig);
+  panels.push([fig.firstChild, cfg]);
+}
+add('demo', 'A whole conversation', { demo: true });
+add('states', 'Idle: slow blink, halo floats', { state: 'idle' });
+add('states', 'Sleeping: after a minute of idle', { state: 'sleeping' });
+add('states', 'Listening: wider eyes, halo sends rings', { state: 'listening' });
+add('states', 'Thinking: eyes move, a spark runs on the halo', { state: 'thinking' });
+add('states', 'Speaking: mouth moves', { state: 'speaking' });
+add('states', 'Error: crossed eyes, wavy mouth', { state: 'error', text: 'API key missing' });
+add('states', 'Disconnected: eyes closed, gray halo tilted', { state: 'disconnected', text: "Can't reach the server" });
+for (const face of ['neutral', 'happy', 'sad', 'surprised', 'angry']) add('faces', face, { state: 'speaking', face });
+add('texts', 'Pairing', { state: 'idle', text: 'Pairing code: 482 913\ntype it in the web page' });
+add('texts', 'Wi-Fi setup', { state: 'idle', text: 'Join the Wi-Fi network\nXiaozhi-A1B2' });
+
+const anim = document.getElementById('anim');
+anim.checked = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t = 0, last = 0;
+function tick(now) {
+  if (anim.checked) t += Math.min(now - last, 100) / 1000;
+  last = now;
+  const bg = document.querySelector('[name=bg]:checked').value;
+  for (const [svg, cfg] of panels) svg.innerHTML = frame(cfg, t, bg);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</html>

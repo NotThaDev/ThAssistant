@@ -9,3 +9,4 @@ samples/
 *.m4a
 node_modules/
 server/web/dist/
+firmware/.build/

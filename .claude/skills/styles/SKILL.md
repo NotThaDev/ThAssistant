@@ -67,11 +67,14 @@ Export other formats from the SVG instead of redrawing it. After a change, look 
 
 ## Tha's face
 
-Every version of Tha has the halo. The states differ by eyes and movement, not only by color, so they can be told apart at a glance and by people who do not see colors well.
+Every version of Tha has the halo. The only exception is the angry expression, where two horns replace it. The states differ by eyes and movement, not only by color, so they can be told apart at a glance and by people who do not see colors well.
+
+The approved reference for the board is [face-mockup.html](../../../docs/assets/face-mockup.html).
 
 | State | When |
 |---|---|
 | Idle | Waiting for the wake word |
+| Sleeping | Idle for a minute |
 | Listening | The user is speaking |
 | Thinking | Waiting for the answer |
 | Speaking | Tha is answering |
