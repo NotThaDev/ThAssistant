@@ -24,7 +24,7 @@ Goal: configure Tha from the browser and see history, usage and warnings. Builds
 |---|---|
 | **Status** | DB, LLM key, time of the latest answer; warning when the key is missing or unreadable |
 | **Settings** | language, provider, model, API key, weather city |
-| **History** | conversations by device, newest first, with the tools used; "load older" |
+| **History** | conversations, newest first, with the tools used; "load older". Each device has its own conversation, so a device menu appears when there are two or more |
 | **Usage** | requests and tokens today and in the last 30 days, estimated cost, requests left today |
 
 A warning banner is visible on every tab when there is no usable API key.
@@ -60,7 +60,7 @@ A warning banner is visible on every tab when there is no usable API key.
   | Voice | one sentence synthesized in the saved language, not played. Fails if the audio is empty |
 
   It normally costs two LLM requests, three at most, not counting network retries. The page says so next to the button, and it starts only on click. The requests count in Usage, but the question is not saved in History. One run at a time: a second one gets 409. Speech recognition is not covered, since it needs a recording.
-- **Weather city**: search through Open-Meteo geocoding, asked in Italian because it matches both Italian and English names, the user picks a result; name, latitude and longitude are saved together. Without a DB value, `.env` is used.
+- **Weather city**: the field shows the current city. To change it, type another name and search through Open-Meteo geocoding, asked in Italian because it matches both Italian and English names, then pick a result; a typed name alone is not saved, because it has no coordinates. Name, latitude and longitude are saved together. Without a DB value, `.env` is used.
 
 ## API
 All under `/api`, JSON, session cookie required except for `login`.
