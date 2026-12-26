@@ -45,6 +45,11 @@ class SettingsIn(BaseModel):
     weather: WeatherIn | None = None
 
 
+class ModelsIn(BaseModel):
+    base_url: str
+    api_key: str | None = None
+
+
 class ConnectionIn(BaseModel):
     base_url: str
     model: str
@@ -175,7 +180,7 @@ async def put_settings(body: SettingsIn) -> dict:
     return await _settings_body()
 
 
-async def _check_models(url: str, model: str, key: str | None) -> str:
+async def _fetch_models(url: str, key: str | None) -> tuple[str, list[str]]:
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     params = None
     host = urlsplit(url).hostname
@@ -187,13 +192,21 @@ async def _check_models(url: str, model: str, key: str | None) -> str:
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
             resp = await client.get(f"{url}/models", headers=headers, params=params)
         if resp.status_code in (401, 403) or (resp.status_code == 400 and host == GEMINI_HOST):
-            return "key_rejected"
+            return "key_rejected", []
         if resp.status_code != 200:
-            return "unreachable"
-        ids = {m["id"] for m in resp.json()["data"]}
+            return "unreachable", []
+        entries = list(resp.json()["data"] or [])
     except Exception as e:  # never log the URL or headers: only the exception type
-        log.warning("connection test failed: %s", type(e).__name__)
-        return "unreachable"
+        log.warning("model list failed: %s", type(e).__name__)
+        return "unreachable", []
+    ids = [m.get("id") for m in entries if isinstance(m, dict)]
+    return "ok", [i for i in ids if isinstance(i, str) and _valid_model(i)]
+
+
+async def _check_models(url: str, model: str, key: str | None) -> str:
+    result, ids = await _fetch_models(url, key)
+    if result != "ok":
+        return result
 
     def name(model_id: str) -> str:
         return model_id.removeprefix("models/").removesuffix(":latest")
@@ -212,6 +225,20 @@ async def test_connection(body: ConnectionIn) -> dict:
         raise _invalid(["api_key"])
     key = body.api_key or await key_for(url)  # a typed key is sent only to the URL it was typed for
     return {"result": await _check_models(url, body.model.strip(), key), "key_sent": bool(key)}
+
+
+@router.post("/models")  # POST: a typed key must not end up in a URL
+async def list_models(body: ModelsIn) -> dict:
+    url = _clean_url(body.base_url)
+    if url is None:
+        raise _invalid(["base_url"])
+    if body.api_key and not KEY_RE.fullmatch(body.api_key):
+        raise _invalid(["api_key"])
+    key = body.api_key or await key_for(url)
+    result, ids = await _fetch_models(url, key)
+    if urlsplit(url).hostname == GEMINI_HOST:
+        ids = [i.removeprefix("models/") for i in ids]
+    return {"result": result, "models": sorted(set(ids))[:500], "key_sent": bool(key)}
 
 
 @router.post("/test")

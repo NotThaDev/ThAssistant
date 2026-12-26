@@ -264,6 +264,35 @@ async def test_key_never_in_responses_or_logs(client, monkeypatch, caplog):
     assert SECRET not in caplog.text
 
 
+async def test_models_come_from_the_provider(client, monkeypatch):
+    await login(client)
+    data = [{"id": "b"}, {"id": "a"}, {"id": "a"}, {"id": 5}, {"id": ""}, {}, None, "x"]
+    seen = mock_http(monkeypatch, lambda request: httpx.Response(200, json={"data": data}))
+
+    async def models(**body) -> dict:
+        return (await client.post("/api/models", headers=ORIGIN, json=body)).json()
+
+    assert await models(base_url="https://foreign.example/v1") == {"result": "ok", "models": ["a", "b"], "key_sent": False}
+    assert "authorization" not in seen[-1].headers
+    typed = await models(base_url="https://foreign.example/v1", api_key="typed-key-1")
+    assert seen[-1].headers["authorization"] == "Bearer typed-key-1"
+    assert typed["key_sent"] and "typed-key-1" not in str(typed)
+    assert await models(base_url="ftp://x") == {"error": "invalid_input", "fields": ["base_url"]}
+
+    data[:] = [{"id": "models/gemini-x"}]
+    assert (await models(base_url="https://generativelanguage.googleapis.com/v1beta/openai/"))["models"] == ["gemini-x"]
+
+
+async def test_models_when_the_provider_refuses_or_is_down(client, monkeypatch):
+    await login(client)
+    answer = {"status": 401}
+    mock_http(monkeypatch, lambda request: httpx.Response(answer["status"]))
+    for status, result in ((401, "key_rejected"), (500, "unreachable")):
+        answer["status"] = status
+        r = await client.post("/api/models", headers=ORIGIN, json={"base_url": "https://env.example/v1"})
+        assert r.json() == {"result": result, "models": [], "key_sent": True}
+
+
 async def test_city_search(client, monkeypatch):
     await login(client)
     assert (await client.get("/api/cities?q=a")).json() == {"error": "invalid_input", "fields": ["q"]}

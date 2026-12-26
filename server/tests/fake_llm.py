@@ -41,7 +41,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") == WRONG_KEY:
             return self._send(401, {"error": {"message": "invalid api key"}})
         if self.path == "/v1/models":
-            return self._send(200, {"object": "list", "data": [{"id": "fake-model", "object": "model"}]})
+            return self._send(200, {"object": "list", "data": [
+                {"id": i, "object": "model"} for i in ("fake-model", "fake-model-2")]})
         self._send(404, {"error": {"message": "not found"}})
 
     def do_POST(self):

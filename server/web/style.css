@@ -284,7 +284,8 @@ button:disabled {
   gap: 8px;
 }
 
-.row > input {
+.row > input,
+.row > select {
   flex: 1 1 200px;
   width: auto;
 }
@@ -409,4 +410,10 @@ th {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Dots for a key in use must be as readable as typed ones. */
+#api-key::placeholder {
+  color: inherit;
+  opacity: 1;
 }

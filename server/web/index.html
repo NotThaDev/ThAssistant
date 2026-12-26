@@ -90,8 +90,15 @@
 
         <div class="field">
           <label for="model">Model</label>
-          <input id="model" type="text" list="model-suggestions" autocapitalize="off" autocomplete="off" spellcheck="false" aria-describedby="err-model">
-          <datalist id="model-suggestions"></datalist>
+          <div class="row">
+            <select id="model" aria-describedby="model-status err-model"></select>
+            <button type="button" id="refresh-models" class="secondary">Refresh list</button>
+          </div>
+          <div id="model-custom-field" class="field" hidden>
+            <label for="model-custom">Model name</label>
+            <input id="model-custom" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" aria-describedby="err-model">
+          </div>
+          <p id="model-status" class="hint" role="status"></p>
           <p id="err-model" class="field-error" hidden></p>
         </div>
 

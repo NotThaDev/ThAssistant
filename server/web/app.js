@@ -50,12 +50,15 @@ const FIELDS = {
   'weather.city': { input: null, err: 'err-weather', text: 'Pick a city from the search results.' },
 };
 
+const OTHER = '__other__'; // select value for "Other…": the name is typed by hand
+
 const state = {
   signedIn: false,
   status: null,
   settings: null,
   presets: [],
   baseline: null,
+  models: [], // listed by the provider in the form
   pendingCity: null,
   nextBefore: null,
   fullRunning: false,
@@ -284,7 +287,7 @@ function readForm() {
   return {
     language: $('language').value,
     base_url: $('base-url').value,
-    model: $('model').value,
+    model: getModel(),
     api_key: $('api-key').value.trim(),
   };
 }
@@ -309,6 +312,70 @@ function providerFor(url) {
   const u = normalizeUrl(url);
   const hit = state.presets.find((p) => normalizeUrl(p.base_url) === u);
   return hit ? hit.id : 'custom';
+}
+
+function getModel() {
+  return $('model').value === OTHER ? $('model-custom').value.trim() : $('model').value;
+}
+
+// The chosen model is always an option, so loading a list never changes the choice.
+function renderModels(chosen) {
+  const select = $('model');
+  const option = (value, text = value) => {
+    const o = make('option', text);
+    o.value = value;
+    return o;
+  };
+  const group = (label, models) => {
+    const g = make('optgroup');
+    g.label = label;
+    g.append(...models.map((m) => option(m)));
+    return g;
+  };
+  const preset = presetById($('provider').value);
+  const recommended = (preset && preset.models) || [];
+  const others = state.models.filter((m) => !recommended.includes(m));
+  const nodes = [];
+  if (!chosen) nodes.push(option('', 'Choose a model'));
+  else if (chosen !== OTHER && !recommended.includes(chosen) && !others.includes(chosen)) nodes.push(option(chosen));
+  if (recommended.length) nodes.push(group('Recommended', recommended));
+  if (others.length) nodes.push(group('From the provider', others));
+  nodes.push(option(OTHER, 'Other…'));
+  select.replaceChildren(...nodes);
+  select.value = chosen;
+  $('model-custom-field').hidden = chosen !== OTHER;
+}
+
+// A typed key is sent only when asked: after a provider change it may belong to the previous one.
+async function loadModels({ typedKey = false } = {}) {
+  const current = ticket('models');
+  const btn = $('refresh-models');
+  const out = $('model-status');
+  const f = readForm();
+  const body = { base_url: normalizeUrl(f.base_url) };
+  if (typedKey && f.api_key) body.api_key = f.api_key;
+  if (!body.base_url) {
+    say(out, '', '');
+    busy(btn, false);
+    return;
+  }
+  busy(btn, true);
+  say(out, 'info', 'Loading models…');
+  try {
+    const r = await api('POST', '/api/models', body);
+    if (!current()) return;
+    state.models = Array.isArray(r.models) ? r.models.filter((m) => typeof m === 'string') : [];
+    renderModels($('model').value);
+    if (r.result === 'ok' && state.models.length) say(out, 'ok', state.models.length + ' models from the provider');
+    else if (r.result === 'ok') say(out, 'info', 'The provider lists no models. Choose Other… and type the name.');
+    else if (r.result === 'key_rejected') {
+      say(out, 'warning', r.key_sent ? 'The provider rejected the key.' : "Enter the API key to load the provider's models.");
+    } else say(out, 'warning', 'Cannot load the list. Choose Other… to type a name.');
+  } catch (err) {
+    if (current()) say(out, 'failed', errorText(err));
+  } finally {
+    if (current()) busy(btn, false);
+  }
 }
 
 function buildProviders() {
@@ -352,10 +419,13 @@ function applySettings(data) {
   buildProviders();
   $('language').value = data.language;
   $('base-url').value = baseUrl;
-  $('model').value = data.llm.model || '';
+  state.models = [];
   $('api-key').value = '';
   state.baseline = { language: data.language, base_url: baseUrl, model: data.llm.model || '' };
   $('provider').value = providerFor(baseUrl);
+  $('model-custom').value = '';
+  renderModels(data.llm.model || '');
+  loadModels();
   clearAllFields();
   $('city-results').replaceChildren();
   say($('city-message'), '', '');
@@ -367,17 +437,16 @@ function refreshSettings() {
   if (s) {
     const f = readForm();
     const preset = presetById($('provider').value);
-    $('model-suggestions').replaceChildren(
-      ...((preset && preset.models) || []).map((m) => {
-        const o = make('option');
-        o.value = m;
-        return o;
-      }),
-    );
     const key = s.llm.key || {};
     const needsKey = !(preset && preset.needs_key === false);
-    const [kind, text] = needsKey ? keyText(key.source, key.last4) : ['info', 'Not needed for this provider'];
+    const hasKey = key.source === 'db' || key.source === 'env';
+    const otherUrl = normalizeUrl(f.base_url) !== normalizeUrl(s.llm.base_url);
+    let [kind, text] = keyText(key.source, key.last4);
+    if (!needsKey) [kind, text] = ['info', 'Not needed for this provider'];
+    else if (hasKey && otherUrl) [kind, text] = ['info', 'Enter the key for this provider'];
     say($('key-status'), kind, text);
+    // Dots stand for a key that is in use; the key itself never reaches the page.
+    $('api-key').placeholder = needsKey && hasKey && !otherUrl ? '••••••••••••' : '';
     $('remove-key').hidden = !(key.source === 'db' || key.source === 'unreadable');
     const warn = deletesSavedKey(f);
     $('url-warning').hidden = !warn;
@@ -816,10 +885,26 @@ $('provider').addEventListener('change', () => {
   const preset = presetById($('provider').value);
   if (preset) {
     $('base-url').value = preset.base_url;
-    $('model').value = (preset.models && preset.models[0]) || '';
     clearField('base-url');
+    clearField('model');
+    state.models = [];
+    renderModels((preset.models && preset.models[0]) || '');
+    loadModels();
   }
 });
+$('base-url').addEventListener('change', () => {
+  state.models = [];
+  renderModels($('model').value);
+  loadModels();
+});
+$('api-key').addEventListener('change', () => loadModels({ typedKey: true }));
+$('refresh-models').addEventListener('click', () => loadModels({ typedKey: true }));
+$('model').addEventListener('change', () => {
+  const other = $('model').value === OTHER;
+  $('model-custom-field').hidden = !other;
+  if (other) $('model-custom').focus();
+});
+$('model-custom').addEventListener('input', () => clearField('model'));
 $('base-url').addEventListener('input', () => {
   $('provider').value = providerFor($('base-url').value);
 });
