@@ -114,14 +114,14 @@
 
         <fieldset class="group">
           <legend><h3>Weather city</h3></legend>
-          <p id="weather-current" class="hint"></p>
           <div class="field">
-            <label for="city-query">Search for a city</label>
+            <label for="city-query">City</label>
             <div class="row">
-              <input id="city-query" type="text" autocomplete="off" spellcheck="false">
+              <input id="city-query" type="text" autocomplete="off" spellcheck="false" aria-describedby="city-hint err-weather">
               <button type="button" id="city-search" class="secondary">Search</button>
             </div>
           </div>
+          <p id="city-hint" class="hint">To change it, type another name, press Search and choose a result.</p>
           <p id="city-message" role="status"></p>
           <ul id="city-results" class="plain"></ul>
           <p id="err-weather" class="field-error" hidden></p>
@@ -157,12 +157,12 @@
 
     <section id="panel-history" class="panel" role="tabpanel" aria-labelledby="tab-history" hidden>
       <h2>History</h2>
-      <div class="field">
+      <div id="device-field" class="field" hidden>
         <label for="device">Device</label>
         <select id="device"></select>
       </div>
       <p id="history-message" role="status"></p>
-      <p id="history-empty" class="hint" hidden>No messages from this device yet.</p>
+      <p id="history-empty" class="hint" hidden>No conversations yet.</p>
       <div id="history-list" class="stack"></div>
       <div class="row">
         <button type="button" id="history-more" class="secondary" hidden>Load older</button>

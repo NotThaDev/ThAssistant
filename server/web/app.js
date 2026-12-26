@@ -46,7 +46,7 @@ const FIELDS = {
   'llm.base_url': { input: 'base-url', err: 'err-base-url', text: 'Enter an http or https address, without user name, query or fragment.' },
   'llm.model': { input: 'model', err: 'err-model', text: 'Enter a model name of 1 to 200 characters.' },
   'llm.api_key': { input: 'api-key', err: 'err-api-key', text: 'Keys are printable ASCII without spaces, up to 500 characters.' },
-  weather: { input: null, err: 'err-weather', text: 'Pick a city from the search results.' },
+  weather: { input: 'city-query', err: 'err-weather', text: 'Pick a city from the search results.' },
   'weather.city': { input: null, err: 'err-weather', text: 'Pick a city from the search results.' },
 };
 
@@ -300,8 +300,15 @@ function isDirty() {
     normalizeUrl(f.base_url) !== normalizeUrl(state.baseline.base_url) ||
     f.model.trim() !== state.baseline.model.trim() ||
     f.api_key !== '' ||
-    state.pendingCity !== null
+    state.pendingCity !== null ||
+    cityTyped()
   );
+}
+
+// True when the city field holds text that is neither the saved city nor a chosen result.
+function cityTyped() {
+  const known = state.pendingCity ? state.pendingCity.city : state.baseline.city;
+  return $('city-query').value.trim() !== known;
 }
 
 function presetById(id) {
@@ -421,7 +428,8 @@ function applySettings(data) {
   $('base-url').value = baseUrl;
   state.models = [];
   $('api-key').value = '';
-  state.baseline = { language: data.language, base_url: baseUrl, model: data.llm.model || '' };
+  state.baseline = { language: data.language, base_url: baseUrl, model: data.llm.model || '', city: data.weather.city };
+  $('city-query').value = data.weather.city;
   $('provider').value = providerFor(baseUrl);
   $('model-custom').value = '';
   renderModels(data.llm.model || '');
@@ -451,8 +459,6 @@ function refreshSettings() {
     const warn = deletesSavedKey(f);
     $('url-warning').hidden = !warn;
     say($('url-warning'), warn ? 'warning' : '', warn ? 'Saving this address deletes the saved key, so it is never sent to another provider.' : '');
-    const w = s.weather || {};
-    $('weather-current').textContent = w.city ? 'Current city: ' + w.city : 'No city saved. The city from .env is used.';
   }
   updateFullTest();
 }
@@ -510,10 +516,12 @@ function markFields(fields) {
 
 function chooseCity(c, label, btn) {
   state.pendingCity = { city: c.name, lat: c.lat, lon: c.lon };
+  $('city-query').value = c.name;
   for (const b of $('city-results').querySelectorAll('button')) {
     b.setAttribute('aria-pressed', String(b === btn));
   }
   clearField('err-weather');
+  say($('save-status'), '', '');
   say($('city-message'), 'info', 'Selected: ' + label + '. Save to apply.');
   refreshSettings();
 }
@@ -559,6 +567,14 @@ async function saveSettings(ev) {
   ev.preventDefault();
   if (!state.baseline) {
     loadSettings(); // the first load failed: retry instead of saving an unknown form
+    return;
+  }
+  if (cityTyped()) {
+    // A name alone has no coordinates: show the matches instead of saving a guess.
+    markFields(['weather']);
+    say($('save-status'), 'failed', 'Not saved. Choose the city from the results first.');
+    $('city-query').focus();
+    searchCities();
     return;
   }
   const f = readForm();
@@ -756,6 +772,7 @@ async function loadHistory() {
       }),
     );
     if (list.some((d) => String(d.id) === prev)) sel.value = prev;
+    $('device-field').hidden = list.length < 2; // one device: nothing to choose
     await loadTurns(current, null);
   } catch (err) {
     if (current()) say($('history-message'), 'failed', errorText(err));
@@ -878,6 +895,7 @@ settingsForm.addEventListener('submit', saveSettings);
 for (const type of ['input', 'change']) {
   settingsForm.addEventListener(type, (ev) => {
     if (ev.target.id) clearField(ev.target.id);
+    say($('save-status'), '', ''); // it described the form before this edit
     refreshSettings();
   });
 }
@@ -910,6 +928,12 @@ $('base-url').addEventListener('input', () => {
 });
 $('remove-key').addEventListener('click', removeKey);
 $('city-search').addEventListener('click', searchCities);
+$('city-query').addEventListener('input', () => {
+  ticket('cities'); // drops the answer to a search for the previous text
+  state.pendingCity = null;
+  $('city-results').replaceChildren();
+  say($('city-message'), '', '');
+});
 $('city-query').addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter') {
     ev.preventDefault();
