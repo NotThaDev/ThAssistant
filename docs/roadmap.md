@@ -89,6 +89,24 @@ Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-serv
 ## After the steps
 
 - **A better voice.** The current one is temporary. No local voice tried so far was good enough, and an online one could be used.
+- **HTTPS for the web page.** Today the password and the session travel unencrypted, which is acceptable only because the page is open just on the computer that runs the server. Do this before opening the page to the home network, even if that happens in step 3.
+  - **To decide first:** how to get a certificate that browsers accept on a home network, and whether the board uses the encrypted connection too.
+  - **Already known:** the session cookie needs the `Secure` flag, and the server accepts only the host names listed in `server/app/main.py`.
+  - **Done when:** the page opens over HTTPS from another device without a browser warning, and plain HTTP no longer accepts the password.
+- **User registration.** Today there is one user, with the password in `ADMIN_PASSWORD`. Do it after HTTPS.
+  - **To decide first:** who can register (anyone on the network, or only with an invitation), whether settings, history and API key are shared or separate for each user, which user a board belongs to, and how to recover a password.
+  - **Already known:** it needs a users table with hashed passwords, and the sign-in limit, now shared by everyone, must count each user separately.
+  - **Done when:** two users can sign in, and each sees only what was decided.
+- **Move the web page to a structured UI library**, such as React or Vue. Today it is TypeScript without a framework, and every update of the page is written by hand.
+  - **To decide first:** which library. FastAPI stays the backend, so the page only needs to build to static files.
+  - **Already known:** the API and its types in `server/web/app.ts` can stay, and the Docker build already has a Node stage. Doing this before the charts avoids writing them twice.
+  - **Done when:** the page does everything it does today, checked in the browser.
+- **Charts in the Usage tab**, like the ones in the Groq console, next to today's tables:
+  - requests over time, with the provider's limit as a dashed line
+  - tokens over time, split into cached input, uncached input and output
+  - cost per day of the current month, with the total
+
+  Requests, tokens and time are already stored for each request. Cached tokens and the provider's limits are not, so they must be saved first and will only cover requests made from then on.
 - **Move to the home server.** The server runs in Docker on a PC today. When it moves, measure the answer time again.
 
 ## Rules that apply to every step

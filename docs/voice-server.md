@@ -45,6 +45,10 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 | `weather.py` | `get_weather`, the only tool that runs on the server |
 | `texts.py` | Everything Tha says on its own, in both languages |
 | `config.py`, `db.py` | Settings and PostgreSQL |
+| `auth.py`, `api.py` | Sign-in and the API behind the web page |
+| `providers.py` | Provider presets, prices and usage totals |
+
+The web page is in `server/web/`: HTML, CSS and TypeScript, without a framework. The Docker build compiles `app.ts` to `app.js` and stops on a type error. After a change to the API, update the types at the top of `app.ts`.
 
 ## Tools
 
@@ -70,7 +74,7 @@ flowchart TB
     C -->|no| E["No key: error"]
 ```
 
-The key in `.env` is never sent to a different provider.
+The key in `.env` is never sent to a different provider. A saved key that can no longer be read, because `SECRET_KEY` changed, is reported as unreadable and not replaced by the one in `.env`. Ollama needs no key.
 
 ## When something goes wrong
 
@@ -94,28 +98,16 @@ Follow the logs. After each question a line shows how long each part took; the w
 docker compose logs -f server
 ```
 
-Switch Tha to Italian, until the web page exists. It applies from the next question:
-
-```bash
-docker compose exec -T db psql -U tha -d tha -c "insert into settings values ('language', 'it') on conflict (key) do update set value = excluded.value"
-```
-
-Back to English:
-
-```bash
-docker compose exec -T db psql -U tha -d tha -c "delete from settings where key = 'language'"
-```
-
-Requests and tokens per day:
-
-```bash
-docker compose exec -T db psql -U tha -d tha -c "select created_at::date as day, model, count(*) as requests, sum(prompt_tokens + completion_tokens) as tokens from llm_usage group by 1, 2 order by 1"
-```
-
 Run the tests. They use a fake model, so they cost no requests:
 
 ```bash
 docker compose run --rm -T server pytest -q -p no:cacheprovider
+```
+
+Check the types of the web page without Docker (needs Node):
+
+```bash
+cd web && npm ci && npx tsc --noEmit
 ```
 
 ## Current limits

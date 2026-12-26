@@ -7,3 +7,5 @@ __pycache__/
 samples/
 .claude/worktrees/
 *.m4a
+node_modules/
+server/web/dist/

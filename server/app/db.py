@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timedelta, timezone
 
 from cryptography.fernet import Fernet, InvalidToken
 from psycopg.types.json import Jsonb
@@ -33,12 +34,13 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     completion_tokens int NOT NULL,
     remaining_requests int
 );
+ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS base_url text;
 """
 
 
 async def init_db() -> None:
     global _pool
-    _pool = AsyncConnectionPool(settings.database_url, open=False, min_size=1, max_size=5)
+    _pool = AsyncConnectionPool(settings.database_url, open=False, min_size=1, max_size=5, timeout=5)
     await _pool.open()
     async with _pool.connection() as conn:
         await conn.execute(SCHEMA)
@@ -63,25 +65,39 @@ async def ping() -> bool:
         return False
 
 
-async def get_setting(key: str) -> str | None:
+async def get_settings(keys: list[str]) -> dict[str, str | None]:
     async with _pool.connection() as conn:
-        row = await (await conn.execute("SELECT value FROM settings WHERE key = %s", (key,))).fetchone()
-    if row is None:
-        return None
-    if key == "llm_api_key":
-        return _decrypt(row[0])
-    return row[0]
+        rows = await (
+            await conn.execute("SELECT key, value FROM settings WHERE key = ANY(%s)", (keys,))
+        ).fetchall()
+    values: dict[str, str | None] = dict.fromkeys(keys)
+    for key, value in rows:
+        values[key] = _decrypt(value) if key == "llm_api_key" else value
+    return values
+
+
+async def get_setting(key: str) -> str | None:
+    return (await get_settings([key]))[key]
+
+
+async def save_settings(values: dict[str, str | None]) -> None:
+    async with _pool.connection() as conn:  # one transaction: all or nothing
+        async with conn.cursor() as cur:
+            for key, value in values.items():
+                if value is None:
+                    await cur.execute("DELETE FROM settings WHERE key = %s", (key,))
+                    continue
+                if key == "llm_api_key":
+                    value = _fernet().encrypt(value.encode()).decode()
+                await cur.execute(
+                    "INSERT INTO settings (key, value) VALUES (%s, %s) "
+                    "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                    (key, value),
+                )
 
 
 async def set_setting(key: str, value: str) -> None:
-    if key == "llm_api_key":
-        value = _fernet().encrypt(value.encode()).decode()
-    async with _pool.connection() as conn:
-        await conn.execute(
-            "INSERT INTO settings (key, value) VALUES (%s, %s) "
-            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-            (key, value),
-        )
+    await save_settings({key: value})
 
 
 def _fernet() -> Fernet:
@@ -90,15 +106,12 @@ def _fernet() -> Fernet:
     return Fernet(settings.secret_key.encode())
 
 
-def _decrypt(token: str) -> str | None:
-    if not settings.secret_key:
-        log.warning("llm_api_key is stored but SECRET_KEY is not set")
-        return None
+def _decrypt(token: str) -> str:
     try:
         return _fernet().decrypt(token.encode()).decode()
-    except (ValueError, InvalidToken):
-        log.warning("llm_api_key cannot be decrypted: wrong SECRET_KEY?")
-        return None
+    except (ValueError, InvalidToken):  # ValueError: SECRET_KEY unset or invalid
+        log.warning("llm_api_key cannot be decrypted: SECRET_KEY missing or changed")
+        return ""  # "" means stored but unreadable; None means not stored
 
 
 async def add_messages(device_id: str, messages: list[dict]) -> None:
@@ -143,11 +156,108 @@ async def get_history(device_id: str, limit: int = 20) -> list[dict]:
 
 
 async def add_usage(
-    model: str, prompt_tokens: int, completion_tokens: int, remaining_requests: int | None
+    model: str, base_url: str, prompt_tokens: int, completion_tokens: int, remaining_requests: int | None
 ) -> None:
     async with _pool.connection() as conn:
         await conn.execute(
-            "INSERT INTO llm_usage (model, prompt_tokens, completion_tokens, remaining_requests) "
-            "VALUES (%s, %s, %s, %s)",
-            (model, prompt_tokens, completion_tokens, remaining_requests),
+            "INSERT INTO llm_usage (model, base_url, prompt_tokens, completion_tokens, remaining_requests) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (model, base_url, prompt_tokens, completion_tokens, remaining_requests),
         )
+
+
+async def get_devices() -> list[dict]:
+    async with _pool.connection() as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT device_id, max(created_at) FROM messages GROUP BY device_id ORDER BY max(created_at) DESC"
+            )
+        ).fetchall()
+    return [{"id": device_id, "last_seen": last_seen} for device_id, last_seen in rows]
+
+
+async def get_last_answer_at() -> datetime | None:
+    async with _pool.connection() as conn:
+        row = await (
+            await conn.execute(
+                "SELECT created_at FROM messages WHERE role = 'assistant' AND content IS NOT NULL AND content <> '' "
+                "ORDER BY id DESC LIMIT 1"
+            )
+        ).fetchone()
+    return row[0] if row else None
+
+
+async def get_turns(device_id: str, before: int | None, limit: int) -> list[dict]:
+    # A turn starts at a user message and runs up to the next one, so a page never splits a tool exchange.
+    async with _pool.connection() as conn:
+        ids = [
+            row[0]
+            for row in await (
+                await conn.execute(
+                    "SELECT id FROM messages WHERE device_id = %s AND role = 'user' "
+                    "AND (%s::bigint IS NULL OR id < %s) ORDER BY id DESC LIMIT %s",
+                    (device_id, before, before, limit),
+                )
+            ).fetchall()
+        ]
+        if not ids:
+            return []
+        rows = await (
+            await conn.execute(
+                "SELECT id, role, content, tool_calls, tool_call_id, created_at FROM messages "
+                "WHERE device_id = %s AND id >= %s AND (%s::bigint IS NULL OR id < %s) ORDER BY id",
+                (device_id, min(ids), before, before),
+            )
+        ).fetchall()
+
+    turns: list[dict] = []
+    calls: dict[str, dict] = {}  # tool_call_id -> tool, within the current turn
+    for message_id, role, content, tool_calls, tool_call_id, created_at in rows:
+        if role == "user":
+            turns.append({"id": message_id, "created_at": created_at, "question": content, "tools": [], "answer": None})
+            calls = {}
+        elif role == "assistant":
+            turn = turns[-1]
+            for call in tool_calls or []:
+                tool = {"name": call["function"]["name"], "arguments": call["function"]["arguments"], "result": None}
+                calls[call["id"]] = tool
+                turn["tools"].append(tool)
+            if content:
+                turn["answer"] = content
+        elif role == "tool" and tool_call_id in calls:
+            calls[tool_call_id]["result"] = content
+    return turns[::-1]
+
+
+async def get_usage(model: str, base_url: str) -> dict:
+    # Rows of all models and URLs per day in Europe/Rome; summing and prices live in providers.summarize_usage.
+    async with _pool.connection() as conn:
+        today = (await (await conn.execute("SELECT (now() AT TIME ZONE 'Europe/Rome')::date")).fetchone())[0]
+        rows = await (
+            await conn.execute(
+                "SELECT (created_at AT TIME ZONE 'Europe/Rome')::date AS day, model, base_url, count(*), "
+                "sum(prompt_tokens), sum(completion_tokens) FROM llm_usage "
+                "WHERE (created_at AT TIME ZONE 'Europe/Rome')::date > %s - 30 "
+                "GROUP BY day, model, base_url ORDER BY day",
+                (today,),
+            )
+        ).fetchall()
+        last = await (
+            await conn.execute(
+                "SELECT remaining_requests, created_at FROM llm_usage WHERE model = %s AND base_url = %s "
+                "ORDER BY id DESC LIMIT 1",
+                (model, base_url),
+            )
+        ).fetchone()
+    remaining = None
+    if last and last[1] > datetime.now(timezone.utc) - timedelta(hours=24):
+        remaining = last[0]
+    return {
+        "today": today,
+        "rows": [
+            {"day": day, "model": row_model, "base_url": row_url,
+             "requests": requests, "prompt_tokens": prompt, "completion_tokens": completion}
+            for day, row_model, row_url, requests, prompt, completion in rows
+        ],
+        "remaining_requests": remaining,
+    }

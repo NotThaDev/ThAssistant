@@ -7,7 +7,7 @@ import uuid
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app import db, llm, stt, tts, weather
+from app import db, llm, providers, stt, tts, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
 from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
 from app.mcp import McpClient
@@ -278,7 +278,10 @@ class Session:
             return await self.mcp.call(name, args)
 
         async def on_usage(usage: llm.Usage) -> None:
-            await db.add_usage(config.model, usage.prompt_tokens, usage.completion_tokens, usage.remaining_requests)
+            await db.add_usage(
+                config.model, providers.normalize_url(config.base_url),
+                usage.prompt_tokens, usage.completion_tokens, usage.remaining_requests,
+            )
 
         started = time.monotonic()
         history = await db.get_history(self.device_id)
