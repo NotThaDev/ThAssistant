@@ -67,5 +67,6 @@ Report the results, including what failed and what you could not check. If the b
 
 ## Other skills
 
-- `docs`: README, plans, diagrams and PR descriptions
+- `docs`: README, plans and diagrams
+- `clear-description`: pull request descriptions
 - `styles`: colors, logo and Tha's face
