@@ -1,2 +1,102 @@
-# MyHome
-Home assistant all in one
+<div align="center">
+
+<img src="docs/assets/logo.svg" alt="Tha logo" width="112" height="112" />
+
+# ThAssistant
+
+**Tha, a self-hosted voice assistant with a face.**
+An ESP32 on the desk listens, speaks and shows expressions. A server you run does the thinking.
+
+[![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.0.1+-E7352C?logo=espressif&logoColor=white)](https://github.com/espressif/esp-idf)
+
+[Features](#-features) · [Tha's Face](#-thas-face) · [How It Works](#how-it-works) · [Roadmap](#roadmap)
+
+</div>
+
+---
+
+> [!NOTE]
+> **Early development.** The design is settled, the code is not in this repository yet. This page describes the planned first version; the [roadmap](#roadmap) shows progress.
+
+## ✨ Features
+
+| | Feature | Description |
+|---|---------|-------------|
+| 🎙️ | **Talk in Italian** | Speech recognition and voice both run on your own server |
+| 🧠 | **Choose the model** | Groq by default. Any provider with an OpenAI-compatible API and tool support can be configured |
+| 💾 | **Persistent memory** | Conversations are stored in PostgreSQL, so they survive a restart |
+| 🌤️ | **Weather** | "Che tempo fa?" gets a spoken answer and the weather dashboard on the screen |
+| ⏱️ | **Timers** | Set and cancel them by voice, with the countdown on the screen |
+| ⚙️ | **Web page** | Pick provider and model, enter the API key, read the chat history, check usage and, where the provider reports it, remaining quota |
+
+## 👀 Tha's Face
+
+Tha is a minimal character with two animated eyes. It fills the screen, or moves to the top-left corner when a dashboard is open.
+
+| | State | When |
+|---|-------|------|
+| 😌 | **Idle** | Waiting for the wake word |
+| 👂 | **Listening** | You are speaking |
+| 🤔 | **Thinking** | The answer is on its way |
+| 💬 | **Speaking** | Tha is answering |
+| 😵 | **Error** | The API key is missing or rejected, the limit is reached, or the model cannot be reached |
+| 🔌 | **Disconnected** | The device cannot reach the server |
+
+## How It Works
+
+```mermaid
+flowchart LR
+    U(("You")) <-->|voice| D["ESP32-S3<br/>mic, speaker, face"]
+    D <-->|"WebSocket<br/>Opus audio + MCP"| S
+
+    subgraph S["Server (Docker)"]
+        direction LR
+        STT["faster-whisper<br/>speech to text"] --> LLM["LLM client<br/>+ tools"] --> TTS["Piper<br/>text to speech"]
+    end
+
+    LLM <--> P["LLM provider"]
+    LLM <--> W["Open-Meteo"]
+    S <--> DB[("PostgreSQL")]
+```
+
+1. The device hears the wake word and streams your voice to the server.
+2. faster-whisper turns it into text on the CPU.
+3. The model answers and can call tools. The device exposes its own over MCP: `show_face`, `show_dashboard`, `set_timer` and `cancel_timer`. The weather lookup runs on the server.
+4. Piper speaks the answer, streamed back to the device.
+
+**What leaves your network:** the text of the conversation goes to the LLM provider you choose, and weather requests go to Open-Meteo. Your voice recordings are processed on your server.
+
+**API key:** the key saved from the web page is encrypted in the database and takes priority. Without one, the server uses the key in `.env`. With no key at all, Tha shows the error face and the web page shows a warning.
+
+## Tech Stack
+
+- **Server**: Python 3.13, FastAPI, WebSocket
+- **Speech to text**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper), `small` model
+- **Text to speech**: [Piper](https://github.com/OHF-Voice/piper1-gpl), Italian voice
+- **LLM**: OpenAI-compatible client, [Groq](https://groq.com/) by default
+- **Database**: PostgreSQL
+- **Firmware**: ESP-IDF and LVGL, based on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32)
+
+## Hardware
+
+**Freenove ESP32-S3 Display 2.8"** (FNK0104, non-touch): 320×240 screen, microphone, speaker output and 8 MB of PSRAM.
+
+The server will come with a test client that stands in for the device, so you can try it from a PC without the board.
+
+## Roadmap
+
+- [ ] **1. Voice server**: speech to text, LLM, text to speech, PostgreSQL and the PC test client
+- [ ] **2. Web page**: login, provider and model, API key, chat history, usage
+- [ ] **3. Firmware**: audio, connection and Tha's face
+- [ ] **4. Tools and dashboards**: weather, clock and timer on the screen
+- [ ] **5. Wake word**: "Ehi Tha", replacing the built-in one
+
+Setup instructions will be added with step 1.
+
+## Credits
+
+The firmware builds on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32), an open source (MIT) voice assistant for ESP32 boards. Weather data comes from [Open-Meteo](https://open-meteo.com/).
