@@ -20,6 +20,7 @@ VOICES = {"en": ("am_michael", "en-us"), "it": ("im_nicola", "it")}  # language 
 _kokoro: Kokoro | None = None
 _lock = asyncio.Lock()
 _SPLIT = re.compile(r"(?<=[.!?…])\s+|\n")
+_CLAUSE = re.compile(r"(.{20,}?[,;:])\s+(.+)", re.DOTALL)
 _MARKUP = re.compile(r"[*_#`]")
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\U0001F1E6-\U0001F1FF\u200d\ufe0f]")
 
@@ -49,7 +50,11 @@ def load():
 
 
 def split_sentences(text: str) -> list[str]:
-    return [s.strip() for s in _SPLIT.split(text) if s.strip()]
+    sentences = [s.strip() for s in _SPLIT.split(text) if s.strip()]
+    # The first piece decides how long the user waits: cut a long one at the first comma after a few words.
+    if sentences and len(sentences[0]) > 60 and (cut := _CLAUSE.match(sentences[0])):
+        sentences[:1] = [cut[1], cut[2]]
+    return sentences
 
 
 def clean(text: str) -> str:

@@ -118,5 +118,11 @@ class EndOfUtterance:
         return self.speech_started and self._total - self._last_speech_end >= self._silence_samples
 
 
-def has_speech(audio: np.ndarray) -> bool:
-    return len(get_speech_timestamps(audio, vad_options=_vad_options(800))) > 0
+def speech_only(audio: np.ndarray) -> np.ndarray:
+    """The parts of the audio with speech, slightly padded; empty when there is none."""
+    parts = get_speech_timestamps(audio, vad_options=_vad_options(800))
+    pad = int(0.4 * RATE_IN)
+    keep = np.zeros(len(audio), dtype=bool)
+    for part in parts:
+        keep[max(0, part["start"] - pad) : part["end"] + pad] = True
+    return audio[keep]

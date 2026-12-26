@@ -62,6 +62,32 @@ async def test_transcribe_silence_returns_empty_string():
     assert await stt.transcribe(np.zeros(3 * 16000, dtype=np.float32)) == ""
 
 
+async def test_long_silence_around_and_between_speech_adds_no_words():
+    pcm = await tts.synthesize("What time is it?", "en")
+    speech = resample(pcm, 24000, 16000).astype(np.float32) / 32768
+    silence = np.zeros(6 * 16000, dtype=np.float32)
+    text = (await stt.transcribe(np.concatenate([silence, speech, silence, speech, silence]))).lower()
+    assert text.count("what time is it") == 2 and len(text.split()) == 8, text
+
+
+async def test_language_detection_and_transcription_share_one_encoder_pass(monkeypatch):
+    passes = []
+    encode = stt.WhisperModel.encode
+    monkeypatch.setattr(stt.WhisperModel, "encode", lambda self, f: passes.append(1) or encode(self, f))
+    for sentence, language in ((ENGLISH, "en"), (ITALIAN, "it")):
+        passes.clear()
+        assert await stt.transcribe(await _speech(sentence, language))
+        assert len(passes) == 1
+
+
+def test_split_sentences_cuts_only_a_long_first_sentence_at_a_comma():
+    long = "The weather in town is clear, with a temperature around 15 degrees, and no rain."
+    assert tts.split_sentences(f"{long} {long}") == [
+        "The weather in town is clear,", "with a temperature around 15 degrees, and no rain.", long,
+    ]
+    assert tts.split_sentences("Hi, how are you?") == ["Hi, how are you?"]
+
+
 def test_split_sentences_keeps_decimals_together():
     assert tts.split_sentences("Fa 3.5 gradi. Piove!\nDomani sereno…") == [
         "Fa 3.5 gradi.",

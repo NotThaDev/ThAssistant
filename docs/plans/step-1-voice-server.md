@@ -15,12 +15,13 @@ Goal: a PC client sends a WAV and gets back Tha's spoken answer plus the tool ca
 - MCP: legacy `2024-11-05` flow (`initialize`, `tools/list`, `tools/call`). The board is the MCP server, we are the client.
 - Opus and resampling through PyAV, already a faster-whisper dependency (tested on arm64 with raw 60 ms packets). The decoder always outputs 48 kHz, so resample to 16 kHz. Encoder uses `application=voip`.
 - VAD: the Silero model bundled with faster-whisper (`faster_whisper.vad`), with `min_silence_duration_ms=800` (default is 2000).
-- STT uses `vad_filter=True` and is skipped when VAD finds no speech: on silence Whisper invents sentences such as "Sottotitoli e revisione a cura di QTSS".
+- STT gets only the parts with speech and is skipped when VAD finds none: on silence Whisper invents sentences such as "Sottotitoli e revisione a cura di QTSS".
 - LLM: `openai` client with a configurable `base_url`. Defaults to Groq, `openai/gpt-oss-120b`.
 - Config: DB value first, then `.env`. The API key is encrypted in the DB (Fernet, `SECRET_KEY` in `.env`).
 - Persistent memory: every message goes to Postgres, tool results included. The model gets roughly the last 20 messages of the device, trimmed so the first one is always a `user` message: a tool call separated from its result makes the API return 400.
 - The server is published on `127.0.0.1` only and Postgres is not published. WebSocket requests carrying an `Origin` header are rejected, because a web page open in the browser can reach localhost. Device token and LAN exposure: step 3.
-- Tha speaks English by default (Kokoro `am_michael`) and Italian (`im_nicola`) with the DB setting `language`. The setting selects voice, answers, fixed phrases and alerts. The user can speak either language: Whisper picks the more likely of the two.
+- Tha speaks English by default (Kokoro `am_michael`) and Italian (`im_nicola`) with the DB setting `language`. The setting selects voice, answers, fixed phrases and alerts. The user can speak either language: Whisper picks the more likely of the two, sharing one encoder pass between detection and transcription.
+- The first sentence decides how long the user waits: the prompt asks for a short one, and a long one is cut at a comma.
 - Kokoro replaced Piper after listening tests: one engine covers both languages. The user wants to come back to the choice of voice later.
 
 ## Files (all under `server/`)
