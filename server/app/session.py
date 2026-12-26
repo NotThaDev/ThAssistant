@@ -271,7 +271,7 @@ class Session:
                 self.listen()  # the board is still listening and will not ask again
             return
         intent = intents.match(text)
-        if intent and await self._is_local(intent):
+        if intent:
             await self.send_json({"type": "stt", "text": text})
             await self._answer_locally(text, intent)
             return
@@ -306,12 +306,29 @@ class Session:
         LAST_MODEL_ERROR.pop(self.device_id, None)
         await self._speak(new[-1]["content"])
 
-    async def _is_local(self, intent: intents.Intent) -> bool:
-        if intent.kind != "weather" or intent.city is None:
-            return True
-        # get_weather only knows the saved city: any other city goes to the model.
-        saved, _, _ = await weather.location()
-        return intent.city.casefold() == saved.casefold()
+    async def _weather_reply(self, intent: intents.Intent) -> str:
+        if intent.day == "unsupported":
+            return self._text("weather_days")
+        try:
+            saved = await weather.location()
+            if intent.city is None or intent.city.casefold() == saved[0].casefold():
+                found = saved
+            else:
+                found = await weather.geocode(intent.city)
+                if found is None:
+                    return self._text("weather_city").format(city=intent.city)
+            city, lat, lon = found
+            data = await weather.forecast(city, lat, lon, tomorrow=intent.day == "tomorrow")
+        except Exception:  # network, bad body: the same local sentence for any of them
+            log.warning("weather lookup failed", exc_info=True)
+            return self._text("weather_error")
+        values = dict(
+            city=data["citta"], cond=data["condizione_en" if self.language == "en" else "condizione"],
+            max=round(data["massima"]), min=round(data["minima"]), rain=data["probabilita_pioggia"],
+        )
+        if intent.day == "tomorrow":
+            return self._text("weather_tomorrow").format(**values)
+        return self._text("weather").format(temp=round(data["temperatura"]), **values)
 
     async def _answer_locally(self, text: str, intent: intents.Intent) -> None:
         reply = await self._local_reply(intent)
@@ -326,14 +343,7 @@ class Session:
         if intent.kind == "time":
             return self._text("time").format(time=f"{datetime.now(ZoneInfo('Europe/Rome')):%H:%M}")
         if intent.kind == "weather":
-            raw = await weather.get_weather()
-            if raw.startswith("Errore"):
-                return self._text("weather_error")
-            data = json.loads(raw)
-            return self._text("weather").format(
-                city=data["citta"], temp=round(data["temperatura"]), max=round(data["massima"]),
-                min=round(data["minima"]), rain=data["probabilita_pioggia"],
-            )
+            return await self._weather_reply(intent)
         if self.mcp_task:
             await asyncio.wait([self.mcp_task])
         name = "self.go_to_sleep" if intent.kind == "sleep" else "self.show_face"

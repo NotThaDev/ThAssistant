@@ -1,20 +1,38 @@
-"""Commands answered without the model: whole-sentence matches only, anything else goes to the model."""
+"""Commands answered without the model. Time and sleep match inside a short sentence (up to 6 extra words each side),
+weather anywhere in the sentence; anything else goes to the model."""
 import re
 from dataclasses import dataclass
 
 # Optional wake words in front of a command: "jarvis what time is it".
 _PREFIX = r"(?:(?:jarvis|tha) )?"
 _NOT_PUNCT = re.compile(r"[^\w\s']")
+_MAX_EXTRA_WORDS = 6
+
+_TIME = re.compile(r"\b(?:what time is it|what'?s the time|what is the time|che ore sono|che ora [eè])\b")
+_TIME_PREPS = {"in", "a", "ad", "at", "per", "for", "di", "of", "da"}  # "what time is it in Tokyo" is not ours
+_SLEEP = re.compile(
+    r"\b(?:go to sleep|go asleep|go to bed|time to sleep|goodnight|good night"
+    r"|vai a dormire|vai a letto|vai a nanna|a nanna|dormi|buonanotte)\b")
+_SLEEP_OTHER = re.compile(r"\b(?:wake|svegl\w*|at|alle|remind\w*|ricord\w*|timer|domani|tomorrow)\b")  # "wake me at seven" is for the model
+
+_WEATHER = re.compile(
+    r"\b(?:che tempo (?:fa|farà|fara|sarà|sara|c'?[eè]|ce)|com(?:e|')?\s*[eè]\s+il\s+tempo|meteo|previsioni"
+    r"|piove|pioverà|piovera|nevica|nevicherà|nevichera|(?:ombrell|umbrell)\w*"
+    r"|quanti gradi (?:fa|ci sono|c'?[eè]|ce ne sono|sono)|che temperatura (?:fa|c'?[eè]|ce)"
+    r"|temperatura (?:fuori|esterna)|weather|forecast|will it rain|is it (?:raining|snowing)"
+    r"|how (?:hot|cold) is it|temperature outside)\b")
+_PREPS = {"a", "ad", "in", "per", "for", "di"}  # before the city
+# Words that are neither a city nor a day: "oggi", "domani", "like" in "what's the weather like in Milan".
+_FILLER = re.compile(
+    r"\b(?:oggi|domani|today|tomorrow|stasera|stanotte|stamattina|stamani|tonight|this morning|this afternoon|fuori|outside"
+    r"|this evening|questa settimana|this week|like|now|adesso|ora|per favore|please|jarvis|tha)\b")
+_UNSUPPORTED_DAY = re.compile(
+    r"\b(?:dopodomani|day after tomorrow|prossima settimana|settimana prossima|next week|weekend|fine settimana"
+    r"|lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica"
+    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
+_TOMORROW = re.compile(r"\b(?:domani|tomorrow)\b")
 
 _PATTERNS = [
-    ("time", re.compile(_PREFIX + r"(?:what time is it|what'?s the time|what is the time|che ore sono|che ora [eè])")),
-    ("weather", re.compile(
-        _PREFIX + r"what(?:'s| is) the weather(?: like)?(?: today)?(?: in (?P<city>[\w' ]+))?"
-        r"|" + _PREFIX + r"che tempo fa(?: oggi)?(?: a (?P<city_it>[\w' ]+))?")),
-    ("sleep", re.compile(
-        _PREFIX + r"(?:ok |okay )?(?:go to sleep|go asleep|go to bed|time to sleep|goodnight|good night"
-        r"|vai a dormire|vai a letto|vai a nanna|a nanna|dormi|buonanotte)"
-        r"(?: now| please| adesso| ora| per favore)?(?: jarvis| tha)?")),
     ("face", re.compile(
         _PREFIX + r"make an? (?P<face_en>happy|sad|surprised|angry|neutral) face"
         r"|" + _PREFIX + r"fai (?:la|una) faccia (?P<face_it>felice|triste|sorpresa|arrabbiata|normale)")),
@@ -25,7 +43,8 @@ _FACE_IT = {"felice": "happy", "triste": "sad", "sorpresa": "surprised", "arrabb
 @dataclass(frozen=True)
 class Intent:
     kind: str  # time | weather | sleep | face
-    city: str | None = None  # weather only: the city named in the sentence, None for the default one
+    city: str | None = None  # weather only: the city named in the sentence, None for the saved one
+    day: str | None = None  # weather only: today | tomorrow | unsupported (any other day)
     emotion: str | None = None  # face only: one of the names show_face accepts
 
 
@@ -34,18 +53,44 @@ def normalize(text: str) -> str:
     return " ".join(text.split())
 
 
+def _find(pattern: re.Pattern, sentence: str) -> re.Match | None:
+    for m in pattern.finditer(sentence):
+        before, after = sentence[:m.start()].split(), sentence[m.end():].split()
+        if len(before) <= _MAX_EXTRA_WORDS and len(after) <= _MAX_EXTRA_WORDS:
+            return m
+    return None
+
+
+def _weather(sentence: str, m: re.Match) -> Intent | None:
+    if _UNSUPPORTED_DAY.search(sentence):
+        return Intent("weather", day="unsupported")
+    day = "tomorrow" if _TOMORROW.search(sentence) else "today"
+    rest = _FILLER.sub(" ", sentence[m.end():]).split()
+    if not rest:
+        return Intent("weather", day=day)
+    if rest[0] not in _PREPS:  # "what's the weather like on Mars": not a city we can look up, the model answers
+        return None
+    return Intent("weather", city=" ".join(rest[1:]) or None, day=day)
+
+
 def match(text: str) -> Intent | None:
     sentence = normalize(text)
+
+    m = _find(_TIME, sentence)
+    if m and not set(sentence[m.end():].split()) & _TIME_PREPS:
+        return Intent("time")
+
+    m = _WEATHER.search(sentence)
+    if m:
+        return _weather(sentence, m)
+
+    if _find(_SLEEP, sentence) and not _SLEEP_OTHER.search(sentence):
+        return Intent("sleep")
+
     for kind, pattern in _PATTERNS:
         m = pattern.fullmatch(sentence)
-        if not m:
-            continue
-        groups = m.groupdict()
-        if kind == "weather":
-            city = groups.get("city") or groups.get("city_it")
-            return Intent("weather", city=city)
-        if kind == "face":
+        if m:
+            groups = m.groupdict()
             emotion = groups.get("face_en") or _FACE_IT[groups["face_it"]]
             return Intent("face", emotion=emotion)
-        return Intent(kind)
     return None

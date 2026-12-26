@@ -492,29 +492,56 @@ async def test_local_commands_skip_the_model(url, fakes, monkeypatch):
     await c.ws.close()
 
 
-async def test_weather_without_city_is_answered_from_the_saved_city(url, fakes, monkeypatch):
-    async def get_weather():
-        return json.dumps({"citta": "Roma", "temperatura": 18.4, "condizione": "Sereno",
-                           "massima": 21.2, "minima": 12.1, "probabilita_pioggia": 10})
+def fake_forecast(calls=None):
+    async def forecast(city, lat, lon, tomorrow=False):
+        if calls is not None:
+            calls.append((city, tomorrow))
+        return {"citta": city, "temperatura": 18.4, "condizione": "Sereno", "condizione_en": "Clear",
+                "massima": 21.2, "minima": 12.1, "probabilita_pioggia": 10}
+    return forecast
 
-    monkeypatch.setattr(weather, "get_weather", get_weather)
+
+async def test_weather_without_city_is_answered_from_the_saved_city(url, fakes, monkeypatch):
+    calls = []
+    monkeypatch.setattr(weather, "forecast", fake_forecast(calls))
     fakes.text = "che tempo fa oggi"
     c = await connect(url)
     await c.listen()
     await c.say()
     await c.until("tts", "stop")
     spoken = " ".join(c.sentences())
-    assert "Roma" in spoken and "18" in spoken and "10" in spoken
+    assert "Roma" in spoken and "18" in spoken and "10" in spoken and "Clear" in spoken
+    assert calls == [("Roma", False)]
     await c.ws.close()
 
 
-async def test_weather_for_another_city_goes_to_the_model(url, fakes):
-    fakes.text = "what's the weather in Milan"
+async def test_weather_for_another_city_is_local(url, fakes, monkeypatch):
+    async def geocode(name):
+        return ("Milano", 45.46, 9.19) if name == "milan" else None
+
+    monkeypatch.setattr(weather, "geocode", geocode)
+    monkeypatch.setattr(weather, "forecast", fake_forecast())
+    fakes.text = "what's the weather in Milan tomorrow"
     c = await connect(url)
     await c.listen()
     await c.say()
     await c.until("tts", "stop")
-    assert " ".join(c.sentences()) == fakes.answer  # the fake model's reply
+    spoken = " ".join(c.sentences())
+    assert "Milano" in spoken and fakes.answer not in spoken
+    await c.ws.close()
+
+
+async def test_weather_unknown_city_or_failure_is_a_local_sentence(url, fakes, monkeypatch):
+    async def geocode(name):
+        return None
+
+    monkeypatch.setattr(weather, "geocode", geocode)
+    fakes.text = "what's the weather in Atlantide"
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    assert "atlantide" in " ".join(c.sentences())
     await c.ws.close()
 
 
