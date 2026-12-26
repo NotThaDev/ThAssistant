@@ -119,6 +119,8 @@ You need Docker with Compose, and an API key from an OpenAI-compatible provider 
 
 The client prints the transcript, the answer and the tool calls, and saves the voice in `answer.wav`.
 
+To understand what happens in between, read [How the voice server works](docs/voice-server.md).
+
 ## Roadmap
 
 - [ ] **1. Voice server**: speech to text, LLM, text to speech, PostgreSQL and the PC test client
