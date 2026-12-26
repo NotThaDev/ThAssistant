@@ -6,7 +6,7 @@ Goal: say "Jarvis" or press the button, ask, and hear the answer from the board,
 
 Chosen by the user:
 
-- **The firmware lives in this repository**, in `firmware/`. Only our files are here: a new board, the face and a small patch. The build script downloads xiaozhi-esp32 at a fixed version (`v2.6.1`). Reason: one repository and one pull request for each change. Cost: after an update of xiaozhi, the patch must be checked again.
+- **The firmware lives in this repository**, in `firmware/`. Only our files are here: a new board, the face and a small patch. The install script downloads xiaozhi-esp32 at a fixed version (`v2.6.1`). Reason: one repository and one pull request for each change. Cost: after an update of xiaozhi, the patch must be checked again.
 - **Wake word until step 5: "Jarvis"** (`wn9_jarvis_tts`), included in Espressif's engine.
 - **Pairing with a code.** The board shows a 6-digit code, the user types it in the web page, and the server gives the board its own token, which can be revoked.
 - **A separate port for boards.** 8001 is open on the home network and answers only board requests. The web page stays on `127.0.0.1:8000`, because it has no HTTPS yet.
@@ -14,7 +14,7 @@ Chosen by the user:
 Proposed here:
 
 - **Our own board type**, `tha-freenove-2.8`, copied from `freenove-esp32s3-display-2.8-lcd`. An update from xiaozhi cannot replace it, and our server never offers firmware updates.
-- **Build in Docker, flash from the computer.** The official ESP-IDF image (`release-v6.1`, fixed by digest) builds the firmware, so ESP-IDF is not installed. Docker on a Mac cannot reach USB, so flashing uses `esptool` through `uvx`.
+- **One command installs the firmware**: `./install.sh`, for the first time and for every update. It builds in Docker and writes to the board from the computer. The official ESP-IDF image (`release-v6.1`, fixed by digest) builds the firmware, so ESP-IDF is not installed. Docker on a Mac cannot reach USB, so flashing uses `esptool` through `uvx`.
 - **The face is drawn with LVGL shapes**, not with images: few objects, smooth movement, colors from one header.
 - **No subtitles.** Text appears under the face only for things the user must read: pairing code, Wi-Fi setup, errors.
 - **The board checks the server every 30 seconds.** xiaozhi connects only when a conversation starts, so without this check a server that is off would be noticed only at the next question. The same check shows a missing key, and ends a conversation left open when the computer sleeps or loses the network without closing the connection.
@@ -108,8 +108,7 @@ Everything else goes in the board folder. `ThaDisplay` extends `SpiLcdDisplay` a
 
 | File | Content |
 |---|---|
-| `firmware/build.sh` | downloads xiaozhi, applies the patch, copies the board, builds in Docker |
-| `firmware/flash.sh` | writes each part at its own address with `esptool`. The single merged file would probably erase Wi-Fi and pairing at every update |
+| `firmware/install.sh` | does everything, see below |
 | `firmware/xiaozhi.patch` | the three changes above |
 | `firmware/boards/tha-freenove-2.8/` | `config.h`, `config.json`, board class |
 | `firmware/boards/tha-freenove-2.8/tha_display.*`, `tha_colors.h` | the face and the palette |
@@ -124,7 +123,23 @@ Everything else goes in the board folder. `ThaDisplay` extends `SpiLcdDisplay` a
 
 New table: `boards (device_id primary key, client_id, token_hash, created_at, last_seen)`.
 
-The server address is given to the build: `./build.sh http://<computer-address>:8001/xiaozhi/ota/`. It is not saved in the repository. The build output and the download folder are in `.gitignore`.
+### Install and update
+
+With the board connected by USB, `./install.sh`:
+
+1. downloads xiaozhi at the version written at the top of the script, only if it is not there yet
+2. applies our patch and copies our board; if the patch no longer fits, it stops and says which file is the problem
+3. builds in Docker
+4. writes the firmware to the board with `esptool`, each part at its own address. The single merged file would probably erase Wi-Fi and pairing at every update
+
+The script finds this computer's address on the home network, shows it and puts it in the firmware. If it is wrong, for example with a VPN, pass the right one: `./install.sh http://<computer-address>:8001/xiaozhi/ota/`. The address is never saved in the repository, and the download and build folders are in `.gitignore`.
+
+Without a board connected, it stops after the build with a clear message. With more than one serial device, it asks which one to use.
+
+| To change | Edit | Then |
+|---|---|---|
+| Face, colors, tools | `firmware/boards/tha-freenove-2.8/` | `./install.sh` |
+| xiaozhi version | the version in `install.sh`, and the patch if it no longer fits | `./install.sh`, then test on the board again |
 
 ## Errors
 
@@ -153,7 +168,7 @@ Two pull requests, in this order.
 
 5. Animated mock-up of the face. The user approves it.
 6. Build and flash the original board first, without changes, to know that the hardware works.
-7. New board, patch and build script: pairing and a full conversation, still with the original face.
+7. New board, patch and `install.sh`: pairing and a full conversation, still with the original face.
 8. `ThaDisplay`, the check every 30 seconds and `show_face`.
 9. Verification on the board, `docs/firmware.md`, status in the README and in `docs/roadmap.md`.
 
@@ -169,7 +184,7 @@ Two pull requests, in this order.
   - no token or code in the logs
   - `thinking` is sent at the end of the question, `neutral` when nothing was understood
 - Browser: wrong code, right code, list, removal, at desktop and phone width.
-- Build: `./build.sh` from a clean folder.
+- Install script: from a clean folder without a board, it builds and stops with the message; a patch that does not fit stops it before the build.
 - On the board, with the user:
   1. Wi-Fi setup and pairing
   2. ten questions in English and Italian, by wake word and by button; note the time to the first word
@@ -179,14 +194,14 @@ Two pull requests, in this order.
   6. server stopped while idle, during an answer and at startup; computer asleep during a conversation; Wi-Fi off; each time it recovers without a restart
   7. key removed and added again
   8. board removed from the page, then paired again
-  9. firmware flashed again: Wi-Fi and pairing are still there
+  9. `./install.sh` run again: Wi-Fi and pairing are still there
 
 ## Risks
 
 - **Traffic on the home network is not encrypted**: the token and the voice can be read by someone already on the network. Accepted until HTTPS, which is planned after the steps.
 - **Pairing trusts the home network.** Between the approval and the first request of the board, someone who copied both its ids could get the token, and the board would be refused. Someone on the network could also fill the 20 waiting codes, which blocks new pairings for up to 10 minutes. Boards already paired keep working.
 - **Macs block incoming connections** when the firewall is on: port 8001 must be allowed for Docker.
-- **If the computer's address changes**, the board loses the server. Reserve the address in the router, or build again with the new one.
+- **If the computer's address changes**, the board loses the server. Reserve the address in the router, or run `./install.sh` again.
 - **The board has one microphone and no echo cancelling**, so "Jarvis" may not be heard while Tha speaks. The button always works.
 
 ## Out of scope
