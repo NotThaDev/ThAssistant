@@ -86,6 +86,7 @@ In **Settings**, a "Boards" section: a field for the code with a "Pair" button, 
 | Disconnected | xiaozhi's `cancel` and `cloud_off`, or a failed check | eyes closed, halo gray and tilted, "Can't reach the server" |
 
 - Disconnected wins over error, and error over the rest.
+- `go_to_sleep`: asked to go to sleep, in any language, Tha answers, closes the conversation and shows the sleeping face until the next wake word or button press.
 - xiaozhi resets the face to `neutral` every time it becomes idle. `ThaDisplay` therefore keeps "unreachable" and "missing key" apart from the emotion: only a check or an answer that works clears them, together with their message.
 - xiaozhi's other icons, such as `link` during pairing and `gear` during Wi-Fi setup, show the idle face with the message below.
 - The server sends `{"type": "llm", "emotion": "thinking"}` as soon as it detects the end of the question, and `neutral` if nothing was understood. Without it, the board would look as if it were still listening while the server works.

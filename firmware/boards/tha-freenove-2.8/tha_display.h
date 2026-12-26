@@ -26,6 +26,8 @@ public:
     void SetServerState(ServerState state);
     // "happy", "sad", "surprised", "angry" or "neutral"; anything else means neutral.
     void SetExpression(const std::string& expression);
+    // "go to sleep": Tha finishes speaking, the conversation closes, then the sleeping face shows.
+    void Sleep();
 
     virtual void SetupUI() override;
     virtual bool SetEmotion(const char* emotion) override;
@@ -91,6 +93,9 @@ private:
     std::string last_emotion_;    // the emotion set last; tells which system message is which
     bool thinking_ = false;       // emotion "thinking", until neutral or listening
     Face expression_ = Face::kNeutral;
+    bool sleep_requested_ = false;    // Sleep() called; cleared when a conversation starts after idle
+    bool sleep_close_sent_ = false;   // CloseConversation() already scheduled for this request
+    bool sleep_reached_idle_ = false; // the device was idle while sleep_requested_
 
     bool was_listening_ = false;
     bool was_speaking_ = false;

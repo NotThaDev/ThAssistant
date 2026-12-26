@@ -139,6 +139,13 @@ void ThaDisplay::SetExpression(const std::string& expression) {
     expression_ = FaceFromName(expression);
 }
 
+void ThaDisplay::Sleep() {
+    DisplayLockGuard lock(this);
+    sleep_requested_ = true;
+    sleep_close_sent_ = false;
+    sleep_reached_idle_ = false;
+}
+
 bool ThaDisplay::SetEmotion(const char* emotion) {
     if (emotion == nullptr) {
         return false;
@@ -221,10 +228,26 @@ void ThaDisplay::Tick() {
     if (!idle) {
         idle_since_ = now;
     }
+    if (sleep_requested_) {
+        // Tha finishes speaking; once listening, close the conversation (CloseConversation only schedules it).
+        if (listening && !sleep_close_sent_) {
+            sleep_close_sent_ = true;
+            Application::GetInstance().CloseConversation();
+        }
+        if (idle) {
+            sleep_reached_idle_ = true;
+        } else if (sleep_reached_idle_) {
+            // A conversation started after idle (wake word or button): the normal faces come back.
+            sleep_requested_ = false;
+            sleep_close_sent_ = false;
+            sleep_reached_idle_ = false;
+        }
+    }
     was_listening_ = listening;
     was_speaking_ = speaking;
 
-    const bool sleeping = idle && !thinking_ && static_cast<uint32_t>(now - idle_since_) >= kIdleMs;
+    const bool sleeping = idle && !thinking_ &&
+        (sleep_reached_idle_ || static_cast<uint32_t>(now - idle_since_) >= kIdleMs);
     const bool error = alert_error_ || missing_key_;
     Pose pose = Pose::kIdle;
     if (disconnected_) {

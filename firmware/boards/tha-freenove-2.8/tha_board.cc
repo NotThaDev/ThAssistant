@@ -296,6 +296,14 @@ private:
                 static_cast<ThaDisplay*>(display_)->SetExpression(emotion);
                 return true;
             });
+        McpServer::GetInstance().AddTool(
+            "self.go_to_sleep",
+            "Put Tha to sleep. Call it when the user says goodnight or asks you to go to sleep, stop listening or turn off, in any language.",
+            PropertyList(),
+            [this](const PropertyList& properties) -> ToolResult {
+                static_cast<ThaDisplay*>(display_)->Sleep();
+                return true;
+            });
     }
 
 public:
