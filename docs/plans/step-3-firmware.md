@@ -16,6 +16,7 @@ Proposed here:
 - **Our own board type**, `tha-freenove-2.8`, copied from `freenove-esp32s3-display-2.8-lcd`. An update from xiaozhi cannot replace it, and our server never offers firmware updates.
 - **One command installs the firmware**: `./install.sh`, for the first time and for every update. It builds in Docker and writes to the board from the computer. The official ESP-IDF image (`release-v6.1`, fixed by digest) builds the firmware, so ESP-IDF is not installed. Docker on a Mac cannot reach USB, so flashing uses `esptool` through `uvx`.
 - **The face is drawn with LVGL shapes**, not with images: few objects, smooth movement, colors from one header.
+- **A clock and the battery level** in the top corners. The face is drawn at 85% so that the halo and horns stay on the screen.
 - **No subtitles.** Text appears under the face only for things the user must read: pairing code, Wi-Fi setup, errors.
 - **The board checks the server every 30 seconds.** xiaozhi connects only when a conversation starts, so without this check a server that is off would be noticed only at the next question. The same check shows a missing key, and ends a conversation left open when the computer sleeps or loses the network without closing the connection.
 - **The wake word audio is not sent** (`CONFIG_SEND_WAKE_WORD_DATA=n`): the server does not use it, and a short sound tells the user when to speak.
@@ -78,18 +79,20 @@ In **Settings**, a "Boards" section: a field for the code with a "Pair" button, 
 | State | Comes from | Look |
 |---|---|---|
 | Idle | device state | eyes open, slow blink, halo floats slowly |
-| Listening | device state | eyes wider, halo pulses |
-| Thinking | `thinking` from the server when the question ends | eyes look up and move from side to side, small flat mouth |
-| Speaking | device state | mouth opens and closes |
+| Sleeping | a conversation ends, or idle for a minute | eyes closed, "z z z", halo slips down and breathes |
+| Listening | device state | eyes wider, halo sends out rings |
+| Thinking | `thinking` from the server when the question ends | eyes look up and move from side to side, small flat mouth, a spark runs around the halo |
+| Speaking | device state | mouth opens and closes; the halo flips like a coin when the answer starts |
 | Error | `error` from the server or from the check | crossed eyes, wavy mouth, message |
 | Disconnected | xiaozhi's `cancel` and `cloud_off`, or a failed check | eyes closed, halo gray and tilted, "Can't reach the server" |
 
 - Disconnected wins over error, and error over the rest.
+- `go_to_sleep`: asked to go to sleep, in any language, Tha answers, closes the conversation and shows the sleeping face until the next wake word or button press.
 - xiaozhi resets the face to `neutral` every time it becomes idle. `ThaDisplay` therefore keeps "unreachable" and "missing key" apart from the emotion: only a check or an answer that works clears them, together with their message.
 - xiaozhi's other icons, such as `link` during pairing and `gear` during Wi-Fi setup, show the idle face with the message below.
 - The server sends `{"type": "llm", "emotion": "thinking"}` as soon as it detects the end of the question, and `neutral` if nothing was understood. Without it, the board would look as if it were still listening while the server works.
-- `show_face(emotion)` accepts `neutral`, `happy`, `sad` and `surprised`. The expression changes the eyes and mouth while Tha speaks, and ends at the next question. Any other value returns an error to the model.
-- The six states and the expressions are drawn as an animated mock-up first. **The user approves the look before the firmware code is written.**
+- `show_face(emotion)` accepts `neutral`, `happy`, `sad`, `surprised` and `angry`. The expression changes the eyes, mouth and halo while Tha speaks, and ends at the next question. When angry, two horns replace the halo. Any other value returns an error to the model.
+- The user approved the look on an animated mock-up, [face-mockup.html](../assets/face-mockup.html): a rounded amethyst screen on `ink`, with the halo above it, like the logo. The firmware follows its sizes and movements.
 
 ## Changes to xiaozhi
 
@@ -189,7 +192,7 @@ Two pull requests, in this order.
   1. Wi-Fi setup and pairing
   2. ten questions in English and Italian, by wake word and by button; note the time to the first word
   3. interrupt Tha while it speaks
-  4. all six states seen, and the colors checked on the real screen
+  4. all states seen, sleeping included, and the colors checked on the real screen
   5. `show_face`: "make a happy face"
   6. server stopped while idle, during an answer and at startup; computer asleep during a conversation; Wi-Fi off; each time it recovers without a restart
   7. key removed and added again
@@ -206,4 +209,4 @@ Two pull requests, in this order.
 
 ## Out of scope
 
-Dashboards, timers and the small face (step 4), "Ehi Tha" (step 5), HTTPS, firmware updates over the network, battery, Italian for the board's own phrases.
+Dashboards, timers and the small face (step 4), "Ehi Tha" (step 5), HTTPS, firmware updates over the network, running on battery, Italian for the board's own phrases.

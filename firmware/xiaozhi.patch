@@ -1,0 +1,136 @@
+diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
+index 2e46a3d..246e5f1 100644
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -963,6 +963,11 @@ elseif(CONFIG_BOARD_TYPE_Freenove_ESP32S3_DISPLAY_2_8_LCD)
+     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
+     set(BUILTIN_ICON_FONT font_material_symbols_20_4)
+     set(DEFAULT_EMOJI_COLLECTION noto-color-emoji_64)
++elseif(CONFIG_BOARD_TYPE_THA_FREENOVE_2_8)
++    set(BOARD_DIR "tha-freenove-2.8")
++    set(BUILTIN_TEXT_FONT font_noto_sans_basic_16_4)
++    set(BUILTIN_ICON_FONT font_material_symbols_20_4)
++    set(DEFAULT_EMOJI_COLLECTION noto-color-emoji_64)
+ elseif(CONFIG_BOARD_TYPE_AI_VOX3)
+     set(BOARD_DIR "nulllab-ai-vox-v3")
+     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
+diff --git a/main/Kconfig.projbuild b/main/Kconfig.projbuild
+index ccae913..e8c8ec6 100644
+--- a/main/Kconfig.projbuild
++++ b/main/Kconfig.projbuild
+@@ -265,6 +265,9 @@ choice BOARD_TYPE
+     config BOARD_TYPE_Freenove_ESP32S3_DISPLAY_2_8_LCD
+         bool "Freenove ESP32-S3 Display 2.8-inch LCD"
+         depends on IDF_TARGET_ESP32S3
++    config BOARD_TYPE_THA_FREENOVE_2_8
++        bool "Tha on Freenove ESP32-S3 2.8-inch LCD"
++        depends on IDF_TARGET_ESP32S3
+     config BOARD_TYPE_GENJUTECH_S3_1_54TFT
+         bool "GenjuTech ESP32-S3 1.54-inch TFT (亘具科技)"
+         depends on IDF_TARGET_ESP32S3
+diff --git a/main/application.cc b/main/application.cc
+index 634cf6f..6055585 100644
+--- a/main/application.cc
++++ b/main/application.cc
+@@ -6,7 +6,6 @@
+ #include "cjson_utils.h"
+ #include "display.h"
+ #include "mcp_server.h"
+-#include "mqtt_protocol.h"
+ #include "settings.h"
+ #include "system_info.h"
+ #include "text_glyph_payload.h"
+@@ -504,7 +503,6 @@ void Application::CheckAssetsVersion() {
+ }
+ 
+ void Application::CheckNewVersion() {
+-    const int MAX_RETRY = 10;
+     int retry_count = 0;
+     int retry_delay = 10;  // Initial retry delay in seconds
+ 
+@@ -516,11 +514,6 @@ void Application::CheckNewVersion() {
+         auto check = ota_->CheckVersion();
+         if (!check) {
+             retry_count++;
+-            if (retry_count >= MAX_RETRY) {
+-                ESP_LOGE(TAG, "Too many retries, exit version check");
+-                return;
+-            }
+-
+             const auto& err = check.error();
+             char error_message[160];
+             int error_message_length =
+@@ -538,17 +531,19 @@ void Application::CheckNewVersion() {
+                 alert_message_length >= static_cast<int>(sizeof(buffer))) {
+                 snprintf(buffer, sizeof(buffer), "%s", err.Message());
+             }
+-            Alert(Lang::Strings::ERROR, buffer, "cloud_off", Lang::Sounds::OGG_EXCLAMATION);
++            // Sound only on the first failure of a streak; later retries update the screen silently
++            Alert(Lang::Strings::ERROR, buffer, "cloud_off",
++                  retry_count == 1 ? Lang::Sounds::OGG_EXCLAMATION : std::string_view());
+ 
+-            ESP_LOGW(TAG, "Check new version failed, retry in %d seconds (%d/%d)", retry_delay,
+-                     retry_count, MAX_RETRY);
++            ESP_LOGW(TAG, "Check new version failed, retry in %d seconds (attempt %d)", retry_delay,
++                     retry_count);
+             for (int i = 0; i < retry_delay; i++) {
+                 vTaskDelay(pdMS_TO_TICKS(1000));
+                 if (GetDeviceState() == kDeviceStateIdle) {
+                     break;
+                 }
+             }
+-            retry_delay *= 2;  // Double the retry delay
++            retry_delay = std::min(retry_delay * 2, 30);  // Double the retry delay, max 30 s
+             continue;
+         }
+         retry_count = 0;
+@@ -599,14 +594,7 @@ void Application::InitializeProtocol() {
+ 
+     display->SetStatus(Lang::Strings::LOADING_PROTOCOL);
+ 
+-    if (ota_->HasMqttConfig()) {
+-        protocol_ = std::make_unique<MqttProtocol>();
+-    } else if (ota_->HasWebsocketConfig()) {
+-        protocol_ = std::make_unique<WebsocketProtocol>();
+-    } else {
+-        ESP_LOGW(TAG, "No protocol specified in the OTA config, using MQTT");
+-        protocol_ = std::make_unique<MqttProtocol>();
+-    }
++    protocol_ = std::make_unique<WebsocketProtocol>();
+ 
+     protocol_->OnConnected([this]() { DismissAlert(); });
+ 
+@@ -898,6 +886,17 @@ void Application::StartListening() { xEventGroupSetBits(event_group_, MAIN_EVENT
+ 
+ void Application::StopListening() { xEventGroupSetBits(event_group_, MAIN_EVENT_STOP_LISTENING); }
+ 
++void Application::CloseConversation() {
++    Schedule([this]() {
++        if (protocol_ && protocol_->IsAudioChannelOpened()) {
++            protocol_->CloseAudioChannel();
++        }
++        if (GetDeviceState() != kDeviceStateIdle) {
++            SetDeviceState(kDeviceStateIdle);
++        }
++    });
++}
++
+ void Application::HandleToggleChatEvent() {
+     auto state = GetDeviceState();
+ 
+diff --git a/main/application.h b/main/application.h
+index 8f0d812..7a7f2fd 100644
+--- a/main/application.h
++++ b/main/application.h
+@@ -111,6 +111,11 @@ public:
+      */
+     void StopListening();
+ 
++    /**
++     * Close the audio channel if open and return to idle (thread-safe, runs in Run() via Schedule)
++     */
++    void CloseConversation();
++
+     void Reboot();
+     void WakeWordInvoke(const std::string& wake_word);
+     bool UpgradeFirmware(const std::string& url, const std::string& version = "");

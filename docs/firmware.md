@@ -1,0 +1,108 @@
+# Tha on the board
+
+Tha's board is a Freenove ESP32-S3 with a 2.8-inch screen, without touch. It listens, plays the answer and shows Tha's face. The server does the thinking: see [How the voice server works](voice-server.md). The firmware is [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) `v2.6.1`, with our patch and our board in `firmware/`.
+
+## What you need
+
+- The board: Freenove ESP32-S3 2.8" LCD and its USB cable.
+- A Mac with Docker running (the first build downloads the ESP-IDF image and takes a while).
+- [uv](https://docs.astral.sh/uv/) for `uvx` (`brew install uv`).
+- The server running on this computer (see [Setup](../README.md#setup)), and your phone for Wi-Fi setup.
+
+## Install and update
+
+Connect the board by USB, then from the repository root:
+
+```bash
+cd firmware
+./install.sh
+```
+
+The script puts this computer's address in the firmware, builds it in the official ESP-IDF Docker image, then flashes the board with `esptool`. Run it again for every update: Wi-Fi and pairing are kept.
+
+| Command | Does |
+|---|---|
+| `./install.sh` | Builds and flashes |
+| `./install.sh --build-only` | Builds, flashes nothing |
+| `./install.sh http://<computer-address>:8001/xiaozhi/ota/` | Uses this address instead of the detected one |
+
+Pass the address when the detected one is wrong (for example with a VPN on); it must start with `http://` and contain no spaces or quotes. With no board connected, the script builds and stops. With several serial ports, run it in a terminal to choose one.
+
+## First start
+
+1. Plug in the board. With no Wi-Fi saved, it opens its own Wi-Fi network and shows the name on the screen.
+2. Join that network from your phone and follow the setup page. Choose your home Wi-Fi and enter its password.
+3. The board connects to the server and shows a **pairing code** of six digits.
+4. On the server web page (`http://127.0.0.1:8000`), open **Settings** and then **Boards**. Enter the code and approve it. The board then saves its token and shows the normal face.
+
+The code lasts 10 minutes. To pair again, see [Pairing a board](voice-server.md#pairing-a-board).
+
+## Using it
+
+| Action | Result |
+|---|---|
+| Press **BOOT** (the button on the board) | Starts listening; press again to stop |
+| Say **"Jarvis"** | Starts listening (wake word) |
+
+Tha listens in the language set in the web page, English or Italian. It answers with voice and shows its state on the face.
+
+### States of the face
+
+| Face | When |
+|---|---|
+| Neutral, eyes open | Idle and awake |
+| Listening / Thinking / Speaking | It hears you / answers / talks |
+| Happy, sad, surprised, angry | Shown by `show_face` or by the answer |
+| Error | No API key, a rejected key, the request limit reached, or the AI service not answering |
+| Disconnected | The server does not answer |
+| Sleeping | After a conversation ends, or after a minute idle: eyes closed, "z z z" |
+
+Tha shows a face when you ask ("make a happy face") or when a reply calls for it (`show_face`: `neutral`, `happy`, `sad`, `surprised`, `angry`).
+
+### Going to sleep
+
+Say "go to sleep" or "goodnight" (English or Italian), or end the conversation. Tha closes the conversation and shows the sleeping face. BOOT or "Jarvis" wakes it. Some simple commands are answered by the server without the AI, see [How the voice server works](voice-server.md#one-question-step-by-step).
+
+The clock (top left) appears once the time is known; the battery (top right) turns red at 15% or less when not charging.
+
+## Taking it to another network
+
+The computer's address is compiled into the firmware. If the computer gets another address (another Wi-Fi, a VPN, a router change), the board cannot find the server. Then:
+
+Run `./install.sh` again on the new network (or pass the address, as above). The board asks for Wi-Fi again when it has no known network for about 60 seconds. It keeps up to 10 saved networks. Names ending in `.local` do not resolve on the board: use the computer's address.
+
+## How it works
+
+```mermaid
+flowchart TB
+    B[Board: microphone, speaker, screen]
+    S[Server on this computer]
+    L[LLM provider]
+    B -- "audio and tools, WebSocket, port 8001" --> S
+    S -- "answer audio, face, tts" --> B
+    S -- "questions" --> L
+```
+
+The board sends sound and shows what the server says; it checks the server every 30 seconds. `show_face` and `go_to_sleep` are tools the board registers, and the server calls them through MCP.
+
+## Troubleshooting
+
+| Problem | Check |
+|---|---|
+| Disconnected face, "Can't reach the server" | The server runs (`http://127.0.0.1:8000/health` answers on the computer); the firmware has this computer's current address; board and computer share the network |
+| Error face, no voice | The server has no API key or the limit is reached. Check Settings on the web page. |
+| Board cannot reach the server, computer is the same | Mac firewall: allow incoming connections for the server on port 8001 (System Settings, Network, Firewall). |
+| Board does not answer over USB, `install.sh` cannot flash | Unplug and replug the cable. Use a cable that carries data, not only power. Then run again. |
+| Want to see what the board does | Serial log at **115200** baud: `screen /dev/cu.usbmodem* 115200` (quit: Ctrl-A, K) |
+| Pairing code not accepted | Expired (10 minutes) or mistyped: check the code on the board |
+
+## Tested on the board
+
+Tried on the real board: pairing, questions by wake word, interrupting Tha with BOOT, the server stopped and started again during an answer, the computer put to sleep during a conversation, and updates with `./install.sh` that keep Wi-Fi and pairing.
+
+Not tried yet:
+
+- The key removed from the server and added again.
+- The board removed from the page and paired again.
+- The server stopped while the board starts, and Wi-Fi switched off.
+- Wi-Fi setup after 60 seconds without a known network, and the list of 10 saved networks.
