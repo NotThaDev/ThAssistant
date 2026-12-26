@@ -2,12 +2,7 @@
 
 Goal: a PC client sends a WAV and gets back Tha's spoken answer plus the tool calls. No board needed.
 
-## Roadmap
-1. **Voice server + Postgres** (this plan)
-2. Web page: login, provider/model, API key, chat history, usage, warning when the key is missing
-3. Firmware: audio, connection, NPC
-4. Tools and dashboards on the board
-5. "Ehi Tha" wake word (fixed, not configurable)
+Where this step fits: [roadmap](../roadmap.md).
 
 ## Decisions
 - One Python 3.13 process: FastAPI + uvicorn. It serves the WebSocket now, the web page in step 2 and the OTA endpoint in step 3.

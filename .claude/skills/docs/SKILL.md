@@ -26,6 +26,7 @@ The project is built in roadmap steps, so docs can easily promise things that do
 | Content | Place |
 |---|---|
 | What Tha is, features, setup, roadmap | `README.md` |
+| The goal, every step with its result, status and open questions | `docs/roadmap.md` |
 | Plan for a roadmap step | `docs/plans/step-<N>-<name>.md` |
 | How a finished part works, for someone new to it | `docs/<part>.md`, for example `docs/voice-server.md` |
 | Images used by the docs | `docs/assets/` |
