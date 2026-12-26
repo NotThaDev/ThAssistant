@@ -11,7 +11,7 @@ Goal: configure Tha from the browser and see history, usage and warnings. Builds
 - The wake word is not configurable.
 
 ## Pages (one page: login screen, then four tabs)
-**Login** is the only thing shown without a valid session: logo, password field, "Sign in" button. There is no sign-up: Tha has one user. The page finds out by calling `GET /api/settings` on load: 401 shows the login. A 401 on any later call brings the login back with "Session expired", and signing in returns to the same tab. "Sign out" is visible on every tab.
+**Login** is the only thing shown without a valid session: logo, password field, "Sign in" button. There is no sign-up: Tha has one user. The page finds out by calling `GET /api/status` on load: 401 shows the login. A 401 on any later call brings the login back with "Session expired", and signing in returns to the same tab. "Sign out" is visible on every tab.
 
 | Login case | API | Message |
 |---|---|---|
@@ -47,7 +47,7 @@ A warning banner is visible on every tab when there is no usable API key.
 - **API key**: write-only. The API returns only whether a key exists, where it comes from (`db`, `env`, `none`, or `unreadable` when `SECRET_KEY` changed) and its last 4 characters. An unreadable key is reported, not silently replaced by the `.env` one. Keys must be printable ASCII without spaces.
 - **Changing the base URL without typing a new key deletes the stored key**, in the same transaction: a key must never be sent to a different provider. The page says so before saving. The `.env` key is still used only for the `.env` base URL. Base URLs are compared after removing the trailing slash, through one helper. The URL is always saved together with the key, so a later change of `.env` cannot pair them wrongly.
 - "Remove key" goes back to the `.env` key.
-- "Test connection" calls `GET {base_url}/models` with the values in the form, saved or not. It costs no LLM request. With an empty key field, the stored or `.env` key is sent only if the URL in the form is the one that key belongs to; otherwise no key is sent. Results: ok, key rejected (401, 403, and 400 for Gemini), unreachable, model not in the list (ignoring a `models/` prefix or `:latest` suffix).
+- "Test connection" calls `GET {base_url}/models` with the values in the form, saved or not. It costs no LLM request. For Claude it also sends the required `anthropic-version` header. With an empty key field, the stored or `.env` key is sent only if the URL in the form is the one that key belongs to; otherwise no key is sent. Results: ok, key rejected (401, 403, and 400 for Gemini), unreachable, model not in the list (ignoring a `models/` prefix or `:latest` suffix).
 - **"Run full test"** checks that Tha works with the **saved** settings; it is disabled while the form has unsaved changes. The four checks run independently, so one failure does not hide the others, each with its own timeout. Each row shows ok, warning or failed, with the reason and the time taken.
 
   | Check | How |
@@ -58,7 +58,7 @@ A warning banner is visible on every tab when there is no usable API key.
   | Voice | one sentence synthesized in the saved language, not played. Fails if the audio is empty |
 
   It normally costs two LLM requests, three at most, not counting network retries. The page says so next to the button, and it starts only on click. The requests count in Usage, but the question is not saved in History. One run at a time: a second one gets 409. Speech recognition is not covered, since it needs a recording.
-- **Weather city**: search through Open-Meteo geocoding, the user picks a result; name, latitude and longitude are saved together. Without a DB value, `.env` is used.
+- **Weather city**: search through Open-Meteo geocoding, asked in Italian because it matches both Italian and English names, the user picks a result; name, latitude and longitude are saved together. Without a DB value, `.env` is used.
 
 ## API
 All under `/api`, JSON, session cookie required except for `login`.
@@ -66,15 +66,16 @@ All under `/api`, JSON, session cookie required except for `login`.
 | Method and path | Purpose |
 |---|---|
 | `POST /api/login`, `POST /api/logout` | session |
-| `GET /api/settings`, `PUT /api/settings` | read and save |
+| `GET /api/status` | DB, where the key comes from, time of the latest answer. Answers even when the DB is down |
+| `GET /api/settings`, `PUT /api/settings` | read and save; only the sections sent are changed |
 | `POST /api/settings/test` | test connection, with the values in the form |
 | `POST /api/test` | full test of the saved settings: one result per check, 200 even when a check fails |
 | `GET /api/cities?q=` | city search |
 | `GET /api/devices` | known devices |
-| `GET /api/history?device=&before=&limit=50` | messages, paged by id, `limit` clamped to 100 |
+| `GET /api/history?device=&before=&limit=50` | turns of one device, newest first, `limit` clamped to 100 |
 | `GET /api/usage` | totals, last 30 days by day, remaining requests |
 
-A page of history never starts in the middle of a tool exchange: it is extended back to the previous `user` message. Tool calls and results are paired by `tool_call_id`.
+History is paged by turn, one question with its tools and answer, so a page never splits a tool exchange. Tool calls and results are paired by `tool_call_id`.
 
 If the DB or the city search is down, the API answers 503 and the page shows it. The full test is the exception: it reports the DB as a failed row. FastAPI's `/docs`, `/redoc` and `/openapi.json` are disabled. `/health` stays public and unchanged.
 
@@ -90,7 +91,7 @@ If the DB or the city search is down, the API answers 503 and the page shows it.
 
 ## Data
 - New `settings` keys: `language` (added with the voice change), `weather_city`, `weather_lat`, `weather_lon`.
-- `db.py`: `save_settings(values: dict[str, str | None])` in one transaction, `None` deletes, the key is encrypted; `get_settings(keys)` reads several values with one query, so a turn never mixes an old URL with a new key, and city and coordinates stay consistent; `get_messages(...)`, `get_usage()`, `get_devices()`.
+- `db.py`: `save_settings(values: dict[str, str | None])` in one transaction, `None` deletes, the key is encrypted; `get_settings(keys)` reads several values with one query, so a turn never mixes an old URL with a new key, and city and coordinates stay consistent; `get_turns(...)`, `get_usage()`, `get_devices()`.
 - "Today" follows Europe/Rome in the totals. The requests left come from the most recent row for the current model, only if it is from the last 24 hours, and only for providers that send that header (Groq).
 - `llm_usage` has no provider column: add `base_url text null` with `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, so the same model name on two providers is not mixed.
 - Estimated cost: price table in code for the preset models with a published price; anything else shows "unknown", never 0. On the free Groq plan the figure is what it would cost, and the label says so.
