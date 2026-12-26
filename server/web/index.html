@@ -89,9 +89,13 @@
         </div>
 
         <div class="field">
-          <label for="model">Model</label>
+          <div class="label-row">
+            <label for="model">Model</label>
+            <button type="button" id="model-info" class="info" aria-label="About the model" aria-describedby="model-tip" hidden>i</button>
+            <span id="model-tip" class="tip" role="tooltip"></span>
+          </div>
           <div class="row">
-            <select id="model" aria-describedby="model-status err-model"></select>
+            <select id="model" aria-describedby="model-tip model-status err-model"></select>
             <button type="button" id="refresh-models" class="secondary">Refresh list</button>
           </div>
           <div id="model-custom-field" class="field" hidden>
@@ -103,8 +107,12 @@
         </div>
 
         <div class="field">
-          <label for="api-key">API key</label>
-          <input id="api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="key-status err-api-key">
+          <div class="label-row">
+            <label for="api-key">API key</label>
+            <button type="button" id="key-info" class="info" aria-label="About the API key" aria-describedby="key-tip" hidden>i</button>
+            <span id="key-tip" class="tip" role="tooltip"></span>
+          </div>
+          <input id="api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="key-tip key-status err-api-key">
           <p id="key-status" class="hint"></p>
           <p id="err-api-key" class="field-error" hidden></p>
           <div class="row">
@@ -188,6 +196,7 @@
   </section>
 
 </main>
+<div id="snackbar" class="snackbar" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

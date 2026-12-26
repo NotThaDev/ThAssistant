@@ -80,6 +80,21 @@ function say(el, kind, text) {
   el.replaceChildren(icon, document.createTextNode(' ' + text));
 }
 
+// Text behind the info icon next to a label. No text, no icon.
+function setInfo(name, text) {
+  $(name + '-tip').textContent = text;
+  $(name + '-info').hidden = !text;
+}
+
+let snackTimer;
+
+// Success only: errors stay next to the field until they are solved.
+function snack(text) {
+  clearTimeout(snackTimer);
+  say($('snackbar'), 'ok', text);
+  snackTimer = setTimeout(() => $('snackbar').replaceChildren(), 5000);
+}
+
 // Each call starts a new request for `key`; older responses check it and stop.
 function ticket(key) {
   seqs[key] = (seqs[key] || 0) + 1;
@@ -338,7 +353,7 @@ function renderModels(chosen) {
 }
 
 // A typed key is sent only when asked: after a provider change it may belong to the previous one.
-async function loadModels({ typedKey = false } = {}) {
+async function loadModels({ typedKey = false, announce = false } = {}) {
   const current = ticket('models');
   const btn = $('refresh-models');
   const out = $('model-status');
@@ -351,13 +366,19 @@ async function loadModels({ typedKey = false } = {}) {
     return;
   }
   busy(btn, true);
+  setInfo('model', '');
   say(out, 'info', 'Loading models…');
   try {
     const r = await api('POST', '/api/models', body);
     if (!current()) return;
     state.models = Array.isArray(r.models) ? r.models.filter((m) => typeof m === 'string') : [];
     renderModels($('model').value);
-    if (r.result === 'ok' && state.models.length) say(out, 'ok', state.models.length + ' models from the provider');
+    if (r.result === 'ok' && state.models.length) {
+      const text = state.models.length + ' models from the provider';
+      say(out, '', '');
+      setInfo('model', text);
+      if (announce) snack(text);
+    }
     else if (r.result === 'ok') say(out, 'info', 'The provider lists no models. Choose Other… and type the name.');
     else if (r.result === 'key_rejected') {
       say(out, 'warning', r.key_sent ? 'The provider rejected the key.' : "Enter the API key to load the provider's models.");
@@ -381,8 +402,8 @@ function buildProviders() {
 }
 
 function keyText(source, last4) {
-  if (source === 'db') return ['ok', last4 ? 'Saved key ending in ' + last4 : 'Saved key'];
-  if (source === 'env') return ['ok', 'Using the key from .env'];
+  if (source === 'db') return ['', last4 ? 'Saved key ending in ' + last4 : 'Saved key'];
+  if (source === 'env') return ['', 'Using the key from .env'];
   if (source === 'unreadable') {
     return ['failed', 'The saved key cannot be read, because SECRET_KEY changed. Enter the key again.'];
   }
@@ -436,7 +457,9 @@ function refreshSettings() {
     let [kind, text] = keyText(key.source, key.last4);
     if (!needsKey) [kind, text] = ['info', 'Not needed for this provider'];
     else if (hasKey && otherUrl) [kind, text] = ['info', 'Enter the key for this provider'];
-    say($('key-status'), kind, text);
+    // No kind: a plain fact about the key in use, so it goes behind the info icon.
+    setInfo('key', kind ? '' : text);
+    say($('key-status'), kind, kind ? text : '');
     // Dots stand for a key that is in use; the key itself never reaches the page.
     $('api-key').placeholder = needsKey && hasKey && !otherUrl ? '••••••••••••' : '';
     $('remove-key').hidden = !(key.source === 'db' || key.source === 'unreadable');
@@ -580,7 +603,8 @@ async function saveSettings(ev) {
     const data = await api('PUT', '/api/settings', body);
     ticket('settings');
     applySettings(data);
-    say(saveStatus, 'ok', 'Saved');
+    say(saveStatus, '', '');
+    snack('Saved');
     await loadStatus();
   } catch (err) {
     if (err.status === 422) {
@@ -605,7 +629,8 @@ async function removeKey() {
     });
     ticket('settings');
     applySettings(data);
-    say($('save-status'), 'ok', 'Saved key removed.');
+    say($('save-status'), '', '');
+    snack('Saved key removed');
     await loadStatus();
   } catch (err) {
     say($('save-status'), 'failed', errorText(err));
@@ -627,7 +652,8 @@ async function testConnection() {
     const kind = r.result === 'ok' ? 'ok' : r.result === 'model_not_found' ? 'warning' : 'failed';
     let text = CONNECTION_TEXT[r.result] || 'Unknown result.';
     if (r.key_sent === false && needsKey()) text += ' No key was sent.';
-    say(out, kind, text);
+    if (kind === 'ok') snack(text);
+    else say(out, kind, text);
   } catch (err) {
     say(out, 'failed', errorText(err));
   } finally {
@@ -861,7 +887,13 @@ $('base-url').addEventListener('change', () => {
   loadModels();
 });
 $('api-key').addEventListener('change', () => loadModels({ typedKey: true }));
-$('refresh-models').addEventListener('click', () => loadModels({ typedKey: true }));
+for (const icon of document.querySelectorAll('.info')) {
+  icon.addEventListener('click', () => icon.focus()); // Safari does not focus a clicked button
+  icon.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') icon.blur();
+  });
+}
+$('refresh-models').addEventListener('click', () => loadModels({ typedKey: true, announce: true }));
 $('model').addEventListener('change', () => {
   const other = $('model').value === OTHER;
   $('model-custom-field').hidden = !other;
