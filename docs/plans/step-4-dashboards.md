@@ -10,6 +10,7 @@ Chosen by the user:
 - **A timer rings until BOOT or "Jarvis"**, and stops by itself after 1 minute.
 - **One timer at a time.** Asking for a second one gets an answer that says one is already running.
 - **The weather dashboard stays open** until the user asks to close it or asks another question.
+- **A dashboard also opens when the user asks for it by name**, for example "meteo dashboard" or "show the weather dashboard".
 
 Proposed here:
 
@@ -22,7 +23,7 @@ Proposed here:
 - **Some problems win over dashboards**, because their text must be readable. Disconnected, the pairing code and the Wi-Fi setup always use the full screen. A missing key or a model error covers the timer view, but not the weather and the clock: these work without a key, and would never be visible. The covered view comes back afterwards.
 - **"Jarvis" stops the ring and also starts listening**, as it always does. BOOT and a touch only stop the ring.
 - **The ring uses a sound already in the firmware**, repeated with a pause, so "Jarvis" can be heard in the silence. The user chooses the sound on the board.
-- **Timers are set through the model.** Opening the weather and the clock, and closing a dashboard, work without it.
+- **Timers are set through the model.** Opening any dashboard and closing it work without it.
 
 ## Screens
 
@@ -91,12 +92,17 @@ xiaozhi runs each tool in the main task and returns the error text to the server
 | Weather, local, data found | `meteo` with that city and day |
 | Weather, local, no data | `none` |
 | Time, local | `orologio` |
+| Dashboard asked by name, local | weather: as the weather row, for the saved city today; clock: `orologio`; timer: `timer`, or no change if none is running |
 | Close, local | `none`, and "Done!" / "Fatto!" |
 | Face or sleep, local | `none` |
 | Thanks or bye, local | no change |
 | Anything for the model | `none` before the request, then what the tools open |
 | Nothing understood | no change |
 
+- Asking for a dashboard by name has its own intent, `dashboard`, checked before the time and the weather. It must be the whole sentence, with the optional "jarvis" or "tha" in front, and either a verb or the word "dashboard":
+  - English: "show", "show me" or "open", then "the weather", "the clock" or "the timer", with or without "dashboard"; also "weather dashboard", "clock dashboard", "timer dashboard"
+  - Italian: "mostra", "mostrami", "apri" or "fammi vedere", then "il meteo", "l'orologio" or "il timer"; or "la dashboard" with "meteo", "del meteo", "dell'orologio", "del timer"; also "meteo dashboard", "dashboard meteo", "dashboard orologio", "dashboard timer"
+  - Tha also says the forecast or the time, as for the normal question. For the timer it says "Here you go!" / "Ecco!", or "No timer is running." / "Non c'è nessun timer attivo." (`no_timer` in `texts.py`)
 - The close command has its own intent, `close`, with the reply `closed` in `texts.py`. It is checked before the weather one, which would match "chiudi il meteo". It must be the whole sentence, with the optional "jarvis" or "tha" in front:
   - English: "close" or "hide", then "the weather", "the clock", "the dashboard" or "the screen"
   - Italian: "chiudi" or "nascondi", then "il meteo", "l'orologio", "la dashboard" or "lo schermo"
@@ -149,7 +155,7 @@ stateDiagram-v2
 ```text
 docs/assets/dashboard-mockup.html   new: the views, for approval
 server/app/weather.py               is_day, icon, data for the board
-server/app/intents.py               "close" command
+server/app/intents.py               "dashboard" and "close" commands
 server/app/session.py               _show, one forecast for each turn, call_tool
 server/app/texts.py                 prompts, "Today", "Tomorrow", closing phrase
 server/client/test_client.py        same tool names and arguments as the board
@@ -189,7 +195,7 @@ Two pull requests after this one, each on top of the previous.
 **Server** (`feat/step4-server`)
 
 1. `weather.py`: icon, `is_day`, data for the board, with tests.
-2. `intents.py` and `texts.py`: close command, phrases and prompts, with tests.
+2. `intents.py` and `texts.py`: dashboard and close commands, phrases and prompts, with tests.
 3. `session.py`: `_show`, the table of views, one forecast for each turn, `data` hidden from the model, with tests.
 4. Test client and `fake_llm.py` with the `self.` names; check with the test client.
 
@@ -207,6 +213,7 @@ Two pull requests after this one, each on top of the previous.
 - pytest:
   - icon for every weather code, by day and by night; `rain` missing
   - every close phrase closes and does not open the weather; "che tempo fa" still opens it; "chiudi il timer" goes to the model
+  - every phrase that asks for a dashboard by name opens it without the model; "show me the weather in Milan" still gives the weather of Milan; the timer one with no timer running
   - the view of every row in the table above, with a board that has the tool, does not have it, or does not answer
   - `get_weather` and `show_dashboard("meteo")` in the same turn make one request to Open-Meteo, and both report its failure
   - the model never sees `data`, and a value it sends is replaced
@@ -215,7 +222,7 @@ Two pull requests after this one, each on top of the previous.
 - `./install.sh --build-only` builds.
 - On the board, with the user:
   1. weather for today, tomorrow and another city, in both languages; accented letters; voice and screen agree
-  2. weather stays open after the answer and after "thanks"; closes with another question and with "chiudi il meteo"
+  2. "meteo dashboard", "mostra l'orologio" and "mostra il timer", with and without a timer; weather stays open after the answer and after "thanks"; closes with another question and with "chiudi il meteo"
   3. clock, and midnight if possible
   4. timer of 10 seconds: ring, stopped by BOOT, by touch, by "Jarvis" and by itself after a minute
   5. timer that ends while listening, while thinking and while Tha speaks; a 3 second timer still gets its spoken confirmation
