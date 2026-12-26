@@ -10,7 +10,6 @@ const MESSAGES = {
   bad_secret_key: 'SECRET_KEY is missing or not valid. Set it in server/.env (see .env.example) and restart the server.',
   db_unavailable: 'The database is not reachable.',
   city_search_unavailable: 'City search is not available right now.',
-  test_running: 'A test is already running.',
   invalid_input: 'Some fields are not valid.',
 };
 const CONNECTION_TEXT = {
@@ -19,20 +18,6 @@ const CONNECTION_TEXT = {
   unreachable: 'Cannot reach the provider at this address',
   model_not_found: "Connected, but this model is not in the provider's list",
 };
-const CHECK_NAMES = { db: 'Database', llm: 'LLM', weather: 'Weather', voice: 'Voice' };
-const CHECK_DETAILS = {
-  missing_key: 'No API key is set.',
-  rejected_key: 'The provider rejected the key.',
-  rate_limited: 'The provider is rate limiting requests.',
-  unreachable: 'Cannot reach the provider.',
-  generic_error: 'The provider returned an error.',
-  db_unavailable: 'The database is not reachable.',
-  tool_not_called: 'The model answered without calling the test tool.',
-  weather_unavailable: 'The weather service is not available.',
-  empty_audio: 'The voice produced no audio.',
-  timeout: 'Timed out.',
-};
-const CHECK_STATUS = { ok: ['ok', 'OK'], warning: ['warning', 'Warning'], failed: ['failed', 'Failed'] };
 const KEY_TEXT = {
   db: ['ok', 'Saved on this page'],
   env: ['ok', 'From .env'],
@@ -61,7 +46,6 @@ const state = {
   models: [], // listed by the provider in the form
   pendingCity: null,
   nextBefore: null,
-  fullRunning: false,
 };
 const seqs = {};
 
@@ -460,13 +444,6 @@ function refreshSettings() {
     $('url-warning').hidden = !warn;
     say($('url-warning'), warn ? 'warning' : '', warn ? 'Saving this address deletes the saved key, so it is never sent to another provider.' : '');
   }
-  updateFullTest();
-}
-
-function updateFullTest() {
-  const dirty = isDirty();
-  $('full-test').disabled = state.fullRunning || dirty;
-  $('full-test-note').hidden = !dirty;
 }
 
 function needsKey() {
@@ -654,38 +631,6 @@ async function testConnection() {
   } catch (err) {
     say(out, 'failed', errorText(err));
   } finally {
-    busy(btn, false);
-  }
-}
-
-function checkRow(c) {
-  const li = make('li');
-  const [kind, label] = CHECK_STATUS[c.status] || ['info', String(c.status)];
-  const reason = c.detail ? CHECK_DETAILS[c.detail] || String(c.detail) : '';
-  const seconds = Number.isFinite(c.ms) ? (c.ms / 1000).toFixed(1) + ' s' : '';
-  const stat = make('span');
-  say(stat, kind, label);
-  li.append(make('strong', CHECK_NAMES[c.id] || String(c.id)), stat, make('p', [reason, seconds].filter(Boolean).join(' · '), 'hint'));
-  return li;
-}
-
-async function runFullTest() {
-  const btn = $('full-test');
-  const list = $('full-test-results');
-  const message = $('full-test-message');
-  state.fullRunning = true;
-  updateFullTest();
-  list.replaceChildren();
-  say(message, '', '');
-  try {
-    const r = await api('POST', '/api/test');
-    const checks = Array.isArray(r.checks) ? r.checks : [];
-    list.replaceChildren(...checks.map(checkRow));
-  } catch (err) {
-    say(message, 'failed', errorText(err));
-  } finally {
-    state.fullRunning = false;
-    updateFullTest();
     busy(btn, false);
   }
 }
@@ -941,7 +886,6 @@ $('city-query').addEventListener('keydown', (ev) => {
   }
 });
 $('test-connection').addEventListener('click', testConnection);
-$('full-test').addEventListener('click', runFullTest);
 
 $('device').addEventListener('change', () => {
   state.nextBefore = null;

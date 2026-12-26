@@ -1,14 +1,13 @@
 import logging
 
 import httpx
-import numpy as np
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.routing import APIRoute
 from starlette.requests import Request
 from httpx import ASGITransport, AsyncClient
 
-from app import api, auth, db, llm, selftest, tts, weather
+from app import api, auth, db
 from app.api import public, router
 from app.auth import ApiError
 from app.config import settings
@@ -326,58 +325,6 @@ async def test_status_with_db_down(client, monkeypatch):
 
     monkeypatch.setattr(db, "ping", no_db)
     assert (await client.get("/api/status")).json() == {"db": "error", "key_source": None, "last_answer_at": None}
-
-
-async def test_full_test_checks_and_busy_flag(client, monkeypatch):
-    await login(client)
-    usage_calls = []
-
-    async def fake_turn(config, history, text, tools, call_tool, on_usage, language):
-        assert [t["function"]["name"] for t in tools] == ["ping"]
-        await call_tool("ping", {})
-        await on_usage(llm.Usage(3, 2, 7))
-        return []
-
-    async def weather_ok(): return '{"citta": "Roma"}'
-    async def weather_down(): return "Errore: meteo non disponibile"
-    async def voice_ok(sentence, language): return np.zeros(10)
-    async def voice_empty(sentence, language): return np.zeros(0)
-
-    monkeypatch.setattr(llm, "run_turn", fake_turn)
-    monkeypatch.setattr(weather, "get_weather", weather_ok)
-    monkeypatch.setattr(tts, "synthesize", voice_ok)
-    r = await client.post("/api/test", headers=ORIGIN)
-    assert [(c["id"], c["status"], c["detail"]) for c in r.json()["checks"]] == [
-        ("db", "ok", None), ("llm", "ok", None), ("weather", "ok", None), ("voice", "ok", None)]
-    assert all(isinstance(c["ms"], int) for c in r.json()["checks"])
-    rows = await db.get_usage(settings.llm_model, settings.llm_base_url)
-    assert sum(row["requests"] for row in rows["rows"]) == 1
-    assert await db.get_devices() == []  # nothing written to history
-
-    monkeypatch.setattr(weather, "get_weather", weather_down)
-    monkeypatch.setattr(tts, "synthesize", voice_empty)
-
-    async def no_tool(config, history, text, tools, call_tool, on_usage, language):
-        return []
-
-    monkeypatch.setattr(llm, "run_turn", no_tool)
-    checks = {c["id"]: (c["status"], c["detail"]) for c in (await client.post("/api/test", headers=ORIGIN)).json()["checks"]}
-    assert checks == {
-        "db": ("ok", None), "llm": ("warning", "tool_not_called"),
-        "weather": ("failed", "weather_unavailable"), "voice": ("failed", "empty_audio"),
-    }
-
-    async def rejected(*args, **kwargs):
-        raise llm.RejectedKey()
-
-    monkeypatch.setattr(llm, "run_turn", rejected)
-    checks = {c["id"]: (c["status"], c["detail"]) for c in (await client.post("/api/test", headers=ORIGIN)).json()["checks"]}
-    assert checks["llm"] == ("failed", "rejected_key")
-
-    monkeypatch.setattr(selftest, "_running", True)
-    r = await client.post("/api/test", headers=ORIGIN)
-    assert (r.status_code, r.json()) == (409, {"error": "test_running"})
-    monkeypatch.setattr(selftest, "_running", False)
 
 
 async def test_history_limit_is_clamped(client):

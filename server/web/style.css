@@ -327,14 +327,6 @@ button:disabled {
   margin: 0;
 }
 
-/* Full test results */
-#full-test-results li {
-  display: grid;
-  gap: 4px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-
 /* History */
 .turn {
   display: grid;

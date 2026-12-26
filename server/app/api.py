@@ -7,7 +7,7 @@ import httpx
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 
-from app import db, selftest, weather
+from app import db, weather
 from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
 from app.config import LANGUAGES, get_language, get_llm_config, key_for
 from app.providers import PRESETS, normalize_url, summarize_usage
@@ -239,14 +239,6 @@ async def list_models(body: ModelsIn) -> dict:
     if urlsplit(url).hostname == GEMINI_HOST:
         ids = [i.removeprefix("models/") for i in ids]
     return {"result": result, "models": sorted(set(ids))[:500], "key_sent": bool(key)}
-
-
-@router.post("/test")
-async def full_test() -> dict:
-    result = await selftest.run_all()
-    if result is None:
-        raise ApiError(409, "test_running")
-    return result
 
 
 @router.get("/cities")

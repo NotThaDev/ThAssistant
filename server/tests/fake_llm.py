@@ -6,11 +6,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 WRONG_KEY = "Bearer wrong-key"  # any request with it gets 401, so the key-rejected path can be tested
 
 
-def reply(messages: list[dict], tools: list[dict]) -> dict:
+def reply(messages: list[dict]) -> dict:
     last = messages[-1]
-    if last["role"] == "user" and any(t["function"]["name"] == "ping" for t in tools):
-        return {"role": "assistant", "content": None, "tool_calls": [
-            {"id": "call_ping", "type": "function", "function": {"name": "ping", "arguments": "{}"}}]}
     if last["role"] == "tool":
         results = [m["content"] for m in messages if m["role"] == "tool"]
         try:
@@ -51,8 +48,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(401, {"error": {"message": "invalid api key"}})
         self._send(200, {
             "id": "fake", "object": "chat.completion", "created": 0, "model": request["model"],
-            "choices": [{"index": 0, "finish_reason": "stop",
-                         "message": reply(request["messages"], request.get("tools") or [])}],
+            "choices": [{"index": 0, "finish_reason": "stop", "message": reply(request["messages"])}],
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
         })
 

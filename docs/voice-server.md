@@ -47,7 +47,6 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 | `config.py`, `db.py` | Settings and PostgreSQL |
 | `auth.py`, `api.py` | Sign-in and the API behind the web page |
 | `providers.py` | Provider presets, prices and usage totals |
-| `selftest.py` | "Run full test" |
 
 The web page is in `server/web/`: plain HTML, CSS and JavaScript, no build step.
 
