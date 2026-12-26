@@ -50,16 +50,6 @@ A warning banner is visible on every tab when there is no usable API key.
 - **Changing the base URL without typing a new key deletes the stored key**, in the same transaction: a key must never be sent to a different provider. The page says so before saving. The `.env` key is still used only for the `.env` base URL. Base URLs are compared after removing the trailing slash, through one helper. The URL is always saved together with the key, so a later change of `.env` cannot pair them wrongly.
 - "Remove key" goes back to the `.env` key.
 - "Test connection" calls `GET {base_url}/models` with the values in the form, saved or not. It costs no LLM request. For Claude it also sends the required `anthropic-version` header. With an empty key field, the stored or `.env` key is sent only if the URL in the form is the one that key belongs to; otherwise no key is sent. Results: ok, key rejected (401, 403, and 400 for Gemini), unreachable, model not in the list (ignoring a `models/` prefix or `:latest` suffix).
-- **"Run full test"** checks that Tha works with the **saved** settings; it is disabled while the form has unsaved changes. The four checks run independently, so one failure does not hide the others, each with its own timeout. Each row shows ok, warning or failed, with the reason and the time taken.
-
-  | Check | How |
-  |---|---|
-  | Database | a read |
-  | LLM | a short question through `run_turn`, with a harmless test tool. Warning if the model answers without calling the tool |
-  | Weather | the forecast for the saved city, or the `.env` one |
-  | Voice | one sentence synthesized in the saved language, not played. Fails if the audio is empty |
-
-  It normally costs two LLM requests, three at most, not counting network retries. The page says so next to the button, and it starts only on click. The requests count in Usage, but the question is not saved in History. One run at a time: a second one gets 409. Speech recognition is not covered, since it needs a recording.
 - **Weather city**: the field shows the current city. To change it, type another name and search through Open-Meteo geocoding, asked in Italian because it matches both Italian and English names, then pick a result; a typed name alone is not saved, because it has no coordinates. Name, latitude and longitude are saved together. Without a DB value, `.env` is used.
 
 ## API
@@ -72,7 +62,6 @@ All under `/api`, JSON, session cookie required except for `login`.
 | `GET /api/settings`, `PUT /api/settings` | read and save; only the sections sent are changed |
 | `POST /api/models` | models listed by the provider in the form. POST, so a typed key is never in a URL |
 | `POST /api/settings/test` | test connection, with the values in the form |
-| `POST /api/test` | full test of the saved settings: one result per check, 200 even when a check fails |
 | `GET /api/cities?q=` | city search |
 | `GET /api/devices` | known devices |
 | `GET /api/history?device=&before=&limit=50` | turns of one device, newest first, `limit` clamped to 100 |
@@ -80,7 +69,7 @@ All under `/api`, JSON, session cookie required except for `login`.
 
 History is paged by turn, one question with its tools and answer, so a page never splits a tool exchange. Tool calls and results are paired by `tool_call_id`.
 
-If the DB or the city search is down, the API answers 503 and the page shows it. The full test is the exception: it reports the DB as a failed row. FastAPI's `/docs`, `/redoc` and `/openapi.json` are disabled. `/health` stays public and unchanged.
+If the DB or the city search is down, the API answers 503 and the page shows it. FastAPI's `/docs`, `/redoc` and `/openapi.json` are disabled. `/health` stays public and unchanged.
 
 ## Security
 - Allowed hosts: `localhost` and `127.0.0.1` (plus `server` for the test client), on every route. This blocks DNS rebinding, which an `Origin` = `Host` check alone does not. Step 3 adds the LAN name.
@@ -105,7 +94,6 @@ If the DB or the city search is down, the API answers 503 and the page shows it.
 | `app/auth.py` | login, cookie, `Origin` check |
 | `app/api.py` | the routes above |
 | `app/providers.py` | presets and prices |
-| `app/selftest.py` | the four checks of the full test |
 | `app/db.py`, `app/config.py`, `app/weather.py`, `app/session.py`, `app/llm.py`, `app/main.py` | extended |
 | `Dockerfile`, `docker-compose.yml`, `.env.example` | copy `web/`, `extra_hosts`, `ADMIN_PASSWORD` |
 | `web/index.html`, `web/app.js`, `web/style.css`, `web/logo.svg` | the page |
@@ -118,7 +106,7 @@ If the DB or the city search is down, the API answers 503 and the page shows it.
 4. Verification.
 
 ## Tests
-- pytest: login ok, wrong, blocked after 5, disabled without password, invalid `SECRET_KEY`; cookie rejected after a password change or when tampered with; every route 401 without a cookie; 403 with a foreign or missing `Origin`; unknown `Host` refused; key never in any response or log; base URL change deletes the key; DB over `.env`; connection test for ok, 401, Gemini's 400, timeout, redirect, and that a foreign URL with an empty key field receives no key; model list sorted and without duplicates, malformed entries, key refused, no key to a foreign URL; full test: all ok, each check failing alone while the others still report, DB down, tool not called, usage recorded, nothing in history, 409 on a second run; unreadable key reported; 422 without the submitted value; history paging that never splits a tool exchange; usage totals with no rows, unknown price, stale remaining value.
+- pytest: login ok, wrong, blocked after 5, disabled without password, invalid `SECRET_KEY`; cookie rejected after a password change or when tampered with; every route 401 without a cookie; 403 with a foreign or missing `Origin`; unknown `Host` refused; key never in any response or log; base URL change deletes the key; DB over `.env`; connection test for ok, 401, Gemini's 400, timeout, redirect, and that a foreign URL with an empty key field receives no key; model list sorted and without duplicates, malformed entries, key refused, no key to a foreign URL; unreadable key reported; 422 without the submitted value; history paging that never splits a tool exchange; usage totals with no rows, unknown price, stale remaining value.
 - Browser, at desktop and phone width:
   1. login, wrong password, logout; an expired session brings back the login, then the same tab
   2. no key: banner visible; add a key: banner gone without a reload
@@ -129,7 +117,6 @@ If the DB or the city search is down, the API answers 503 and the page shows it.
   7. keyboard only: every control reachable, visible focus
   8. light and dark theme, readable at both widths
   9. model list: pick a model, type one with "Other…", refused key, provider change
-  10. full test: four green rows; with a wrong saved key only the LLM row fails
 
 ## Out of scope
 Sign-up and several users, deleting history, choosing among more voices, editing the system prompt, HTTPS, firmware settings.
