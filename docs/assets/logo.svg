@@ -1,8 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t">
   <title id="t">Tha</title>
   <!-- halo -->
-  <ellipse cx="64" cy="24" rx="38" ry="12" fill="none" stroke="#f0ae00" stroke-width="8"/>
+  <ellipse cx="64" cy="17" rx="32" ry="10" fill="none" stroke="#f0ae00" stroke-width="7"/>
+  <!-- screen -->
+  <rect x="8" y="40" width="112" height="82" rx="22" fill="#7c3aed"/>
   <!-- eyes -->
-  <rect x="22" y="60" width="28" height="44" rx="14" fill="#7c3aed"/>
-  <rect x="78" y="60" width="28" height="44" rx="14" fill="#7c3aed"/>
+  <rect x="35" y="55" width="16" height="30" rx="8" fill="#f5f0ff"/>
+  <rect x="77" y="55" width="16" height="30" rx="8" fill="#f5f0ff"/>
+  <!-- smile -->
+  <path d="M51 97 Q64 109 77 97" fill="none" stroke="#f5f0ff" stroke-width="6" stroke-linecap="round"/>
 </svg>
