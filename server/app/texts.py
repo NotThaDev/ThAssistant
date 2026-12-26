@@ -19,6 +19,12 @@ TEXTS = {
         "rate_limited": "I've reached the request limit. Please try again later.",
         "unreachable": "I can't reach the AI service.",
         "pairing": "Pair me from the web page. Code: {code}",
+        "time": "It is {time}.",
+        "weather": "In {city} it is {temp} degrees, high {max}, low {min}, chance of rain {rain} percent.",
+        "weather_error": "I can't get the weather right now.",
+        "goodnight": "Goodnight!",
+        "face": "Here you go!",
+        "no_face_tool": "I can't change my face on this device.",
     },
     "it": {
         "system_prompt": (
@@ -39,5 +45,11 @@ TEXTS = {
         "rate_limited": "Ho raggiunto il limite di richieste. Riprova più tardi.",
         "unreachable": "Non riesco a contattare l'intelligenza artificiale.",
         "pairing": "Abbinami dalla pagina web. Codice: {code}",
+        "time": "Sono le {time}.",
+        "weather": "A {city} ci sono {temp} gradi, massima {max}, minima {min}, probabilità di pioggia {rain} per cento.",
+        "weather_error": "Non riesco a leggere il meteo adesso.",
+        "goodnight": "Buonanotte!",
+        "face": "Ecco!",
+        "no_face_tool": "Non posso cambiare faccia su questo dispositivo.",
     },
 }

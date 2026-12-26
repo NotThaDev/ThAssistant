@@ -10,7 +10,7 @@ import pytest_asyncio
 import uvicorn
 import websockets
 
-from app import db, llm, session, stt, tts
+from app import db, llm, session, stt, tts, weather
 from app.audio import OpusEncoder
 from app.config import settings
 from app.main import app
@@ -441,3 +441,134 @@ async def test_cancelled_model_call_keeps_the_lock_until_its_thread_ends(monkeyp
     release.set()
     await asyncio.sleep(0.05)
     assert not module._lock.locked()
+
+
+@pytest.fixture(autouse=True)
+def no_errors_from_other_tests():
+    session.LAST_MODEL_ERROR.clear()
+    yield
+    session.LAST_MODEL_ERROR.clear()
+
+
+def device_reply(c, request, names=("self.show_face", "self.go_to_sleep"), calls=None):
+    if request["method"] == "tools/call" and calls is not None:
+        calls.append((request["params"]["name"], request["params"]["arguments"]))
+    result = {"content": [{"type": "text", "text": "done"}]}
+    if request["method"] == "tools/list":
+        result = {"tools": [{"name": name} for name in names]}
+    return c.send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "result": result})
+
+
+async def until_stop_answering_device(c, calls):
+    while True:
+        m = await c.recv()
+        if isinstance(m, dict) and m["type"] == "mcp" and "id" in m["payload"]:
+            await device_reply(c, m["payload"], calls=calls)
+        elif isinstance(m, dict) and m.get("state") == "stop":
+            return
+
+
+async def test_local_commands_skip_the_model(url, fakes, monkeypatch):
+    model_calls = []
+
+    async def run_turn(*args):
+        model_calls.append(args)
+        return [{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}]
+
+    monkeypatch.setattr(llm, "run_turn", run_turn)
+    monkeypatch.setattr(settings, "llm_api_key", None)  # local commands need no key
+    c = await connect(url)
+    await c.listen()
+    await c.until("tts", "stop")  # the missing-key notice
+    for text in ["What time is it?", "Che ore sono"]:
+        await c.listen()
+        await c.drain()
+        fakes.text = text
+        await c.say()
+        await c.until("tts", "stop")
+        assert c.sentences()[-1]
+    assert model_calls == []
+    assert [m["role"] for m in await db.get_history("dev")] == ["user", "assistant"] * 2
+    await c.ws.close()
+
+
+async def test_weather_without_city_is_answered_from_the_saved_city(url, fakes, monkeypatch):
+    async def get_weather():
+        return json.dumps({"citta": "Roma", "temperatura": 18.4, "condizione": "Sereno",
+                           "massima": 21.2, "minima": 12.1, "probabilita_pioggia": 10})
+
+    monkeypatch.setattr(weather, "get_weather", get_weather)
+    fakes.text = "che tempo fa oggi"
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    spoken = " ".join(c.sentences())
+    assert "Roma" in spoken and "18" in spoken and "10" in spoken
+    await c.ws.close()
+
+
+async def test_weather_for_another_city_goes_to_the_model(url, fakes):
+    fakes.text = "what's the weather in Milan"
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    assert " ".join(c.sentences()) == fakes.answer  # the fake model's reply
+    await c.ws.close()
+
+
+async def test_face_and_sleep_call_the_device_tools(url, fakes):
+    calls = []
+    c = await connect(url, mcp=True)
+    fakes.text = "fai la faccia felice"
+    await c.listen()
+    await c.say()
+    await until_stop_answering_device(c, calls)
+    fakes.text = "vai a dormire"
+    await c.listen()
+    await c.say()
+    await until_stop_answering_device(c, calls)
+    assert calls == [("self.show_face", {"emotion": "happy"}), ("self.go_to_sleep", {})]
+    await c.ws.close()
+
+
+async def test_model_error_survives_a_new_connection(url, fakes):
+    fakes.llm_error = llm.Unreachable()
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+    c = await connect(url)
+    await c.listen()
+    assert (await c.recv())["type"] == "alert"  # sent again at the next listen
+    fakes.llm_error = None
+    await c.say()
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+    c = await connect(url)
+    await c.listen()
+    assert await c.drain() == []
+    await c.ws.close()
+
+
+async def test_history_sent_to_the_model_is_limited(url, fakes, monkeypatch):
+    seen = []
+
+    async def run_turn(config, history, *args):
+        seen.append(history)
+        return [{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}]
+
+    monkeypatch.setattr(llm, "run_turn", run_turn)
+    await db.add_messages("dev", [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"m{i}"} for i in range(12)
+    ])
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    assert [m["content"] for m in seen[0]] == ["m6", "m7", "m8", "m9", "m10", "m11"]
+    await c.ws.close()

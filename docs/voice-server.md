@@ -28,7 +28,7 @@ sequenceDiagram
 
 1. **Listening.** Audio arrives as Opus packets. A voice detector (Silero) notices when the user starts and stops speaking. The limit is 30 seconds per question.
 2. **Speech to text.** Whisper gets only the parts with speech, because on silence it invents sentences. It understands English and Italian.
-3. **Thinking.** The model receives the question, up to 20 recent messages and the list of tools. It can call tools, then answers. At most three requests per question.
+3. **Thinking.** Simple commands are answered without the model: the time, the weather of the saved city (today only), "go to sleep" / "goodnight" (and Italian: "vai a dormire", "buonanotte") and "make a happy face" / "fai la faccia felice" (happy, sad, surprised, angry, neutral). Each must be the whole sentence, optionally after "jarvis" or "tha". Anything else goes to the model: it receives the question, up to 6 recent messages and the list of tools. It can call tools, then answers. At most three requests per question, 10 seconds each, no retries.
 4. **Speaking.** The answer is spoken one sentence at a time, so the first words play while the rest is being prepared. Packets are sent in real time, because the board can queue only 20.
 
 If the user interrupts, the board sends `abort`: the server drops the answer and always replies `tts stop`, otherwise the board would stay in the speaking state.
@@ -99,7 +99,7 @@ The key in `.env` is never sent to a different provider. A saved key that can no
 
 ## When something goes wrong
 
-The board gets an alert, which will become the error face, and Tha says what happened. The alert is sent again each time the board starts listening, until an answer works.
+The board gets an alert, which will become the error face, and Tha says what happened. The alert is sent again each time the board starts listening, until an answer works. The last model error is kept in memory per device, so a reconnected board gets it too.
 
 | Problem | Tha says |
 |---|---|

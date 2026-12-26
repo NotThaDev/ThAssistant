@@ -4,10 +4,12 @@ import json
 import logging
 import time
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app import db, llm, providers, stt, tts, weather
+from app import db, intents, llm, providers, stt, tts, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
 from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
 from app.mcp import McpClient
@@ -21,6 +23,10 @@ IDLE_POLL = 1.0
 FRAME_SECONDS = 0.06
 LEAD_FRAMES = 5  # the board queue holds 20
 NEVER_MS = 3_600_000  # manual mode: silence never ends the utterance, only the 30 s cap does
+HISTORY_LIMIT = 6  # messages sent to the model: enough for the follow-up questions, few tokens
+MODEL_ERRORS = (llm.GenericError, llm.RejectedKey, llm.RateLimited, llm.Unreachable)
+# Kept in memory per device, so a new connection still shows the last model failure until one answer works.
+LAST_MODEL_ERROR: dict[str, llm.LLMError] = {}
 
 
 class Session:
@@ -38,7 +44,7 @@ class Session:
         self.pipeline: asyncio.Task | None = None
         self.mcp: McpClient | None = None
         self.mcp_task: asyncio.Task | None = None
-        self.error: llm.LLMError | None = None
+        self.error: llm.LLMError | None = LAST_MODEL_ERROR.get(device_id)
         self.said_missing_key = False
         self.language = DEFAULT_LANGUAGE
         self.tts_open = False
@@ -242,6 +248,8 @@ class Session:
 
     async def _fail(self, err: llm.LLMError) -> None:
         self.error = err
+        if isinstance(err, MODEL_ERRORS):
+            LAST_MODEL_ERROR[self.device_id] = err
         await self.send_alert()
         if isinstance(err, llm.MissingKey):
             if self.said_missing_key:
@@ -254,10 +262,6 @@ class Session:
 
     async def _answer(self, audio) -> None:
         self.language = await get_language()
-        config = await get_llm_config()
-        if not config.api_key:
-            raise llm.MissingKey()
-
         started = time.monotonic()
         text = await stt.transcribe(audio)
         self.turn["stt"] = time.monotonic() - started
@@ -266,6 +270,14 @@ class Session:
             if self.mode != "manual":
                 self.listen()  # the board is still listening and will not ask again
             return
+        intent = intents.match(text)
+        if intent and await self._is_local(intent):
+            await self.send_json({"type": "stt", "text": text})
+            await self._answer_locally(text, intent)
+            return
+        config = await get_llm_config()
+        if not config.api_key:
+            raise llm.MissingKey()
         await self.send_json({"type": "stt", "text": text})
 
         if self.mcp_task:
@@ -286,12 +298,53 @@ class Session:
             )
 
         started = time.monotonic()
-        history = await db.get_history(self.device_id)
+        history = await db.get_history(self.device_id, limit=HISTORY_LIMIT)
         new = await llm.run_turn(config, history, text, tools, call_tool, on_usage, self.language)
         self.turn["llm"] = time.monotonic() - started
         await db.add_messages(self.device_id, new)
         self.error = None
+        LAST_MODEL_ERROR.pop(self.device_id, None)
         await self._speak(new[-1]["content"])
+
+    async def _is_local(self, intent: intents.Intent) -> bool:
+        if intent.kind != "weather" or intent.city is None:
+            return True
+        # get_weather only knows the saved city: any other city goes to the model.
+        saved, _, _ = await weather.location()
+        return intent.city.casefold() == saved.casefold()
+
+    async def _answer_locally(self, text: str, intent: intents.Intent) -> None:
+        reply = await self._local_reply(intent)
+        await db.add_messages(self.device_id, [
+            {"role": "user", "content": text}, {"role": "assistant", "content": reply},
+        ])
+        if not isinstance(self.error, MODEL_ERRORS):  # a model error stays until a model answer works
+            self.error = None
+        await self._speak(reply)
+
+    async def _local_reply(self, intent: intents.Intent) -> str:
+        if intent.kind == "time":
+            return self._text("time").format(time=f"{datetime.now(ZoneInfo('Europe/Rome')):%H:%M}")
+        if intent.kind == "weather":
+            raw = await weather.get_weather()
+            if raw.startswith("Errore"):
+                return self._text("weather_error")
+            data = json.loads(raw)
+            return self._text("weather").format(
+                city=data["citta"], temp=round(data["temperatura"]), max=round(data["massima"]),
+                min=round(data["minima"]), rain=data["probabilita_pioggia"],
+            )
+        if self.mcp_task:
+            await asyncio.wait([self.mcp_task])
+        name = "self.go_to_sleep" if intent.kind == "sleep" else "self.show_face"
+        args = {} if intent.kind == "sleep" else {"emotion": intent.emotion}
+        tool = self.mcp.find(name) if self.mcp else None
+        if tool is None:
+            return self._text("no_face_tool") if intent.kind == "face" else self._text("goodnight")
+        out = await self.mcp.call(tool, args)
+        if out.startswith("Errore"):
+            return self._text("generic_error")
+        return self._text("goodnight" if intent.kind == "sleep" else "face")
 
     async def _speak(self, text: str) -> None:
         clock = {"start": None, "frames": 0}

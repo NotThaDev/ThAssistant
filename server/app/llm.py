@@ -107,7 +107,7 @@ async def run_turn(
     new: list[dict] = [{"role": "user", "content": user_text}]
     try:
         async with openai.AsyncOpenAI(
-            base_url=config.base_url, api_key=config.api_key, timeout=20, max_retries=1
+            base_url=config.base_url, api_key=config.api_key, timeout=10, max_retries=0
         ) as client:
             for call_no in range(1, MAX_CALLS + 1):
                 kwargs: dict = {"model": config.model, "messages": [system, *history, *new]}
@@ -147,8 +147,10 @@ async def run_turn(
                     for tc, out in zip(msg.tool_calls, results)
                 )
     except (openai.AuthenticationError, openai.PermissionDeniedError) as err:
+        log.warning("LLM key rejected: %s status=%s", type(err).__name__, err.status_code)
         raise RejectedKey() from err
     except openai.RateLimitError as err:
+        log.warning("LLM rate limited: %s status=%s", type(err).__name__, err.status_code)
         raise RateLimited() from err
     except openai.OpenAIError as err:
         log.warning("LLM call failed: %s status=%s", type(err).__name__, getattr(err, "status_code", None))
