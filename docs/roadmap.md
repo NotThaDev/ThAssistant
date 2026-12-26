@@ -89,6 +89,12 @@ Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-serv
 ## After the steps
 
 - **A better voice.** The current one is temporary. No local voice tried so far was good enough, and an online one could be used.
+- **Charts in the Usage tab**, like the ones in the Groq console, next to today's tables:
+  - requests over time, with the provider's limit as a dashed line
+  - tokens over time, split into cached input, uncached input and output
+  - cost per day of the current month, with the total
+
+  Requests, tokens and time are already stored for each request. Cached tokens and the provider's limits are not, so they must be saved first and will only cover requests made from then on.
 - **Move to the home server.** The server runs in Docker on a PC today. When it moves, measure the answer time again.
 
 ## Rules that apply to every step
