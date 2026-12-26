@@ -1,0 +1,109 @@
+# Roadmap
+
+What we want to build, and what each step must deliver. Read this first when you start a session on a step.
+
+## The goal
+
+A small friendly robot face on the desk, called Tha. You say "Ehi Tha", ask something, and it answers by voice. It shows how it feels with its face, and shows weather, clock and timers on its screen. The software that listens and speaks runs at home; only the text of the conversation goes to the language model you choose.
+
+A normal day, when everything is done:
+
+1. Tha waits on the desk with its eyes open.
+2. You say "Ehi Tha, che tempo fa?". The eyes show that it is listening, then thinking.
+3. Tha moves to the top-left corner, the weather fills the rest of the screen, and the voice tells you the forecast.
+4. You say "Ehi Tha, metti un timer di dieci minuti". The countdown appears, and Tha calls you when it ends.
+5. If the API key is missing or the server is off, the face shows it, so you know what to fix.
+6. From a web page you change language, model or key, and read past conversations.
+
+## The parts
+
+```mermaid
+flowchart TB
+    B["Board: microphone, speaker, face, dashboards"] <-->|"voice and tools"| S["Server: speech, tools, memory"]
+    P["Web page: settings, history, usage"] <--> S
+    S <--> L["Language model"]
+    S <--> D[("PostgreSQL")]
+```
+
+## Steps
+
+| Step | Result | Needs | Status |
+|---|---|---|---|
+| 1. Voice server | Ask with a recording from a PC, get a spoken answer | nothing | Done |
+| 2. Web page | Configure Tha from the browser | 1 | In progress |
+| 3. Firmware | Talk to the real board and see the face | 1, the board | To plan |
+| 4. Tools and dashboards | Weather, clock and timer on the screen | 3 | To plan |
+| 5. Wake word | "Ehi Tha" instead of the built-in one | 3 | To plan |
+
+Steps 2 and 3 can go on at the same time. Steps 4 and 5 both change the firmware: do one at a time.
+
+### 1. Voice server
+
+Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-server.md](plans/step-1-voice-server.md).
+
+### 2. Web page
+
+- **Result:** after login, choose language, provider, model, API key and weather city; read conversations and usage; see a warning when the key is missing.
+- **Plan:** `docs/plans/step-2-web-page.md`.
+- **Done when:** every setting changes how Tha really behaves, checked in the browser and with the test client.
+
+### 3. Firmware
+
+- **Result:** press the button or say the built-in wake word, ask, and hear the answer from the board, while the face follows the conversation.
+- **To build:**
+  - our version of [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32), connected to our server instead of the default one
+  - the face, with the six states and the halo described in the `styles` skill
+  - `show_face`, so the model can change expression
+  - on the server: the endpoint that gives the board its connection settings, and a token for the board
+- **Already known:**
+  - xiaozhi supports our board (`freenove-esp32s3-display-2.8-lcd`) and needs ESP-IDF 6.0.1 or later
+  - the board gets the server address from the "OTA" endpoint, set with `CONFIG_OTA_URL`; the answer must contain `websocket` and no `mqtt`
+  - the server already speaks this protocol: the test client sends the same messages as the board
+  - a missing key arrives as an alert with `emotion` set to `error`; "disconnected" must be a different face
+  - the board resets the face each time it starts listening, so the server sends the alert again
+  - xiaozhi recommends a new board type instead of changing an existing one, so an update cannot replace our firmware with the original
+- **To decide first:** where the firmware code lives (this repository or a fork), which built-in wake word to use until step 5, and how the board is allowed on the home network, since the server port is now closed to it.
+- **Done when:** a full conversation works on the board, all six states were seen on the display, and unplugging the server shows "disconnected".
+
+### 4. Tools and dashboards
+
+- **Result:** Tha moves to the top-left corner and the rest of the screen shows weather and clock, or a timer.
+- **To build:** `show_dashboard`, `set_timer` and `cancel_timer` on the board, with the same names and arguments as in `server/client/test_client.py`; the small layout of the face; the screens.
+- **Already known:**
+  - the server asks the board for its tools when it connects, so new tools need no server change
+  - `show_dashboard("meteo")` carries only a name, while the weather data is on the server: a way to send it to the board is needed
+  - the countdown should run on the board, so it still rings if the server is off
+- **To decide first:** how the weather data reaches the board, how a timer rings, whether more than one timer can run, and when the dashboard closes.
+- **Done when:** weather, clock, setting, cancelling and a timer that rings all work on the board by voice.
+
+### 5. Wake word
+
+- **Result:** "Ehi Tha" wakes the board. It is fixed, not configurable.
+- **Already known:**
+  - xiaozhi uses Espressif's wake word engines; microWakeWord, our first idea, is not included and must be added
+  - microWakeWord is trained on generated voices, so Italian ones are needed
+  - xiaozhi also has a custom wake word option based on MultiNet, which needs no training; its documentation mentions only Chinese pinyin, so check whether it can work for "Ehi Tha"
+- **To decide first:** which of the two ways to use, after a short trial of both.
+- **Done when:** measured on the real board, it wakes up reliably at normal distance and does not wake up by itself during a day of normal use. Agree on the numbers in the plan.
+
+## After the steps
+
+- **A better voice.** The current one is temporary. No local voice tried so far was good enough, and an online one could be used.
+- **Move to the home server.** The server runs in Docker on a PC today. When it moves, measure the answer time again.
+
+## Rules that apply to every step
+
+Decisions, security and git rules are in the `guidelines` skill, colors and face in `styles`. In short: Tha speaks English by default and Italian as an option, the web page is in English, keys are never logged, and a step is done only after a real test.
+
+## Start a session on a step
+
+Replace the number and paste this:
+
+```text
+Read docs/roadmap.md and the project skills guidelines and docs, then work on step N.
+1. If docs/plans/ has no plan for this step, ask me what is listed under "To decide first", then write the plan and open a PR with only the plan.
+2. Do not write code until I approve the plan.
+3. Work in a separate git worktree, because other sessions use this repository.
+4. When the step is finished and tested for real, update its status in docs/roadmap.md and in the README.
+Ask me if anything is unclear.
+```

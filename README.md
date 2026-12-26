@@ -129,6 +129,8 @@ To understand what happens in between, read [How the voice server works](docs/vo
 - [ ] **4. Tools and dashboards**: weather, clock and timer on the screen
 - [ ] **5. Wake word**: "Ehi Tha", replacing the built-in one
 
+What each step must deliver, and what is still open: [docs/roadmap.md](docs/roadmap.md).
+
 ## Credits
 
 The firmware builds on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32), an open source (MIT) voice assistant for ESP32 boards. Weather data comes from [Open-Meteo](https://open-meteo.com/).

@@ -17,6 +17,7 @@ Everything written for the project is in English: code, comments, commits, docs,
 ## Before starting
 
 - If the scope or a behavior is unclear, ask a short question with options. Do not guess.
+- Read `docs/roadmap.md` for the goal and what the current step must deliver.
 - Read the plan of the current step in `docs/plans/`, if there is one.
 - Look up current docs before using a library API. ESP-IDF, xiaozhi-esp32 and LLM providers change often.
 - Work on one roadmap step at a time. A later step can wait, even if it looks easy to add now.
