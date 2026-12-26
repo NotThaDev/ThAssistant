@@ -108,3 +108,14 @@ def test_city_skips_time_words():
 def test_sleep_and_time_limit_extra_words():
     assert intents.match("uno due tre quattro cinque sei sette vai a dormire") is None
     assert intents.match("vai a dormire uno due tre quattro cinque sei") is not None
+
+
+@pytest.mark.parametrize("text", ["Grazie!", "Grazie mille, Tha", "Ok, a posto così", "Thank you very much", "Bye bye", "Ciao ciao"])
+def test_thanks_and_bye(text):
+    assert intents.match(text).kind == "thanks"
+
+
+@pytest.mark.parametrize("text", ["grazie, e domani?", "how do you say thank you in French", "ciao"])
+def test_thanks_inside_a_question_goes_on(text):
+    found = intents.match(text)
+    assert found is None or found.kind != "thanks"

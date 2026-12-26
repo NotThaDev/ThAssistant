@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS messages (
     tool_call_id text,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS source text;  -- 'ai' or 'local'; NULL for older rows
 CREATE INDEX IF NOT EXISTS messages_device_id_id ON messages (device_id, id);
 CREATE TABLE IF NOT EXISTS llm_usage (
     id bigserial PRIMARY KEY,
@@ -121,20 +122,21 @@ def _decrypt(token: str) -> str:
         return ""  # "" means stored but unreadable; None means not stored
 
 
-async def add_messages(device_id: str, messages: list[dict]) -> None:
+async def add_messages(device_id: str, messages: list[dict], source: str | None = None) -> None:
     async with _pool.connection() as conn:  # one transaction for the whole batch
         async with conn.cursor() as cur:
             for m in messages:
                 tool_calls = m.get("tool_calls")
                 await cur.execute(
-                    "INSERT INTO messages (device_id, role, content, tool_calls, tool_call_id) "
-                    "VALUES (%s, %s, %s, %s, %s)",
+                    "INSERT INTO messages (device_id, role, content, tool_calls, tool_call_id, source) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
                     (
                         device_id,
                         m["role"],
                         m.get("content"),
                         Jsonb(tool_calls) if tool_calls else None,
                         m.get("tool_call_id"),
+                        source,
                     ),
                 )
 
@@ -211,7 +213,7 @@ async def get_turns(device_id: str, before: int | None, limit: int) -> list[dict
             return []
         rows = await (
             await conn.execute(
-                "SELECT id, role, content, tool_calls, tool_call_id, created_at FROM messages "
+                "SELECT id, role, content, tool_calls, tool_call_id, created_at, source FROM messages "
                 "WHERE device_id = %s AND id >= %s AND (%s::bigint IS NULL OR id < %s) ORDER BY id",
                 (device_id, min(ids), before, before),
             )
@@ -219,9 +221,12 @@ async def get_turns(device_id: str, before: int | None, limit: int) -> list[dict
 
     turns: list[dict] = []
     calls: dict[str, dict] = {}  # tool_call_id -> tool, within the current turn
-    for message_id, role, content, tool_calls, tool_call_id, created_at in rows:
+    for message_id, role, content, tool_calls, tool_call_id, created_at, source in rows:
         if role == "user":
-            turns.append({"id": message_id, "created_at": created_at, "question": content, "tools": [], "answer": None})
+            turns.append({
+                "id": message_id, "created_at": created_at, "question": content,
+                "tools": [], "answer": None, "source": None,
+            })
             calls = {}
         elif role == "assistant":
             turn = turns[-1]
@@ -231,6 +236,7 @@ async def get_turns(device_id: str, before: int | None, limit: int) -> list[dict
                 turn["tools"].append(tool)
             if content:
                 turn["answer"] = content
+                turn["source"] = source  # NULL for rows saved before the column existed
         elif role == "tool" and tool_call_id in calls:
             calls[tool_call_id]["result"] = content
     return turns[::-1]

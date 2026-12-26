@@ -75,7 +75,10 @@ interface Turn {
   question: string | null;
   tools: { name: string; arguments: string; result: string | null }[];
   answer: string | null;
+  source: 'ai' | 'local' | null;
 }
+
+const SOURCE_LABELS: Record<string, string> = { ai: 'AI', local: 'Local' };
 
 interface History {
   turns: Turn[];
@@ -933,10 +936,13 @@ function turnView(t: Turn) {
     );
     details.append(box);
   }
+  const answer = make('p', t.answer || '(no answer)', 'answer');
+  const label = t.source ? SOURCE_LABELS[t.source] : undefined;
+  if (label) answer.append(make('span', label, 'source source-' + t.source));
   art.append(
     make('p', formatDate(t.created_at), 'hint'),
     make('p', t.question ?? '', 'question'),
-    make('p', t.answer || '(no answer)', 'answer'),
+    answer,
     details,
   );
   return art;

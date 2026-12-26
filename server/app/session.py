@@ -301,7 +301,7 @@ class Session:
         history = await db.get_history(self.device_id, limit=HISTORY_LIMIT)
         new = await llm.run_turn(config, history, text, tools, call_tool, on_usage, self.language)
         self.turn["llm"] = time.monotonic() - started
-        await db.add_messages(self.device_id, new)
+        await db.add_messages(self.device_id, new, source="ai")
         self.error = None
         LAST_MODEL_ERROR.pop(self.device_id, None)
         await self._speak(new[-1]["content"])
@@ -334,7 +334,7 @@ class Session:
         reply = await self._local_reply(intent)
         await db.add_messages(self.device_id, [
             {"role": "user", "content": text}, {"role": "assistant", "content": reply},
-        ])
+        ], source="local")
         if not isinstance(self.error, MODEL_ERRORS):  # a model error stays until a model answer works
             self.error = None
         await self._speak(reply)
@@ -346,15 +346,19 @@ class Session:
             return await self._weather_reply(intent)
         if self.mcp_task:
             await asyncio.wait([self.mcp_task])
-        name = "self.go_to_sleep" if intent.kind == "sleep" else "self.show_face"
-        args = {} if intent.kind == "sleep" else {"emotion": intent.emotion}
+        name = "self.go_to_sleep" if intent.kind in ("sleep", "thanks") else "self.show_face"
+        args = {} if intent.kind in ("sleep", "thanks") else {"emotion": intent.emotion}
         tool = self.mcp.find(name) if self.mcp else None
         if tool is None:
-            return self._text("no_face_tool") if intent.kind == "face" else self._text("goodnight")
+            return self._text("no_face_tool") if intent.kind == "face" else self._text(self._farewell(intent.kind))
         out = await self.mcp.call(tool, args)
         if out.startswith("Errore"):
             return self._text("generic_error")
-        return self._text("goodnight" if intent.kind == "sleep" else "face")
+        return self._text(self._farewell(intent.kind))
+
+    @staticmethod
+    def _farewell(kind: str) -> str:
+        return {"sleep": "goodnight", "thanks": "welcome"}.get(kind, "face")
 
     async def _speak(self, text: str) -> None:
         clock = {"start": None, "frames": 0}

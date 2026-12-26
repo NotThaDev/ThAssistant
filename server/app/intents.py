@@ -33,6 +33,10 @@ _UNSUPPORTED_DAY = re.compile(
 _TOMORROW = re.compile(r"\b(?:domani|tomorrow)\b")
 
 _PATTERNS = [
+    # Saying thanks or bye ends the conversation: whole sentence only, so "thanks, and tomorrow?" goes on.
+    ("thanks", re.compile(
+        _PREFIX + r"(?:ok |okay |va bene )?(?:(?:thank you|thanks)(?: very much| so much)?|bye(?: bye)?|goodbye|that's all"
+        r"|grazie(?: mille| tante)?|a posto(?: così| grazie)?|basta così|ciao ciao|arrivederci|a dopo)(?: jarvis| tha)?")),
     ("face", re.compile(
         _PREFIX + r"make an? (?P<face_en>happy|sad|surprised|angry|neutral) face"
         r"|" + _PREFIX + r"fai (?:la|una) faccia (?P<face_it>felice|triste|sorpresa|arrabbiata|normale)")),
@@ -90,6 +94,8 @@ def match(text: str) -> Intent | None:
     for kind, pattern in _PATTERNS:
         m = pattern.fullmatch(sentence)
         if m:
+            if kind == "thanks":
+                return Intent("thanks")
             groups = m.groupdict()
             emotion = groups.get("face_en") or _FACE_IT[groups["face_it"]]
             return Intent("face", emotion=emotion)

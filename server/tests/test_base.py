@@ -55,6 +55,15 @@ async def test_history_round_trip(test_db):
     assert await db.get_history("other-device") == []
 
 
+async def test_turn_source_is_saved_but_not_sent_to_model(test_db):
+    await db.add_messages("dev1", [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}])
+    await db.add_messages("dev1", [{"role": "user", "content": "q2"}, {"role": "assistant", "content": "a2"}], source="ai")
+    await db.add_messages("dev1", [{"role": "user", "content": "q3"}, {"role": "assistant", "content": "a3"}], source="local")
+    turns = await db.get_turns("dev1", None, 10)
+    assert [(t["question"], t["source"]) for t in turns] == [("q3", "local"), ("q2", "ai"), ("q1", None)]
+    assert all("source" not in m for m in await db.get_history("dev1"))
+
+
 async def test_history_window_trimmed_to_user(test_db):
     tool_call = {"id": "c1", "type": "function", "function": {"name": "get_weather", "arguments": "{}"}}
     await db.add_messages(
