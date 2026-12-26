@@ -35,7 +35,7 @@ An ESP32 on the desk listens, speaks and shows expressions. A server you run doe
 
 ## 👀 Tha's Face
 
-Tha is a minimal character with two animated eyes. It fills the screen, or moves to the top-left corner when a dashboard is open.
+Tha is a minimal character: two animated amethyst eyes under a golden halo. It fills the screen, or moves to the top-left corner when a dashboard is open.
 
 | | State | When |
 |---|-------|------|
