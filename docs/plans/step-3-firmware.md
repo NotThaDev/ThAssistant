@@ -16,6 +16,7 @@ Proposed here:
 - **Our own board type**, `tha-freenove-2.8`, copied from `freenove-esp32s3-display-2.8-lcd`. An update from xiaozhi cannot replace it, and our server never offers firmware updates.
 - **One command installs the firmware**: `./install.sh`, for the first time and for every update. It builds in Docker and writes to the board from the computer. The official ESP-IDF image (`release-v6.1`, fixed by digest) builds the firmware, so ESP-IDF is not installed. Docker on a Mac cannot reach USB, so flashing uses `esptool` through `uvx`.
 - **The face is drawn with LVGL shapes**, not with images: few objects, smooth movement, colors from one header.
+- **A clock and the battery level** in the top corners. The face is drawn at 85% so that the halo and horns stay on the screen.
 - **No subtitles.** Text appears under the face only for things the user must read: pairing code, Wi-Fi setup, errors.
 - **The board checks the server every 30 seconds.** xiaozhi connects only when a conversation starts, so without this check a server that is off would be noticed only at the next question. The same check shows a missing key, and ends a conversation left open when the computer sleeps or loses the network without closing the connection.
 - **The wake word audio is not sent** (`CONFIG_SEND_WAKE_WORD_DATA=n`): the server does not use it, and a short sound tells the user when to speak.
@@ -78,7 +79,7 @@ In **Settings**, a "Boards" section: a field for the code with a "Pair" button, 
 | State | Comes from | Look |
 |---|---|---|
 | Idle | device state | eyes open, slow blink, halo floats slowly |
-| Sleeping | idle for a minute | eyes closed, "z z z", halo slips down and breathes |
+| Sleeping | a conversation ends, or idle for a minute | eyes closed, "z z z", halo slips down and breathes |
 | Listening | device state | eyes wider, halo sends out rings |
 | Thinking | `thinking` from the server when the question ends | eyes look up and move from side to side, small flat mouth, a spark runs around the halo |
 | Speaking | device state | mouth opens and closes; the halo flips like a coin when the answer starts |
@@ -208,4 +209,4 @@ Two pull requests, in this order.
 
 ## Out of scope
 
-Dashboards, timers and the small face (step 4), "Ehi Tha" (step 5), HTTPS, firmware updates over the network, battery, Italian for the board's own phrases.
+Dashboards, timers and the small face (step 4), "Ehi Tha" (step 5), HTTPS, firmware updates over the network, running on battery, Italian for the board's own phrases.
