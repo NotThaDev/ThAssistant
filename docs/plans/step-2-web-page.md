@@ -1,0 +1,108 @@
+# Step 2: web page
+
+Goal: configure Tha from the browser and see history, usage and warnings. Builds on step 1.
+
+## Decisions
+- Served by the existing FastAPI process at `/`. Static HTML, CSS and plain JavaScript in `server/web/`: no framework, no build step, no new dependency.
+- UI in English. Light and dark theme following the system setting, with no switch. Colors and logo from the `styles` skill, defined once as CSS variables. System font stack, so nothing is loaded from outside.
+- Error, warning and success always have an icon and text next to the color.
+- Login with a single password, `ADMIN_PASSWORD` in `.env`. If it is empty, login is disabled and the page says how to set it.
+- Still published on `127.0.0.1` only. LAN exposure stays in step 3.
+- The wake word is not configurable.
+
+## Pages (one page, four tabs)
+| Tab | Content |
+|---|---|
+| **Status** | DB, LLM key, time of the latest answer; warning when the key is missing or unreadable |
+| **Settings** | language, provider, model, API key, weather city |
+| **History** | conversations by device, newest first, with the tools used; "load older" |
+| **Usage** | requests and tokens today and in the last 30 days, estimated cost, requests left today |
+
+A warning banner is visible on every tab when there is no usable API key.
+
+## Settings
+- **Language**: English (default) or Italian. It selects both the voice and the language of the answers. Applied from the next question.
+- **Provider**: preset list, plus "Custom" with a free base URL. A preset only fills in base URL and suggested models.
+
+| Preset | Base URL | Models |
+|---|---|---|
+| Groq | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b` |
+| Claude | `https://api.anthropic.com/v1/` | `claude-haiku-5-5` |
+| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | free text |
+| Ollama | `http://host.docker.internal:11434/v1` | free text |
+| Custom | free text | free text |
+
+  Ollama needs no key: the server sends a dummy one, since `llm.py` raises `MissingKey` without it. On Linux, compose needs `extra_hosts: host.docker.internal:host-gateway` and Ollama must listen beyond loopback (`OLLAMA_HOST`).
+
+  Only Groq is marked as tested. The others are marked "not tested yet" until someone runs them with a real key.
+- **API key**: write-only. The API returns only whether a key exists, where it comes from (`db`, `env`, `none`, or `unreadable` when `SECRET_KEY` changed) and its last 4 characters. An unreadable key is reported, not silently replaced by the `.env` one. Keys must be printable ASCII without spaces.
+- **Changing the base URL without typing a new key deletes the stored key**, in the same transaction: a key must never be sent to a different provider. The page says so before saving. The `.env` key is still used only for the `.env` base URL. Base URLs are compared after removing the trailing slash, through one helper. The URL is always saved together with the key, so a later change of `.env` cannot pair them wrongly.
+- "Remove key" goes back to the `.env` key.
+- "Test connection" calls `GET {base_url}/models` with the values in the form, saved or not. It costs no LLM request. With an empty key field, the stored or `.env` key is sent only if the URL in the form is the one that key belongs to; otherwise no key is sent. Results: ok, key rejected (401, 403, and 400 for Gemini), unreachable, model not in the list (ignoring a `models/` prefix or `:latest` suffix).
+- **Weather city**: search through Open-Meteo geocoding, the user picks a result; name, latitude and longitude are saved together. Without a DB value, `.env` is used.
+
+## API
+All under `/api`, JSON, session cookie required except for `login`.
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/login`, `POST /api/logout` | session |
+| `GET /api/settings`, `PUT /api/settings` | read and save |
+| `POST /api/settings/test` | test connection |
+| `GET /api/cities?q=` | city search |
+| `GET /api/devices` | known devices |
+| `GET /api/history?device=&before=&limit=50` | messages, paged by id, `limit` clamped to 100 |
+| `GET /api/usage` | totals, last 30 days by day, remaining requests |
+
+A page of history never starts in the middle of a tool exchange: it is extended back to the previous `user` message. Tool calls and results are paired by `tool_call_id`.
+
+If the DB or the city search is down, the API answers 503 and the page shows it. FastAPI's `/docs`, `/redoc` and `/openapi.json` are disabled. `/health` stays public and unchanged.
+
+## Security
+- Allowed hosts: `localhost` and `127.0.0.1` (plus `server` for the test client), on every route. This blocks DNS rebinding, which an `Origin` = `Host` check alone does not. Step 3 adds the LAN name.
+- Password compared with `hmac.compare_digest`, on UTF-8 bytes. An invalid or missing `SECRET_KEY` gives a clear login error, not a crash. After 5 failures in a minute, login answers 429.
+- Session cookie: Fernet token (`SECRET_KEY`) valid 30 days, `HttpOnly`, `SameSite=Strict`, `Path=/`. It contains a digest of the password, so changing the password ends every session. No `Secure` flag while the page is plain HTTP: to revisit with LAN exposure.
+- Every request that changes something must have an `Origin` whose host and port equal `Host`; a missing `Origin` is refused too, 403. The device WebSocket keeps rejecting any `Origin`.
+- Headers: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'` (so no inline styles or scripts), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` on `/api`.
+- History is rendered with `textContent` only: transcripts and model answers are untrusted text.
+- The key never appears in responses, logs or error messages. FastAPI's default 422 echoes the input, so a custom handler returns only field names. Provider errors are logged by exception type only.
+- Base URL: `http` or `https` only, without user info, query or fragment. Redirects are not followed when testing a connection, so the key does not leave the chosen host.
+
+## Data
+- New `settings` keys: `language` (added with the voice change), `weather_city`, `weather_lat`, `weather_lon`.
+- `db.py`: `save_settings(values: dict[str, str | None])` in one transaction, `None` deletes, the key is encrypted; `get_settings(keys)` reads several values with one query, so a turn never mixes an old URL with a new key, and city and coordinates stay consistent; `get_messages(...)`, `get_usage()`, `get_devices()`.
+- "Today" follows Europe/Rome in the totals. The requests left come from the most recent row for the current model, only if it is from the last 24 hours, and only for providers that send that header (Groq).
+- `llm_usage` has no provider column: add `base_url text null` with `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, so the same model name on two providers is not mixed.
+- Estimated cost: price table in code for the preset models with a published price; anything else shows "unknown", never 0. On the free Groq plan the figure is what it would cost, and the label says so.
+
+## Files (under `server/`)
+| File | Content |
+|---|---|
+| `app/auth.py` | login, cookie, `Origin` check |
+| `app/api.py` | the routes above |
+| `app/providers.py` | presets and prices |
+| `app/db.py`, `app/config.py`, `app/weather.py`, `app/session.py`, `app/llm.py`, `app/main.py` | extended |
+| `Dockerfile`, `docker-compose.yml`, `.env.example` | copy `web/`, `extra_hosts`, `ADMIN_PASSWORD` |
+| `web/index.html`, `web/app.js`, `web/style.css`, `web/logo.svg` | the page |
+| `tests/test_api.py` | API and security tests |
+
+## Tasks
+1. DB, config, weather from the DB.
+2. Auth and API with tests.
+3. Page.
+4. Verification.
+
+## Tests
+- pytest: login ok, wrong, blocked after 5, disabled without password; cookie rejected after a password change or when tampered with; every route 401 without a cookie; 403 with a foreign or missing `Origin`; unknown `Host` refused; key never in any response or log; base URL change deletes the key; DB over `.env`; connection test for ok, 401, Gemini's 400, timeout, redirect, and that a foreign URL with an empty key field receives no key; unreadable key reported; 422 without the submitted value; history paging that never splits a tool exchange; usage totals with no rows, unknown price, stale remaining value.
+- Browser, at desktop and phone width:
+  1. login, wrong password, logout
+  2. no key: banner visible; add a key: banner gone without a reload
+  3. switch to Italian, ask through the test client: the answer is in Italian; switch back: English
+  4. change the city: the weather answer names it
+  5. history shows the conversation with its tools; a message containing `<img onerror>` is shown as text
+  6. usage grows after a question
+  7. keyboard only: every control reachable, visible focus
+  8. light and dark theme, readable at both widths
+
+## Out of scope
+Several users, deleting history, choosing among more voices, editing the system prompt, HTTPS, firmware settings.
