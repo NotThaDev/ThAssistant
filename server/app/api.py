@@ -1,0 +1,265 @@
+import logging
+import math
+import re
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel
+
+from app import db, selftest, weather
+from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
+from app.config import LANGUAGES, get_language, get_llm_config, key_for
+from app.providers import PRESETS, normalize_url, summarize_usage
+
+log = logging.getLogger(__name__)
+
+public = APIRouter(prefix="/api")  # login only
+router = APIRouter(prefix="/api", dependencies=[Depends(require_session)])
+
+KEY_RE = re.compile(r"[\x21-\x7e]{1,500}")
+GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+GEMINI_HOST = "generativelanguage.googleapis.com"
+ANTHROPIC_HOST = "api.anthropic.com"
+
+
+class LoginIn(BaseModel):
+    password: str
+
+
+class LLMIn(BaseModel):
+    base_url: str
+    model: str
+    api_key: str | None = None
+
+
+class WeatherIn(BaseModel):
+    city: str
+    lat: float
+    lon: float
+
+
+class SettingsIn(BaseModel):
+    language: str | None = None
+    llm: LLMIn | None = None
+    weather: WeatherIn | None = None
+
+
+class ConnectionIn(BaseModel):
+    base_url: str
+    model: str
+    api_key: str | None = None
+
+
+def _invalid(fields: list[str]) -> ApiError:
+    return ApiError(422, "invalid_input", fields=fields)
+
+
+def _clean_url(url: str) -> str | None:
+    url = normalize_url(url)
+    if len(url) > 500 or "?" in url or "#" in url:
+        return None
+    try:
+        parts = urlsplit(url)
+        parts.port  # raises ValueError on a bad port
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
+        return None
+    return url
+
+
+def _valid_model(model: str) -> bool:
+    return 1 <= len(model.strip()) <= 200
+
+
+def _valid_location(city: str, lat: float, lon: float) -> bool:
+    return (1 <= len(city.strip()) <= 200 and math.isfinite(lat) and math.isfinite(lon)
+            and -90 <= lat <= 90 and -180 <= lon <= 180)
+
+
+def _last4(key: str | None) -> str | None:
+    return key[-4:] if key and len(key) >= 12 else None
+
+
+async def _settings_body() -> dict:
+    config = await get_llm_config()
+    city, lat, lon = await weather.location()
+    return {
+        "language": await get_language(),
+        "llm": {
+            "base_url": config.base_url,
+            "model": config.model,
+            "key": {"source": config.key_source, "last4": _last4(config.api_key)},
+        },
+        "weather": {"city": city, "lat": lat, "lon": lon},
+        "presets": PRESETS,
+    }
+
+
+@public.post("/login", status_code=204)
+async def login(body: LoginIn) -> Response:
+    check_login(body.password)
+    response = Response(status_code=204)
+    response.set_cookie(COOKIE, new_cookie_value(), max_age=TTL, httponly=True, samesite="strict", path="/")
+    return response
+
+
+@router.post("/logout", status_code=204)
+async def logout() -> Response:
+    response = Response(status_code=204)
+    response.delete_cookie(COOKIE, httponly=True, samesite="strict", path="/")
+    return response
+
+
+@router.get("/status")
+async def status() -> dict:
+    db_ok = await db.ping()
+    if not db_ok:
+        return {"db": "error", "key_source": None, "last_answer_at": None}
+    config = await get_llm_config()
+    last = await db.get_last_answer_at()
+    return {"db": "ok", "key_source": config.key_source, "last_answer_at": last.isoformat() if last else None}
+
+
+@router.get("/settings")
+async def get_settings_route() -> dict:
+    return await _settings_body()
+
+
+@router.put("/settings")
+async def put_settings(body: SettingsIn) -> dict:
+    fields = body.model_fields_set
+    invalid: list[str] = []
+    if "language" in fields and body.language not in LANGUAGES:
+        invalid.append("language")
+    if "llm" in fields:
+        if body.llm is None:
+            invalid.append("llm")
+        else:
+            if _clean_url(body.llm.base_url) is None:
+                invalid.append("llm.base_url")
+            if not _valid_model(body.llm.model):
+                invalid.append("llm.model")
+            if body.llm.api_key is not None and not KEY_RE.fullmatch(body.llm.api_key):
+                invalid.append("llm.api_key")
+    if "weather" in fields and body.weather is not None:
+        if not _valid_location(body.weather.city, body.weather.lat, body.weather.lon):
+            invalid.append("weather")
+    if invalid:
+        raise _invalid(invalid)
+
+    values: dict[str, str | None] = {}
+    if "language" in fields:
+        values["language"] = body.language
+    if "llm" in fields:
+        llm = body.llm
+        effective = await get_llm_config()  # the URL the stored key belongs to
+        url = _clean_url(llm.base_url)
+        values["llm_base_url"] = url
+        values["llm_model"] = llm.model.strip()
+        if "api_key" in llm.model_fields_set:
+            values["llm_api_key"] = llm.api_key  # None removes it
+        elif url != effective.base_url:
+            values["llm_api_key"] = None  # a key must never reach a different provider
+        if values.get("llm_api_key") and not secret_key_ok():
+            raise ApiError(503, "bad_secret_key")
+    if "weather" in fields:
+        w = body.weather
+        if w is None:
+            values.update(weather_city=None, weather_lat=None, weather_lon=None)
+        else:
+            values.update(weather_city=w.city.strip(), weather_lat=str(w.lat), weather_lon=str(w.lon))
+    if values:
+        await db.save_settings(values)
+    return await _settings_body()
+
+
+async def _check_models(url: str, model: str, key: str | None) -> str:
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    params = None
+    host = urlsplit(url).hostname
+    if host == ANTHROPIC_HOST:
+        headers["anthropic-version"] = "2023-06-01"
+        params = {"limit": "1000"}
+    try:
+        # No redirects: the key must not follow the request to another host.
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+            resp = await client.get(f"{url}/models", headers=headers, params=params)
+        if resp.status_code in (401, 403) or (resp.status_code == 400 and host == GEMINI_HOST):
+            return "key_rejected"
+        if resp.status_code != 200:
+            return "unreachable"
+        ids = {m["id"] for m in resp.json()["data"]}
+    except Exception as e:  # never log the URL or headers: only the exception type
+        log.warning("connection test failed: %s", type(e).__name__)
+        return "unreachable"
+
+    def name(model_id: str) -> str:
+        return model_id.removeprefix("models/").removesuffix(":latest")
+
+    return "ok" if any(name(i) == name(model) for i in ids) else "model_not_found"
+
+
+@router.post("/settings/test")
+async def test_connection(body: ConnectionIn) -> dict:
+    url = _clean_url(body.base_url)
+    if url is None:
+        raise _invalid(["base_url"])
+    if not _valid_model(body.model):
+        raise _invalid(["model"])
+    if body.api_key and not KEY_RE.fullmatch(body.api_key):
+        raise _invalid(["api_key"])
+    key = body.api_key or await key_for(url)  # a typed key is sent only to the URL it was typed for
+    return {"result": await _check_models(url, body.model.strip(), key), "key_sent": bool(key)}
+
+
+@router.post("/test")
+async def full_test() -> dict:
+    result = await selftest.run_all()
+    if result is None:
+        raise ApiError(409, "test_running")
+    return result
+
+
+@router.get("/cities")
+async def cities(q: str = Query(min_length=2, max_length=100)) -> list[dict]:
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+            # "it" matches Italian and English names; "en" does not find Milano or Roma in Italy.
+            resp = await client.get(GEOCODING_URL, params={"name": q, "count": 8, "language": "it"})
+            resp.raise_for_status()
+            results = resp.json().get("results", [])
+    except Exception as e:
+        log.warning("city search failed: %s", type(e).__name__)
+        raise ApiError(503, "city_search_unavailable")
+    return [
+        {"name": r["name"], "region": r.get("admin1"), "country": r.get("country"),
+         "lat": r["latitude"], "lon": r["longitude"]}
+        for r in results
+    ]
+
+
+@router.get("/devices")
+async def devices() -> list[dict]:
+    return await db.get_devices()
+
+
+@router.get("/history")
+async def history(
+    device: str = Query(min_length=1, max_length=200),
+    before: int | None = None,
+    limit: int = 50,
+) -> dict:
+    limit = max(1, min(limit, 100))
+    turns = await db.get_turns(device, before, limit)
+    return {"turns": turns, "next_before": turns[-1]["id"] if len(turns) == limit else None}
+
+
+@router.get("/usage")
+async def usage() -> dict:
+    config = await get_llm_config()
+    data = await db.get_usage(config.model, config.base_url)
+    summary = summarize_usage(data["rows"], data["today"])
+    summary["remaining_requests"] = data["remaining_requests"]
+    return summary

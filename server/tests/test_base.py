@@ -36,10 +36,10 @@ async def test_api_key_not_plaintext_in_db(test_db):
     assert await db.get_setting("llm_api_key") == "sk-secret-123"
 
 
-async def test_wrong_secret_key_returns_none(test_db, monkeypatch):
+async def test_wrong_secret_key_returns_empty(test_db, monkeypatch):
     await db.set_setting("llm_api_key", "sk-secret-123")
     monkeypatch.setattr(settings, "secret_key", Fernet.generate_key().decode())
-    assert await db.get_setting("llm_api_key") is None
+    assert await db.get_setting("llm_api_key") == ""
 
 
 async def test_history_round_trip(test_db):
@@ -76,14 +76,14 @@ async def test_history_window_trimmed_to_user(test_db):
 
 async def test_health_ok(test_db):
     await db.set_setting("llm_api_key", "sk-x")
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         r = await client.get("/health")
     assert r.json() == {"db": "ok", "llm": "ok"}
 
 
 async def test_health_missing_key(test_db, monkeypatch):
     monkeypatch.setattr(settings, "llm_api_key", None)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         r = await client.get("/health")
     assert r.json() == {"db": "ok", "llm": "missing_key"}
 

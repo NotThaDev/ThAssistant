@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Tha</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+
+  <section id="boot-view" class="view" aria-live="polite">
+    <p id="boot-message"></p>
+    <button type="button" id="boot-retry" class="secondary" hidden>Try again</button>
+  </section>
+
+  <section id="login-view" class="view login" hidden>
+    <header class="brand">
+      <img src="logo.svg" alt="" width="96" height="96">
+      <h1>Tha</h1>
+    </header>
+    <form id="login-form" method="post" action="/api/login" class="stack">
+      <div class="field">
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <button type="submit" id="login-submit" class="primary">Sign in</button>
+    </form>
+    <p id="login-notice" role="status"></p>
+    <p id="login-error" role="alert"></p>
+  </section>
+
+  <section id="app-view" class="view" hidden>
+    <header class="app-header">
+      <img src="logo.svg" alt="" width="40" height="40">
+      <h1>Tha</h1>
+      <button type="button" id="sign-out" class="secondary">Sign out</button>
+    </header>
+
+    <div id="banners" role="region" aria-label="Warnings"></div>
+
+    <div id="tablist" class="tablist" role="tablist" aria-label="Sections">
+      <button type="button" role="tab" id="tab-status" aria-controls="panel-status" aria-selected="false" tabindex="-1">Status</button>
+      <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+      <button type="button" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
+      <button type="button" role="tab" id="tab-usage" aria-controls="panel-usage" aria-selected="false" tabindex="-1">Usage</button>
+    </div>
+    <p id="app-message" role="alert"></p>
+
+    <section id="panel-status" class="panel" role="tabpanel" aria-labelledby="tab-status" hidden>
+      <h2>Status</h2>
+      <dl class="status-list">
+        <dt>Database</dt>
+        <dd id="st-db"></dd>
+        <dt>API key</dt>
+        <dd id="st-key"></dd>
+        <dt>Latest answer</dt>
+        <dd id="st-last"></dd>
+      </dl>
+      <button type="button" id="status-refresh" class="secondary">Refresh</button>
+      <p id="status-message" role="status"></p>
+    </section>
+
+    <section id="panel-settings" class="panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <h2>Settings</h2>
+      <form id="settings-form" class="stack" novalidate>
+
+        <div class="field">
+          <label for="language">Language</label>
+          <select id="language" name="language" aria-describedby="err-language">
+            <option value="en">English</option>
+            <option value="it">Italian</option>
+          </select>
+          <p class="hint">Used from the next question.</p>
+          <p id="err-language" class="field-error" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="provider">Provider</label>
+          <select id="provider" name="provider"></select>
+        </div>
+
+        <div class="field">
+          <label for="base-url">Base URL</label>
+          <input id="base-url" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" aria-describedby="err-base-url">
+          <p id="err-base-url" class="field-error" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="model">Model</label>
+          <input id="model" type="text" list="model-suggestions" autocapitalize="off" autocomplete="off" spellcheck="false" aria-describedby="err-model">
+          <datalist id="model-suggestions"></datalist>
+          <p id="err-model" class="field-error" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="api-key">API key</label>
+          <input id="api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="key-status err-api-key">
+          <p id="key-status" class="hint"></p>
+          <p id="err-api-key" class="field-error" hidden></p>
+          <div class="row">
+            <button type="button" id="remove-key" class="secondary" hidden>Remove saved key</button>
+          </div>
+        </div>
+
+        <fieldset class="group">
+          <legend><h3>Weather city</h3></legend>
+          <p id="weather-current" class="hint"></p>
+          <div class="field">
+            <label for="city-query">Search for a city</label>
+            <div class="row">
+              <input id="city-query" type="text" autocomplete="off" spellcheck="false">
+              <button type="button" id="city-search" class="secondary">Search</button>
+            </div>
+          </div>
+          <p id="city-message" role="status"></p>
+          <ul id="city-results" class="plain"></ul>
+          <p id="err-weather" class="field-error" hidden></p>
+        </fieldset>
+
+        <p id="url-warning" class="hint" hidden></p>
+        <div class="row">
+          <button type="submit" id="save" class="primary">Save</button>
+        </div>
+        <p id="save-status" role="status"></p>
+      </form>
+
+      <div class="group">
+        <h3>Check the connection</h3>
+        <p class="hint">Tests the base URL, model and key in the form. Sends no question to the model.</p>
+        <div class="row">
+          <button type="button" id="test-connection" class="secondary">Test connection</button>
+        </div>
+        <p id="connection-result" role="status"></p>
+      </div>
+
+      <div class="group">
+        <h3>Run full test</h3>
+        <p class="hint">Checks the database, the LLM, the weather and the voice with the saved settings. Uses two or three LLM requests.</p>
+        <p id="full-test-note" class="hint" hidden>Save your changes first. The full test uses the saved settings.</p>
+        <div class="row">
+          <button type="button" id="full-test" class="secondary">Run full test</button>
+        </div>
+        <ul id="full-test-results" class="plain"></ul>
+        <p id="full-test-message" role="status"></p>
+      </div>
+    </section>
+
+    <section id="panel-history" class="panel" role="tabpanel" aria-labelledby="tab-history" hidden>
+      <h2>History</h2>
+      <div class="field">
+        <label for="device">Device</label>
+        <select id="device"></select>
+      </div>
+      <p id="history-message" role="status"></p>
+      <p id="history-empty" class="hint" hidden>No messages from this device yet.</p>
+      <div id="history-list" class="stack"></div>
+      <div class="row">
+        <button type="button" id="history-more" class="secondary" hidden>Load older</button>
+      </div>
+    </section>
+
+    <section id="panel-usage" class="panel" role="tabpanel" aria-labelledby="tab-usage" hidden>
+      <h2>Usage</h2>
+      <p id="usage-remaining" hidden></p>
+      <h3>Today and last 30 days</h3>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Totals">
+        <table>
+          <thead>
+            <tr><th>Period</th><th>Requests</th><th>Input tokens</th><th>Output tokens</th><th>Estimated cost</th></tr>
+          </thead>
+          <tbody id="usage-totals-body"></tbody>
+        </table>
+      </div>
+      <div id="usage-days-wrap">
+        <h3>Last 30 days by day</h3>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Requests by day">
+          <table>
+            <thead>
+              <tr><th>Date</th><th>Requests</th><th>Input tokens</th><th>Output tokens</th><th>Estimated cost</th></tr>
+            </thead>
+            <tbody id="usage-days-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <p id="usage-empty" class="hint" hidden>No requests in the last 30 days.</p>
+      <p id="usage-message" role="status"></p>
+      <p class="hint">Estimated at list prices. On a free plan you pay nothing.</p>
+    </section>
+  </section>
+
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

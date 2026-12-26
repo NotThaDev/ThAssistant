@@ -12,6 +12,7 @@ RUN useradd --create-home --uid 1000 tha && mkdir /models && chown tha:tha /mode
 COPY app app
 COPY client client
 COPY tests tests
+COPY web web
 COPY pytest.ini .
 
 USER tha

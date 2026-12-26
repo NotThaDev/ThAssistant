@@ -1,8 +1,12 @@
 import json
+import logging
 
 import httpx
 
+from app import db
 from app.config import settings
+
+log = logging.getLogger(__name__)
 
 URL = "https://api.open-meteo.com/v1/forecast"
 
@@ -48,12 +52,33 @@ _CONDITIONS = {
 }
 
 
+def _valid(city, lat, lon) -> tuple[str, float, float] | None:
+    try:
+        lat, lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return None
+    if not (city and len(city) <= 200 and -90 <= lat <= 90 and -180 <= lon <= 180):  # NaN fails both
+        return None
+    return city, lat, lon
+
+
+async def location() -> tuple[str, float, float]:
+    try:
+        values = await db.get_settings(["weather_city", "weather_lat", "weather_lon"])
+    except Exception:
+        log.warning("cannot read the weather settings, using .env")
+        values = {}
+    saved = _valid(values.get("weather_city"), values.get("weather_lat"), values.get("weather_lon"))
+    return saved or (settings.weather_city, settings.weather_lat, settings.weather_lon)
+
+
 async def get_weather() -> str:
+    city, lat, lon = await location()
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             resp = await client.get(URL, params={
-                "latitude": settings.weather_lat,
-                "longitude": settings.weather_lon,
+                "latitude": lat,
+                "longitude": lon,
                 "current": "temperature_2m,weather_code",
                 "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
                 "forecast_days": 1,
@@ -65,7 +90,7 @@ async def get_weather() -> str:
         current = data["current"]
         daily = data["daily"]
         return json.dumps({
-            "citta": settings.weather_city,
+            "citta": city,
             "temperatura": current["temperature_2m"],
             "condizione": _CONDITIONS.get(int(current["weather_code"]), "sconosciuta"),
             "massima": daily["temperature_2m_max"][0],

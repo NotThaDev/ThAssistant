@@ -20,7 +20,7 @@ An ESP32 on the desk listens, speaks and shows expressions. A server you run doe
 ---
 
 > [!NOTE]
-> **Early development.** The voice server works and can be tried from a PC with the test client. The web page and the firmware do not exist yet; the [roadmap](#roadmap) shows progress.
+> **Early development.** The voice server and its web page work and can be tried from a PC with the test client. The firmware does not exist yet; the [roadmap](#roadmap) shows progress.
 
 ## ✨ Features
 
@@ -120,6 +120,10 @@ You need Docker with Compose, and an API key from an OpenAI-compatible provider 
 The client prints the transcript, the answer and the tool calls, and saves the voice in `answer.wav`.
 
 To understand what happens in between, read [How the voice server works](docs/voice-server.md).
+
+### Web page
+
+Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http://localhost:8000>. From there you can change language, provider, model, API key and weather city, test them, and see history and usage. The page is reachable only from the computer that runs the server.
 
 ## Roadmap
 
