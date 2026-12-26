@@ -11,7 +11,10 @@ _PATTERNS = [
     ("weather", re.compile(
         _PREFIX + r"what(?:'s| is) the weather(?: like)?(?: today)?(?: in (?P<city>[\w' ]+))?"
         r"|" + _PREFIX + r"che tempo fa(?: oggi)?(?: a (?P<city_it>[\w' ]+))?")),
-    ("sleep", re.compile(_PREFIX + r"(?:go to sleep|go asleep|goodnight|good night|vai a dormire|buonanotte)")),
+    ("sleep", re.compile(
+        _PREFIX + r"(?:ok |okay )?(?:go to sleep|go asleep|go to bed|time to sleep|goodnight|good night"
+        r"|vai a dormire|vai a letto|vai a nanna|a nanna|dormi|buonanotte)"
+        r"(?: now| please| adesso| ora| per favore)?(?: jarvis| tha)?")),
     ("face", re.compile(
         _PREFIX + r"make an? (?P<face_en>happy|sad|surprised|angry|neutral) face"
         r"|" + _PREFIX + r"fai (?:la|una) faccia (?P<face_it>felice|triste|sorpresa|arrabbiata|normale)")),
