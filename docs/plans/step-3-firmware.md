@@ -134,7 +134,7 @@ With the board connected by USB, `./install.sh`:
 3. builds in Docker
 4. writes the firmware to the board with `esptool`, each part at its own address. The single merged file would probably erase Wi-Fi and pairing at every update
 
-The script puts the computer's address in the firmware and shows it: on macOS the `.local` name, which still works when the computer and the board move to another network, on Linux the IP address. If it is wrong, for example with a VPN, pass the right one: `./install.sh http://<computer-address>:8001/xiaozhi/ota/`. The address is never saved in the repository, and the download and build folders are in `.gitignore`.
+The script finds this computer's address on the home network, shows it and puts it in the firmware. If it is wrong, for example with a VPN, pass the right one: `./install.sh http://<computer-address>:8001/xiaozhi/ota/`. The address is never saved in the repository, and the download and build folders are in `.gitignore`.
 
 Without a board connected, it stops after the build with a clear message. With more than one serial device, it asks which one to use.
 
@@ -203,7 +203,7 @@ Two pull requests, in this order.
 - **Traffic on the home network is not encrypted**: the token and the voice can be read by someone already on the network. Accepted until HTTPS, which is planned after the steps.
 - **Pairing trusts the home network.** Between the approval and the first request of the board, someone who copied both its ids could get the token, and the board would be refused. Someone on the network could also fill the 20 waiting codes, which blocks new pairings for up to 10 minutes. Boards already paired keep working.
 - **Macs block incoming connections** when the firewall is on: port 8001 must be allowed for Docker.
-- **On Linux, if the computer's address changes**, the board loses the server. Reserve the address in the router, or run `./install.sh` again. Some networks (hotels, offices) do not let devices see each other.
+- **If the computer's address changes**, the board loses the server. Reserve the address in the router, or run `./install.sh` again.
 - **The board has one microphone and no echo cancelling**, so "Jarvis" may not be heard while Tha speaks. The button always works.
 
 ## Out of scope
