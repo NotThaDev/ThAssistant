@@ -104,6 +104,8 @@ Run the tests. They use a fake model, so they cost no requests:
 docker compose run --rm -T server pytest -q -p no:cacheprovider
 ```
 
+GitHub Actions builds the image and runs the same tests on every pull request and on `main` ([ci.yml](../.github/workflows/ci.yml)), except the one that calls the real weather service.
+
 Check the types of the web page without Docker (needs Node):
 
 ```bash
