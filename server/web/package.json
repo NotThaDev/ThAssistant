@@ -1,0 +1,11 @@
+{
+  "name": "tha-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}

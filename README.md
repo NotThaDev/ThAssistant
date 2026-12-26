@@ -78,6 +78,7 @@ flowchart TB
 - **Speech to text**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper), `small` model
 - **Text to speech**: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), one English and one Italian voice
 - **LLM**: OpenAI-compatible client, [Groq](https://groq.com/) by default
+- **Web page**: TypeScript, HTML and CSS, without a framework
 - **Database**: PostgreSQL
 - **Firmware**: ESP-IDF and LVGL, based on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32)
 

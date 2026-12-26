@@ -48,7 +48,7 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 | `auth.py`, `api.py` | Sign-in and the API behind the web page |
 | `providers.py` | Provider presets, prices and usage totals |
 
-The web page is in `server/web/`: plain HTML, CSS and JavaScript, no build step.
+The web page is in `server/web/`: HTML, CSS and TypeScript, without a framework. The Docker build compiles `app.ts` to `app.js` and stops on a type error. After a change to the API, update the types at the top of `app.ts`.
 
 ## Tools
 
@@ -102,6 +102,12 @@ Run the tests. They use a fake model, so they cost no requests:
 
 ```bash
 docker compose run --rm -T server pytest -q -p no:cacheprovider
+```
+
+Check the types of the web page without Docker (needs Node):
+
+```bash
+cd web && npm ci && npx tsc --noEmit
 ```
 
 ## Current limits

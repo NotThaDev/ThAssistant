@@ -1,9 +1,127 @@
-// ThAssistant configuration page. Plain ES module: no framework, no build.
+// ThAssistant configuration page. No framework: tsc compiles this file to app.js in the Docker build.
 // Server data is untrusted: only createElement, textContent and replaceChildren are used.
 
-const TABS = ['status', 'settings', 'history', 'usage'];
-const ICONS = { ok: '✓', warning: '⚠', failed: '✕', info: 'i' };
-const MESSAGES = {
+// ---- API types: keep them equal to the responses in server/app/api.py ----
+
+type KeySource = 'db' | 'env' | 'none' | 'unreadable' | 'not_needed';
+
+interface Status {
+  db: 'ok' | 'error';
+  key_source: KeySource | null; // null when the DB is down
+  last_answer_at: string | null;
+}
+
+interface Preset {
+  id: string;
+  name: string;
+  base_url: string;
+  models: string[];
+  needs_key: boolean;
+  tested: boolean;
+}
+
+interface WeatherCity {
+  city: string;
+  lat: number;
+  lon: number;
+}
+
+interface Settings {
+  language: string;
+  llm: { base_url: string; model: string; key: { source: KeySource; last4: string | null } };
+  weather: WeatherCity;
+  presets: Preset[];
+}
+
+interface SettingsUpdate {
+  language?: string;
+  llm?: { base_url: string; model: string; api_key?: string | null }; // null removes the saved key
+  weather?: WeatherCity;
+}
+
+interface ModelList {
+  result: 'ok' | 'key_rejected' | 'unreachable';
+  models: string[];
+  key_sent: boolean;
+}
+
+interface ConnectionResult {
+  result: ModelList['result'] | 'model_not_found';
+  key_sent: boolean;
+}
+
+interface City {
+  name: string;
+  region: string | null;
+  country: string | null;
+  lat: number;
+  lon: number;
+}
+
+interface Device {
+  id: string;
+  last_seen: string;
+}
+
+interface Turn {
+  id: number;
+  created_at: string;
+  question: string | null;
+  tools: { name: string; arguments: string; result: string | null }[];
+  answer: string | null;
+}
+
+interface History {
+  turns: Turn[];
+  next_before: number | null;
+}
+
+interface UsageRow {
+  requests: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  cost_usd: number | null; // null = no known price
+  cost_partial: boolean;
+}
+
+interface Usage {
+  today: UsageRow;
+  last_30_days: UsageRow;
+  days: (UsageRow & { date: string })[];
+  remaining_requests: number | null;
+}
+
+// ---- Page types and constants ----------------------------------------
+
+type Tab = 'status' | 'settings' | 'history' | 'usage';
+type Kind = 'ok' | 'warning' | 'failed' | 'info';
+type Message = [kind: Kind | '', text: string]; // no kind: plain text
+
+// Elements used as more than a plain HTMLElement.
+interface Elements {
+  'api-key': HTMLInputElement;
+  'base-url': HTMLInputElement;
+  'city-query': HTMLInputElement;
+  'city-search': HTMLButtonElement;
+  device: HTMLSelectElement;
+  'history-more': HTMLButtonElement;
+  language: HTMLSelectElement;
+  'login-password': HTMLInputElement;
+  'login-submit': HTMLButtonElement;
+  model: HTMLSelectElement;
+  'model-custom': HTMLInputElement;
+  provider: HTMLSelectElement;
+  'refresh-models': HTMLButtonElement;
+  'remove-key': HTMLButtonElement;
+  save: HTMLButtonElement;
+  'sign-out': HTMLButtonElement;
+  'status-refresh': HTMLButtonElement;
+  'test-connection': HTMLButtonElement;
+}
+
+const TABS: Tab[] = ['status', 'settings', 'history', 'usage'];
+const ICONS: Record<Kind, string> = { ok: '✓', warning: '⚠', failed: '✕', info: 'i' };
+const MESSAGES: Record<string, string> = {
   wrong_password: 'Wrong password',
   too_many_attempts: 'Too many attempts, try again in a minute',
   login_disabled: 'Sign-in is disabled. Set ADMIN_PASSWORD in server/.env and restart the server.',
@@ -12,13 +130,13 @@ const MESSAGES = {
   city_search_unavailable: 'City search is not available right now.',
   invalid_input: 'Some fields are not valid.',
 };
-const CONNECTION_TEXT = {
+const CONNECTION_TEXT: Record<ConnectionResult['result'], string> = {
   ok: 'Connection works',
   key_rejected: 'The provider rejected the key',
   unreachable: 'Cannot reach the provider at this address',
   model_not_found: "Connected, but this model is not in the provider's list",
 };
-const KEY_TEXT = {
+const KEY_TEXT: Record<KeySource, Message> = {
   db: ['ok', 'Saved on this page'],
   env: ['ok', 'From .env'],
   not_needed: ['info', 'Not needed'],
@@ -26,7 +144,7 @@ const KEY_TEXT = {
   unreadable: ['failed', 'Unreadable'],
 };
 // Form field -> input id, error id, and the text shown for a 422 on that field.
-const FIELDS = {
+const FIELDS: Record<string, { input: string | null; err: string; text: string }> = {
   language: { input: 'language', err: 'err-language', text: 'Choose English or Italian.' },
   'llm.base_url': { input: 'base-url', err: 'err-base-url', text: 'Enter an http or https address, without user name, query or fragment.' },
   'llm.model': { input: 'model', err: 'err-model', text: 'Enter a model name of 1 to 200 characters.' },
@@ -37,40 +155,74 @@ const FIELDS = {
 
 const OTHER = '__other__'; // select value for "Other…": the name is typed by hand
 
-const state = {
+interface Baseline {
+  language: string;
+  base_url: string;
+  model: string;
+  city: string;
+}
+
+interface State {
+  signedIn: boolean;
+  status: Status | null;
+  settings: Settings | null;
+  presets: Preset[];
+  baseline: Baseline | null;
+  models: string[]; // listed by the provider in the form
+  pendingCity: WeatherCity | null;
+  nextBefore: number | null;
+}
+
+const state: State = {
   signedIn: false,
   status: null,
   settings: null,
   presets: [],
   baseline: null,
-  models: [], // listed by the provider in the form
+  models: [],
   pendingCity: null,
   nextBefore: null,
 };
-const seqs = {};
+const seqs: Record<string, number> = {};
 
-const $ = (id) => document.getElementById(id);
+function $<K extends keyof Elements>(id: K): Elements[K];
+function $(id: string): HTMLElement;
+function $(id: string): HTMLElement {
+  const el = document.getElementById(id);
+  if (!el) throw new Error('No element with id ' + id);
+  return el;
+}
 
-function make(tag, text = '', className = '') {
+class ApiFailure extends Error {
+  constructor(
+    readonly status: number, // 0 = the server did not answer
+    readonly code: string,
+    readonly fields: string[] = [],
+  ) {
+    super(code);
+  }
+}
+
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   node.textContent = text;
   if (className) node.className = className;
   return node;
 }
 
-function button(label, className = 'secondary') {
+function button(label: string, className = 'secondary') {
   const b = make('button', label, className);
   b.type = 'button';
   return b;
 }
 
-function busy(btn, on) {
-  if (btn) btn.disabled = on;
+function busy(btn: HTMLButtonElement, on: boolean) {
+  btn.disabled = on;
 }
 
 // Shows a message with an icon and text. An empty kind clears the element.
-function say(el, kind, text) {
-  el.dataset.kind = kind || '';
+function say(el: HTMLElement, kind: Kind | '', text: string) {
+  el.dataset.kind = kind;
   if (!kind) {
     el.textContent = text;
     return;
@@ -81,63 +233,67 @@ function say(el, kind, text) {
 }
 
 // Text behind the info icon next to a label. No text, no icon.
-function setInfo(name, text) {
+function setInfo(name: 'model' | 'key', text: string) {
   $(name + '-tip').textContent = text;
   $(name + '-info').hidden = !text;
 }
 
-let snackTimer;
+let snackTimer: number | undefined;
 
 // Success only: errors stay next to the field until they are solved.
-function snack(text) {
+function snack(text: string) {
   clearTimeout(snackTimer);
   say($('snackbar'), 'ok', text);
   snackTimer = setTimeout(() => $('snackbar').replaceChildren(), 5000);
 }
 
 // Each call starts a new request for `key`; older responses check it and stop.
-function ticket(key) {
+function ticket(key: string) {
   seqs[key] = (seqs[key] || 0) + 1;
   return isCurrent(key, seqs[key]);
 }
 
-function isCurrent(key, n) {
+function isCurrent(key: string, n: number) {
   return () => seqs[key] === n;
 }
 
-function normalizeUrl(url) {
-  return String(url || '').trim().replace(/\/+$/, '');
+function normalizeUrl(url: string) {
+  return url.trim().replace(/\/+$/, '');
 }
 
-function formatDate(value) {
+function formatDate(value: string) {
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value ?? '') : d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-function errorText(err) {
+function errorText(err: unknown) {
+  if (!(err instanceof ApiFailure)) {
+    console.error(err); // a bug in this page, not an answer from the server
+    return 'Something went wrong. Reload the page.';
+  }
   if (err.status === 0) return 'Cannot reach the server.';
   return MESSAGES[err.code] || 'Request failed (' + err.status + ').';
 }
 
-async function api(method, path, body) {
-  const init = { method, credentials: 'same-origin', headers: {} };
+async function api<T = void>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin' };
   if (body !== undefined) {
-    init.headers['Content-Type'] = 'application/json';
+    init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body);
   }
-  let res;
+  let res: Response;
   try {
     res = await fetch(path, init);
   } catch (_) {
-    throw { status: 0, code: 'network', fields: [] };
+    throw new ApiFailure(0, 'network');
   }
   if (res.status === 401 && path !== '/api/login') expireSession();
   if (res.ok) {
-    if (res.status === 204) return null;
+    if (res.status === 204) return undefined as T;
     try {
       return await res.json();
     } catch (_) {
-      throw { status: res.status, code: 'bad_response', fields: [] };
+      throw new ApiFailure(res.status, 'bad_response');
     }
   }
   let data = null;
@@ -147,8 +303,8 @@ async function api(method, path, body) {
     // Not JSON: keep the generic code.
   }
   const code = data && typeof data.error === 'string' ? data.error : 'http_' + res.status;
-  const fields = data && Array.isArray(data.fields) ? data.fields.filter((f) => typeof f === 'string') : [];
-  throw { status: res.status, code, fields };
+  const fields = data && Array.isArray(data.fields) ? data.fields.filter((f: unknown) => typeof f === 'string') : [];
+  throw new ApiFailure(res.status, code, fields);
 }
 
 function expireSession() {
@@ -156,11 +312,11 @@ function expireSession() {
   showLogin('Session expired. Sign in again.');
 }
 
-function showView(name) {
+function showView(name: 'boot' | 'login' | 'app') {
   for (const v of ['boot', 'login', 'app']) $(v + '-view').hidden = v !== name;
 }
 
-function showLogin(notice) {
+function showLogin(notice: string) {
   state.signedIn = false;
   $('login-password').value = '';
   $('api-key').value = '';
@@ -174,13 +330,13 @@ async function boot() {
   $('boot-retry').hidden = true;
   say($('boot-message'), '', 'Loading...');
   try {
-    state.status = await api('GET', '/api/status');
+    state.status = await api<Status>('GET', '/api/status');
     state.signedIn = true;
     showView('app');
     renderBanners();
     openTab(tabFromHash(), { push: false });
   } catch (err) {
-    if (err.status === 401) {
+    if (err instanceof ApiFailure && err.status === 401) {
       showLogin('');
       return;
     }
@@ -191,13 +347,16 @@ async function boot() {
 
 // ---- Tabs -------------------------------------------------------------
 
-function tabFromHash() {
-  const name = location.hash.slice(1);
-  return TABS.includes(name) ? name : 'status';
+function isTab(name: string): name is Tab {
+  return (TABS as string[]).includes(name);
 }
 
-function openTab(name, { push = true, focus = false } = {}) {
-  if (!TABS.includes(name)) name = 'status';
+function tabFromHash(): Tab {
+  const name = location.hash.slice(1);
+  return isTab(name) ? name : 'status';
+}
+
+function openTab(name: Tab, { push = true, focus = false } = {}) {
   const hash = '#' + name;
   if (location.hash !== hash) {
     if (push) history.pushState(null, '', hash);
@@ -215,7 +374,7 @@ function openTab(name, { push = true, focus = false } = {}) {
   loaders[name]();
 }
 
-const loaders = {
+const loaders: Record<Tab, () => void> = {
   status: () => loadStatus(),
   // Keep unsaved form edits: the form is not refilled while it is dirty.
   settings: () => (isDirty() ? undefined : loadSettings()),
@@ -230,7 +389,7 @@ async function loadStatus() {
   const btn = $('status-refresh');
   busy(btn, true);
   try {
-    const status = await api('GET', '/api/status');
+    const status = await api<Status>('GET', '/api/status');
     if (!current()) return;
     state.status = status;
     renderStatus();
@@ -249,7 +408,7 @@ function renderStatus() {
   if (s.db === 'ok') say($('st-db'), 'ok', 'Connected');
   else if (s.db === 'error') say($('st-db'), 'failed', 'Not reachable');
   else say($('st-db'), 'info', 'Unknown');
-  const [kind, text] = KEY_TEXT[s.key_source] || ['info', 'Unknown'];
+  const [kind, text] = s.key_source ? KEY_TEXT[s.key_source] : (['info', 'Unknown'] as const);
   say($('st-key'), kind, text);
   if (s.last_answer_at) say($('st-last'), 'info', formatDate(s.last_answer_at));
   else say($('st-last'), 'info', s.db === 'ok' ? 'No answers yet' : 'Unknown');
@@ -257,7 +416,7 @@ function renderStatus() {
 
 function renderBanners() {
   const s = state.status;
-  const items = [];
+  const items: [kind: Kind, text: string, action: boolean][] = [];
   if (s) {
     if (s.key_source === 'none') items.push(['warning', 'No API key. Tha cannot answer until you add one.', true]);
     else if (s.key_source === 'unreadable') {
@@ -300,21 +459,21 @@ function isDirty() {
     f.model.trim() !== state.baseline.model.trim() ||
     f.api_key !== '' ||
     state.pendingCity !== null ||
-    cityTyped()
+    cityTyped(state.baseline)
   );
 }
 
 // True when the city field holds text that is neither the saved city nor a chosen result.
-function cityTyped() {
-  const known = state.pendingCity ? state.pendingCity.city : state.baseline.city;
+function cityTyped(baseline: Baseline) {
+  const known = state.pendingCity ? state.pendingCity.city : baseline.city;
   return $('city-query').value.trim() !== known;
 }
 
-function presetById(id) {
+function presetById(id: string) {
   return state.presets.find((p) => p.id === id) || null;
 }
 
-function providerFor(url) {
+function providerFor(url: string) {
   const u = normalizeUrl(url);
   const hit = state.presets.find((p) => normalizeUrl(p.base_url) === u);
   return hit ? hit.id : 'custom';
@@ -325,14 +484,14 @@ function getModel() {
 }
 
 // The chosen model is always an option, so loading a list never changes the choice.
-function renderModels(chosen) {
+function renderModels(chosen: string) {
   const select = $('model');
-  const option = (value, text = value) => {
+  const option = (value: string, text = value) => {
     const o = make('option', text);
     o.value = value;
     return o;
   };
-  const group = (label, models) => {
+  const group = (label: string, models: string[]) => {
     const g = make('optgroup');
     g.label = label;
     g.append(...models.map((m) => option(m)));
@@ -341,7 +500,7 @@ function renderModels(chosen) {
   const preset = presetById($('provider').value);
   const recommended = (preset && preset.models) || [];
   const others = state.models.filter((m) => !recommended.includes(m));
-  const nodes = [];
+  const nodes: HTMLElement[] = [];
   if (!chosen) nodes.push(option('', 'Choose a model'));
   else if (chosen !== OTHER && !recommended.includes(chosen) && !others.includes(chosen)) nodes.push(option(chosen));
   if (recommended.length) nodes.push(group('Recommended', recommended));
@@ -358,7 +517,7 @@ async function loadModels({ typedKey = false, announce = false } = {}) {
   const btn = $('refresh-models');
   const out = $('model-status');
   const f = readForm();
-  const body = { base_url: normalizeUrl(f.base_url) };
+  const body: { base_url: string; api_key?: string } = { base_url: normalizeUrl(f.base_url) };
   if (typedKey && f.api_key) body.api_key = f.api_key;
   if (!body.base_url) {
     say(out, '', '');
@@ -369,7 +528,7 @@ async function loadModels({ typedKey = false, announce = false } = {}) {
   setInfo('model', '');
   say(out, 'info', 'Loading models…');
   try {
-    const r = await api('POST', '/api/models', body);
+    const r = await api<ModelList>('POST', '/api/models', body);
     if (!current()) return;
     state.models = Array.isArray(r.models) ? r.models.filter((m) => typeof m === 'string') : [];
     renderModels($('model').value);
@@ -401,7 +560,7 @@ function buildProviders() {
   $('provider').replaceChildren(...options, custom);
 }
 
-function keyText(source, last4) {
+function keyText(source: KeySource, last4: string | null): Message {
   if (source === 'db') return ['', last4 ? 'Saved key ending in ' + last4 : 'Saved key'];
   if (source === 'env') return ['', 'Using the key from .env'];
   if (source === 'unreadable') {
@@ -412,7 +571,7 @@ function keyText(source, last4) {
 }
 
 // True when saving this form would delete the stored key (URL changed, no new key typed).
-function deletesSavedKey(f) {
+function deletesSavedKey(f: ReturnType<typeof readForm>) {
   const s = state.settings;
   if (!s) return false;
   const source = s.llm.key ? s.llm.key.source : 'none';
@@ -423,7 +582,7 @@ function deletesSavedKey(f) {
   );
 }
 
-function applySettings(data) {
+function applySettings(data: Settings) {
   state.settings = data;
   state.presets = Array.isArray(data.presets) ? data.presets : [];
   state.pendingCity = null;
@@ -450,7 +609,7 @@ function refreshSettings() {
   if (s) {
     const f = readForm();
     const preset = presetById($('provider').value);
-    const key = s.llm.key || {};
+    const key = s.llm.key;
     const needsKey = !(preset && preset.needs_key === false);
     const hasKey = key.source === 'db' || key.source === 'env';
     const otherUrl = normalizeUrl(f.base_url) !== normalizeUrl(s.llm.base_url);
@@ -477,7 +636,7 @@ function needsKey() {
 async function loadSettings() {
   const current = ticket('settings');
   try {
-    const data = await api('GET', '/api/settings');
+    const data = await api<Settings>('GET', '/api/settings');
     if (!current()) return;
     applySettings(data);
     say($('save-status'), '', '');
@@ -487,7 +646,7 @@ async function loadSettings() {
 }
 
 // Field errors from a 422: only field names come from the server, never the values.
-function clearField(id) {
+function clearField(id: string) {
   for (const f of Object.values(FIELDS)) {
     if (f.input === id || f.err === id) {
       if (f.input) $(f.input).removeAttribute('aria-invalid');
@@ -501,7 +660,7 @@ function clearAllFields() {
   for (const f of Object.values(FIELDS)) clearField(f.err);
 }
 
-function markFields(fields) {
+function markFields(fields: string[]) {
   let marked = false;
   for (const key of fields) {
     const f = FIELDS[key];
@@ -514,7 +673,7 @@ function markFields(fields) {
   return marked;
 }
 
-function chooseCity(c, label, btn) {
+function chooseCity(c: City, label: string, btn: HTMLButtonElement) {
   state.pendingCity = { city: c.name, lat: c.lat, lon: c.lon };
   $('city-query').value = c.name;
   for (const b of $('city-results').querySelectorAll('button')) {
@@ -526,7 +685,7 @@ function chooseCity(c, label, btn) {
   refreshSettings();
 }
 
-function renderCities(list) {
+function renderCities(list: City[]) {
   const items = list.filter((c) => c && typeof c.name === 'string' && Number.isFinite(c.lat) && Number.isFinite(c.lon));
   $('city-results').replaceChildren(
     ...items.map((c) => {
@@ -552,7 +711,7 @@ async function searchCities() {
   const current = ticket('cities');
   busy(btn, true);
   try {
-    const list = await api('GET', '/api/cities?q=' + encodeURIComponent(q));
+    const list = await api<City[]>('GET', '/api/cities?q=' + encodeURIComponent(q));
     if (!current()) return;
     const count = renderCities(Array.isArray(list) ? list : []);
     say($('city-message'), count ? 'info' : 'warning', count ? 'Choose a city.' : 'No city found.');
@@ -563,13 +722,13 @@ async function searchCities() {
   }
 }
 
-async function saveSettings(ev) {
+async function saveSettings(ev: SubmitEvent) {
   ev.preventDefault();
   if (!state.baseline) {
     loadSettings(); // the first load failed: retry instead of saving an unknown form
     return;
   }
-  if (cityTyped()) {
+  if (cityTyped(state.baseline)) {
     // A name alone has no coordinates: show the matches instead of saving a guess.
     markFields(['weather']);
     say($('save-status'), 'failed', 'Not saved. Choose the city from the results first.');
@@ -580,7 +739,7 @@ async function saveSettings(ev) {
   const f = readForm();
   const url = normalizeUrl(f.base_url);
   const model = f.model.trim();
-  const body = {};
+  const body: SettingsUpdate = {};
   if (f.language !== state.baseline.language) body.language = f.language;
   const urlChanged = url !== normalizeUrl(state.baseline.base_url);
   if (urlChanged || model !== state.baseline.model.trim() || f.api_key) {
@@ -600,14 +759,14 @@ async function saveSettings(ev) {
   const btn = $('save');
   busy(btn, true);
   try {
-    const data = await api('PUT', '/api/settings', body);
+    const data = await api<Settings>('PUT', '/api/settings', body);
     ticket('settings');
     applySettings(data);
     say(saveStatus, '', '');
     snack('Saved');
     await loadStatus();
   } catch (err) {
-    if (err.status === 422) {
+    if (err instanceof ApiFailure && err.status === 422) {
       say(saveStatus, 'failed', markFields(err.fields) ? 'Check the highlighted fields.' : 'Some fields are not valid.');
     } else {
       say(saveStatus, 'failed', errorText(err));
@@ -619,12 +778,13 @@ async function saveSettings(ev) {
 
 async function removeKey() {
   const s = state.settings;
+  if (!s) return;
   const dirtyNote = isDirty() ? ' Unsaved changes in the form will be lost.' : '';
   if (!confirm('Remove the saved API key? Tha then uses the key from .env, if any.' + dirtyNote)) return;
   const btn = $('remove-key');
   busy(btn, true);
   try {
-    const data = await api('PUT', '/api/settings', {
+    const data = await api<Settings>('PUT', '/api/settings', {
       llm: { base_url: s.llm.base_url, model: s.llm.model, api_key: null },
     });
     ticket('settings');
@@ -643,12 +803,12 @@ async function testConnection() {
   const btn = $('test-connection');
   const out = $('connection-result');
   const f = readForm();
-  const body = { base_url: normalizeUrl(f.base_url), model: f.model.trim() };
+  const body: { base_url: string; model: string; api_key?: string } = { base_url: normalizeUrl(f.base_url), model: f.model.trim() };
   if (f.api_key) body.api_key = f.api_key;
   busy(btn, true);
   say(out, '', '');
   try {
-    const r = await api('POST', '/api/settings/test', body);
+    const r = await api<ConnectionResult>('POST', '/api/settings/test', body);
     const kind = r.result === 'ok' ? 'ok' : r.result === 'model_not_found' ? 'warning' : 'failed';
     let text = CONNECTION_TEXT[r.result] || 'Unknown result.';
     if (r.key_sent === false && needsKey()) text += ' No key was sent.';
@@ -663,12 +823,12 @@ async function testConnection() {
 
 // ---- History -----------------------------------------------------------
 
-function formatJson(value) {
+function formatJson(value: string | null) {
   if (typeof value === 'string') return value;
   return JSON.stringify(value, null, 2) ?? '';
 }
 
-function turnView(t) {
+function turnView(t: Turn) {
   const art = make('article', '', 'turn');
   const tools = Array.isArray(t.tools) ? t.tools : [];
   const details = make('details');
@@ -694,7 +854,7 @@ function turnView(t) {
   return art;
 }
 
-async function loadTurns(current, before) {
+async function loadTurns(current: () => boolean, before: number | null) {
   const device = $('device').value;
   const more = $('history-more');
   const msg = $('history-message');
@@ -712,7 +872,7 @@ async function loadTurns(current, before) {
   try {
     const path = '/api/history?device=' + encodeURIComponent(device) + '&limit=50' +
       (before ? '&before=' + encodeURIComponent(before) : '');
-    const data = await api('GET', path);
+    const data = await api<History>('GET', path);
     if (!current()) return;
     for (const t of Array.isArray(data.turns) ? data.turns : []) list.append(turnView(t));
     state.nextBefore = data.next_before ?? null;
@@ -730,7 +890,7 @@ async function loadHistory() {
   const current = ticket('history');
   say($('history-message'), 'info', 'Loading...');
   try {
-    const devices = await api('GET', '/api/devices');
+    const devices = await api<Device[]>('GET', '/api/devices');
     if (!current()) return;
     const sel = $('device');
     const prev = sel.value;
@@ -752,17 +912,17 @@ async function loadHistory() {
 
 // ---- Usage -------------------------------------------------------------
 
-function fmtInt(n) {
+function fmtInt(n: number) {
   return Number(n || 0).toLocaleString('en-GB');
 }
 
-function costText(row) {
+function costText(row: UsageRow) {
   if (row.cost_usd == null) return 'unknown';
   const v = Number(row.cost_usd);
   return '$' + (v < 1 ? v.toFixed(4) : v.toFixed(2)) + (row.cost_partial ? ' + unknown' : '');
 }
 
-function usageRow(label, row) {
+function usageRow(label: string, row: UsageRow) {
   const tr = document.createElement('tr');
   const head = make('th', label);
   head.scope = 'row';
@@ -776,7 +936,7 @@ function usageRow(label, row) {
   return tr;
 }
 
-function renderUsage(u) {
+function renderUsage(u: Usage) {
   $('usage-totals-body').replaceChildren(usageRow('Today', u.today || {}), usageRow('Last 30 days', u.last_30_days || {}));
   const days = (Array.isArray(u.days) ? u.days : []).filter((d) => d.requests > 0);
   $('usage-days-body').replaceChildren(...days.map((d) => usageRow(String(d.date), d)));
@@ -791,7 +951,7 @@ async function loadUsage() {
   const current = ticket('usage');
   say($('usage-message'), 'info', 'Loading...');
   try {
-    const u = await api('GET', '/api/usage');
+    const u = await api<Usage>('GET', '/api/usage');
     if (!current()) return;
     renderUsage(u);
     say($('usage-message'), '', '');
@@ -836,16 +996,22 @@ $('sign-out').addEventListener('click', async () => {
 
 $('boot-retry').addEventListener('click', boot);
 
+function tabOf(ev: Event): Tab | null {
+  const tab = ev.target instanceof Element ? ev.target.closest('[role="tab"]') : null;
+  const name = tab ? tab.id.slice('tab-'.length) : '';
+  return isTab(name) ? name : null;
+}
+
 const tablist = $('tablist');
 tablist.addEventListener('click', (ev) => {
-  const tab = ev.target.closest('[role="tab"]');
-  if (tab) openTab(tab.id.slice('tab-'.length), { push: true });
+  const tab = tabOf(ev);
+  if (tab) openTab(tab, { push: true });
 });
 tablist.addEventListener('keydown', (ev) => {
-  const tab = ev.target.closest('[role="tab"]');
+  const tab = tabOf(ev);
   if (!tab) return;
-  const cur = TABS.indexOf(tab.id.slice('tab-'.length));
-  let next;
+  const cur = TABS.indexOf(tab);
+  let next: number;
   if (ev.key === 'ArrowRight') next = (cur + 1) % TABS.length;
   else if (ev.key === 'ArrowLeft') next = (cur + TABS.length - 1) % TABS.length;
   else if (ev.key === 'Home') next = 0;
@@ -865,7 +1031,7 @@ const settingsForm = $('settings-form');
 settingsForm.addEventListener('submit', saveSettings);
 for (const type of ['input', 'change']) {
   settingsForm.addEventListener(type, (ev) => {
-    if (ev.target.id) clearField(ev.target.id);
+    if (ev.target instanceof Element && ev.target.id) clearField(ev.target.id);
     say($('save-status'), '', ''); // it described the form before this edit
     refreshSettings();
   });
@@ -887,7 +1053,7 @@ $('base-url').addEventListener('change', () => {
   loadModels();
 });
 $('api-key').addEventListener('change', () => loadModels({ typedKey: true }));
-for (const icon of document.querySelectorAll('.info')) {
+for (const icon of document.querySelectorAll<HTMLButtonElement>('.info')) {
   icon.addEventListener('click', () => icon.focus()); // Safari does not focus a clicked button
   icon.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') icon.blur();
