@@ -183,7 +183,7 @@ async def test_full_turn_order_and_history(url):
     await c.say()
     await c.until("tts", "stop")
     sentence = ["tts:sentence_start", "audio"]
-    assert c.kinds() == ["hello", "stt", "tts:start", *sentence * 3, "tts:stop"]
+    assert c.kinds() == ["hello", "llm", "stt", "tts:start", *sentence * 3, "tts:stop"]
     assert all(m["session_id"] == c.hello["session_id"] for _, m in c.log if isinstance(m, dict))
     assert [m["role"] for m in await db.get_history("dev")] == ["user", "assistant"]
     await c.ws.close()
@@ -269,11 +269,24 @@ async def test_listen_start_during_speech(url, fakes):
     await c.ws.close()
 
 
+async def test_thinking_is_sent_before_stt(url):
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("stt")
+    messages = [m for _, m in c.log if isinstance(m, dict)]
+    assert (messages[1]["type"], messages[1]["emotion"]) == ("llm", "thinking")
+    assert messages[2]["type"] == "stt"
+    await c.ws.close()
+
+
 async def test_empty_transcript_resumes_listening(url, fakes):
     fakes.text = ""
     c = await connect(url)
     await c.listen()
     await c.say()
+    assert (await c.until("llm"))["emotion"] == "thinking"
+    assert (await c.until("llm"))["emotion"] == "neutral"
     assert await c.drain() == []
     fakes.text = "ciao"
     await c.say()
@@ -295,7 +308,7 @@ async def test_missing_key(url, monkeypatch):
     for _ in range(2):
         await c.say()
         after = await c.drain()
-        assert len(after) == 1 and len(alerts(after)) == 1
+        assert [m["type"] for m in after] == ["llm", "alert"]
     await c.ws.close()
 
 

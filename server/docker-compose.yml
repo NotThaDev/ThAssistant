@@ -21,6 +21,8 @@ services:
       DATABASE_URL: postgresql://tha:${POSTGRES_PASSWORD}@db:5432/tha
     ports:
       - "127.0.0.1:8000:8000"
+      # Open on the home network on purpose: answers only to boards, with their token.
+      - "8001:8001"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

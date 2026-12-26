@@ -226,6 +226,7 @@ class Session:
 
     async def _run_turn(self, audio) -> None:
         self.turn = {"end": time.monotonic()}
+        await self.send_json({"type": "llm", "emotion": "thinking"})
         try:
             await self._answer(audio)
         except llm.LLMError as err:
@@ -261,6 +262,7 @@ class Session:
         text = await stt.transcribe(audio)
         self.turn["stt"] = time.monotonic() - started
         if not text:
+            await self.send_json({"type": "llm", "emotion": "neutral"})
             if self.mode != "manual":
                 self.listen()  # the board is still listening and will not ask again
             return

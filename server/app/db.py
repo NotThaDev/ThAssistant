@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     remaining_requests int
 );
 ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS base_url text;
+CREATE TABLE IF NOT EXISTS boards (
+    device_id text PRIMARY KEY,
+    client_id text NOT NULL,
+    token_hash text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_seen timestamptz
+);
 """
 
 
@@ -261,3 +268,51 @@ async def get_usage(model: str, base_url: str) -> dict:
         ],
         "remaining_requests": remaining,
     }
+
+
+async def save_board(device_id: str, client_id: str) -> None:
+    # A new pairing replaces the old one: its token stops working once the new code is approved.
+    async with _pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO boards (device_id, client_id) VALUES (%s, %s) "
+            "ON CONFLICT (device_id) DO UPDATE SET client_id = EXCLUDED.client_id, token_hash = NULL, "
+            "created_at = now(), last_seen = NULL",
+            (device_id, client_id),
+        )
+
+
+async def get_board(device_id: str) -> dict | None:
+    async with _pool.connection() as conn:
+        row = await (
+            await conn.execute("SELECT client_id, token_hash FROM boards WHERE device_id = %s", (device_id,))
+        ).fetchone()
+    return {"client_id": row[0], "token_hash": row[1]} if row else None
+
+
+async def claim_board_token(device_id: str, client_id: str, token_hash: str) -> bool:
+    # The WHERE clause makes the token go out only once, even for two simultaneous requests.
+    async with _pool.connection() as conn:
+        cur = await conn.execute(
+            "UPDATE boards SET token_hash = %s WHERE device_id = %s AND client_id = %s AND token_hash IS NULL",
+            (token_hash, device_id, client_id),
+        )
+        return cur.rowcount == 1
+
+
+async def touch_board(device_id: str) -> None:
+    async with _pool.connection() as conn:
+        await conn.execute("UPDATE boards SET last_seen = now() WHERE device_id = %s", (device_id,))
+
+
+async def list_boards() -> list[dict]:
+    async with _pool.connection() as conn:
+        rows = await (
+            await conn.execute("SELECT device_id, created_at, last_seen FROM boards ORDER BY created_at DESC")
+        ).fetchall()
+    return [{"id": device_id, "created_at": created, "last_seen": seen} for device_id, created, seen in rows]
+
+
+async def delete_board(device_id: str) -> bool:
+    async with _pool.connection() as conn:
+        cur = await conn.execute("DELETE FROM boards WHERE device_id = %s", (device_id,))
+        return cur.rowcount == 1

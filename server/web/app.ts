@@ -63,6 +63,12 @@ interface Device {
   last_seen: string;
 }
 
+interface Board {
+  id: string;
+  created_at: string;
+  last_seen: string | null;
+}
+
 interface Turn {
   id: number;
   created_at: string;
@@ -101,6 +107,7 @@ type Message = [kind: Kind | '', text: string]; // no kind: plain text
 interface Elements {
   'api-key': HTMLInputElement;
   'base-url': HTMLInputElement;
+  'boards-heading': HTMLHeadingElement;
   'city-query': HTMLInputElement;
   'city-search': HTMLButtonElement;
   device: HTMLSelectElement;
@@ -110,6 +117,8 @@ interface Elements {
   'login-submit': HTMLButtonElement;
   model: HTMLSelectElement;
   'model-custom': HTMLInputElement;
+  pair: HTMLButtonElement;
+  'pair-code': HTMLInputElement;
   provider: HTMLSelectElement;
   'refresh-models': HTMLButtonElement;
   'remove-key': HTMLButtonElement;
@@ -275,7 +284,7 @@ function errorText(err: unknown) {
   return MESSAGES[err.code] || 'Request failed (' + err.status + ').';
 }
 
-async function api<T = void>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
+async function api<T = void>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin' };
   if (body !== undefined) {
     init.headers = { 'Content-Type': 'application/json' };
@@ -377,7 +386,10 @@ function openTab(name: Tab, { push = true, focus = false } = {}) {
 const loaders: Record<Tab, () => void> = {
   status: () => loadStatus(),
   // Keep unsaved form edits: the form is not refilled while it is dirty.
-  settings: () => (isDirty() ? undefined : loadSettings()),
+  settings: () => {
+    loadBoards();
+    if (!isDirty()) loadSettings();
+  },
   history: () => loadHistory(),
   usage: () => loadUsage(),
 };
@@ -799,6 +811,82 @@ async function removeKey() {
   }
 }
 
+// ---- Boards (own section, outside the settings form) -------------------
+
+function setPairError(text: string) {
+  $('err-pair').textContent = text;
+  $('err-pair').hidden = !text;
+}
+
+async function loadBoards() {
+  const current = ticket('boards');
+  try {
+    const boards = await api<Board[]>('GET', '/api/boards');
+    if (!current()) return;
+    $('boards-empty').hidden = boards.length > 0;
+    $('boards-list').replaceChildren(...boards.map(boardItem));
+    say($('boards-message'), '', '');
+  } catch (err) {
+    if (current()) say($('boards-message'), 'failed', errorText(err));
+  }
+}
+
+function boardItem(board: Board) {
+  const li = make('li', '', 'board');
+  const info = make('div');
+  const last = board.last_seen ? 'Last connection: ' + formatDate(board.last_seen) : 'Never connected';
+  info.append(make('p', board.id, 'board-id'), make('p', last, 'hint'));
+  const remove = button('Remove');
+  remove.setAttribute('aria-label', 'Remove board ' + board.id);
+  remove.addEventListener('click', () => removeBoard(board.id, remove));
+  li.append(info, remove);
+  return li;
+}
+
+async function pairBoard(ev: SubmitEvent) {
+  ev.preventDefault();
+  const input = $('pair-code');
+  const code = input.value.replace(/\s/g, '');
+  if (!/^\d{6}$/.test(code)) {
+    setPairError('Enter the 6 digits shown on the board.');
+    return;
+  }
+  const btn = $('pair');
+  busy(btn, true);
+  try {
+    await api('POST', '/api/boards', { code });
+    input.value = '';
+    setPairError('');
+    snack('Board paired');
+    await loadBoards();
+  } catch (err) {
+    if (err instanceof ApiFailure && (err.status === 404 || err.status === 422)) {
+      setPairError('Code not found or expired. Check the code on the board.');
+    } else {
+      say($('boards-message'), 'failed', errorText(err));
+    }
+  } finally {
+    busy(btn, false);
+  }
+}
+
+async function removeBoard(id: string, btn: HTMLButtonElement) {
+  if (!confirm('Remove this board? It stops working until you pair it again.')) return;
+  busy(btn, true);
+  try {
+    await api('DELETE', '/api/boards/' + encodeURIComponent(id));
+    snack('Board removed');
+  } catch (err) {
+    if (!(err instanceof ApiFailure && err.status === 404)) {
+      busy(btn, false);
+      say($('boards-message'), 'failed', errorText(err));
+      return;
+    }
+  }
+  await loadBoards();
+  $('boards-heading').focus(); // the removed button is gone: keep focus in this section
+}
+
 async function testConnection() {
   const btn = $('test-connection');
   const out = $('connection-result');
@@ -1092,5 +1180,8 @@ $('device').addEventListener('change', () => {
 $('history-more').addEventListener('click', () => {
   loadTurns(isCurrent('history', seqs.history || 0), state.nextBefore);
 });
+
+$('pair-form').addEventListener('submit', pairBoard);
+$('pair-code').addEventListener('input', () => setPairError(''));
 
 boot();

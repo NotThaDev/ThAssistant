@@ -31,7 +31,7 @@ flowchart TB
 |---|---|---|---|
 | 1. Voice server | Ask with a recording from a PC, get a spoken answer | nothing | Done |
 | 2. Web page | Configure Tha from the browser | 1 | In progress |
-| 3. Firmware | Talk to the real board and see the face | 1, the board | To plan |
+| 3. Firmware | Talk to the real board and see the face | 1, the board | In progress |
 | 4. Tools and dashboards | Weather, clock and timer on the screen | 3 | To plan |
 | 5. Wake word | "Ehi Tha" instead of the built-in one | 3 | To plan |
 

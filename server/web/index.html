@@ -150,6 +150,24 @@
         </div>
         <p id="connection-result" role="status"></p>
       </div>
+
+      <div class="group" id="boards">
+        <h3 id="boards-heading" tabindex="-1">Boards</h3>
+        <form id="pair-form" class="stack" novalidate>
+          <div class="field">
+            <label for="pair-code">Pairing code</label>
+            <input id="pair-code" type="text" inputmode="numeric" autocomplete="off" maxlength="6" aria-describedby="pair-hint err-pair">
+            <p id="pair-hint" class="hint">The board shows this code on its screen.</p>
+            <p id="err-pair" class="field-error" hidden></p>
+          </div>
+          <div class="row">
+            <button type="submit" id="pair" class="primary">Pair</button>
+          </div>
+        </form>
+        <p id="boards-message" role="status"></p>
+        <p id="boards-empty" class="hint" hidden>No boards paired yet.</p>
+        <ul id="boards-list" class="plain"></ul>
+      </div>
     </section>
 
     <section id="panel-history" class="panel" role="tabpanel" aria-labelledby="tab-history" hidden>

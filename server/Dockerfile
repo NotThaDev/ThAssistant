@@ -27,4 +27,4 @@ COPY pytest.ini .
 
 USER tha
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--ws", "websockets"]
+CMD ["python", "-m", "app.serve"]

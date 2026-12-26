@@ -18,6 +18,7 @@ TEXTS = {
         "rejected_key": "The AI key is not valid.",
         "rate_limited": "I've reached the request limit. Please try again later.",
         "unreachable": "I can't reach the AI service.",
+        "pairing": "Pair me from the web page. Code: {code}",
     },
     "it": {
         "system_prompt": (
@@ -37,5 +38,6 @@ TEXTS = {
         "rejected_key": "La chiave dell'intelligenza artificiale non è valida.",
         "rate_limited": "Ho raggiunto il limite di richieste. Riprova più tardi.",
         "unreachable": "Non riesco a contattare l'intelligenza artificiale.",
+        "pairing": "Abbinami dalla pagina web. Codice: {code}",
     },
 }
