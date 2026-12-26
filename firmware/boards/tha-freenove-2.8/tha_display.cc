@@ -1,12 +1,15 @@
 #include "tha_display.h"
 
 #include "application.h"
+#include "board.h"
 #include "device_state.h"
 #include "display/lvgl_display/lvgl_theme.h"
 #include "tha_colors.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
 
 namespace {
 constexpr float kPi = 3.14159265f;
@@ -15,11 +18,18 @@ constexpr float kEyeY = kCy - 14, kDx = 40, kMouthY = kCy + 40;
 constexpr uint32_t kIdleMs = 60000;     // idle this long -> sleeping
 constexpr uint32_t kFlipMs = 800;       // halo coin flip when speaking starts
 constexpr uint32_t kFrameMs = 40;
+constexpr uint32_t kBatteryMs = 10000; // battery read at most this often
+constexpr float kFaceScale = 0.85f;     // the face is drawn smaller around the screen's bottom edge
+constexpr float kFaceOx = 160, kFaceOy = 195;
 
 // Frame-local polyline, copied into a LineSlot by DrawLine.
 struct Pts {
     ThaPoint p[49];
 };
+
+// Maps a face coordinate to the screen: only the face is scaled, status items and text are not.
+inline float MapX(float x, float k) { return kFaceOx + (x - kFaceOx) * k; }
+inline float MapY(float y, float k) { return kFaceOy + (y - kFaceOy) * k; }
 }  // namespace
 
 ThaDisplay::ThaDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_t panel, int width,
@@ -85,6 +95,42 @@ void ThaDisplay::SetupUI() {
         lv_label_set_text(label, "");
     }
     ApplyFont();
+
+    // Status items: clock top-left, battery top-right. Hidden until a valid time / battery reading.
+    clock_label_ = lv_label_create(screen);
+    lv_obj_set_style_text_font(clock_label_, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(clock_label_, lv_color_hex(ThaColors::kMist), 0);
+    lv_obj_set_pos(clock_label_, 6, 4);
+    lv_obj_add_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
+
+    batt_label_ = lv_label_create(screen);
+    lv_obj_set_style_text_font(batt_label_, &lv_font_montserrat_14, 0);
+    lv_obj_align(batt_label_, LV_ALIGN_TOP_RIGHT, -34, 4);
+    batt_body_ = lv_obj_create(screen);  // outline: 22x12, 2 px border
+    lv_obj_set_pos(batt_body_, 290, 6);
+    lv_obj_set_size(batt_body_, 22, 12);
+    lv_obj_set_style_bg_opa(batt_body_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(batt_body_, 2, 0);
+    lv_obj_set_style_radius(batt_body_, 3, 0);
+    lv_obj_set_style_pad_all(batt_body_, 0, 0);
+    lv_obj_remove_flag(batt_body_, LV_OBJ_FLAG_SCROLLABLE);
+    batt_nub_ = lv_obj_create(screen);  // terminal nub
+    lv_obj_set_pos(batt_nub_, 312, 9);
+    lv_obj_set_size(batt_nub_, 3, 6);
+    lv_obj_set_style_bg_opa(batt_nub_, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(batt_nub_, 0, 0);
+    lv_obj_set_style_radius(batt_nub_, 1, 0);
+    lv_obj_remove_flag(batt_nub_, LV_OBJ_FLAG_SCROLLABLE);
+    batt_fill_ = lv_obj_create(screen);  // charge level, width set in UpdateBattery
+    lv_obj_set_pos(batt_fill_, 292, 8);
+    lv_obj_set_size(batt_fill_, 18, 8);
+    lv_obj_set_style_bg_opa(batt_fill_, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(batt_fill_, 0, 0);
+    lv_obj_set_style_radius(batt_fill_, 0, 0);
+    lv_obj_remove_flag(batt_fill_, LV_OBJ_FLAG_SCROLLABLE);
+    for (lv_obj_t* obj : {batt_label_, batt_body_, batt_nub_, batt_fill_}) {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
 
     start_ms_ = lv_tick_get();
     flip_start_ = start_ms_ - kFlipMs;   // no flip at boot
@@ -285,6 +331,13 @@ void ThaDisplay::Tick() {
         text = info_text_;
     }
 
+    UpdateClock();
+    if (!battery_read_ || static_cast<uint32_t>(now - battery_read_ms_) >= kBatteryMs) {
+        battery_read_ = true;
+        battery_read_ms_ = now;
+        UpdateBattery();
+    }
+
     UpdateText(text, color, warn);  // first, so the warning triangle uses this tick's layout
     const float t = static_cast<float>(now - start_ms_) / 1000.0f;
     DrawFrame(t, pose, pose == Pose::kSpeaking ? expression_ : Face::kNeutral, flip);
@@ -326,8 +379,61 @@ void ThaDisplay::UpdateText(const std::string& text, uint32_t color, bool warn) 
     }
 }
 
+void ThaDisplay::UpdateClock() {
+    // Valid only after the OTA answer or SNTP set the clock (same year check as lvgl_display.cc).
+    const time_t now_s = time(nullptr);
+    struct tm tm_now;
+    localtime_r(&now_s, &tm_now);
+    if (tm_now.tm_year < 2025 - 1900) {
+        if (clock_min_ != -1) {
+            clock_min_ = -1;
+            lv_obj_add_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+    const int min = tm_now.tm_hour * 60 + tm_now.tm_min;
+    if (min == clock_min_) {  // text changes once a minute only
+        return;
+    }
+    clock_min_ = min;
+    char buf[8];
+    strftime(buf, sizeof(buf), "%H:%M", &tm_now);
+    lv_label_set_text(clock_label_, buf);
+    lv_obj_remove_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ThaDisplay::UpdateBattery() {
+    int level = 0;
+    bool charging = false, discharging = false;
+    if (!Board::GetInstance().GetBatteryLevel(level, charging, discharging)) {
+        for (lv_obj_t* obj : {batt_label_, batt_body_, batt_nub_, batt_fill_}) {
+            lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+    level = level < 0 ? 0 : (level > 100 ? 100 : level);
+    const bool low = !charging && level <= 15;
+    const uint32_t color = low ? ThaColors::kError : ThaColors::kMist;
+
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d%%", level);
+    lv_label_set_text(batt_label_, buf);
+    for (lv_obj_t* obj : {batt_label_, batt_body_, batt_nub_, batt_fill_}) {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_obj_set_style_text_color(batt_label_, lv_color_hex(color), 0);
+    lv_obj_set_style_border_color(batt_body_, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_color(batt_nub_, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_color(batt_fill_, lv_color_hex(color), 0);
+    lv_obj_set_width(batt_fill_, lroundf(18 * level / 100.0f));  // inner width is 18 px
+    if (level == 0) {
+        lv_obj_add_flag(batt_fill_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
     rect_n_ = arc_n_ = line_n_ = 0;
+    scale_ = true;
     const uint32_t M = ThaColors::kMist;
     const bool sleeping = pose == Pose::kSleeping;
     const float talk = fabsf(sinf(t * 9) * sinf(t * 3.7f));   // fake voice level
@@ -472,7 +578,8 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
         }
     }
 
-    if (warn_) {  // warning triangle: shape, never colour alone
+    if (warn_) {  // warning triangle: shape, never colour alone; it sits next to the text, so not scaled
+        scale_ = false;
         const float x = warn_x_, y = warn_y_;
         Pts tri = {{{x, y - 8}, {x + 9, y + 7}, {x - 9, y + 7}, {x, y - 8}}};
         Pts bang = {{{x, y - 2}, {x, y + 1}}};
@@ -480,6 +587,7 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
         DrawLine(tri.p, 4, shown_color_, 2);
         DrawLine(bang.p, 2, shown_color_, 2);
         DrawLine(dot.p, 2, shown_color_, 2);
+        scale_ = true;
     }
 
     for (int i = rect_n_; i < kRects; i++) lv_obj_add_flag(rects_[i], LV_OBJ_FLAG_HIDDEN);
@@ -490,9 +598,11 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
 void ThaDisplay::DrawRect(float x, float y, float w, float h, float r, uint32_t color) {
     if (rect_n_ >= kRects) return;
     lv_obj_t* obj = rects_[rect_n_++];
-    lv_obj_set_pos(obj, lroundf(x - w / 2), lroundf(y - h / 2));
-    lv_obj_set_size(obj, lroundf(fmaxf(w, 1)), lroundf(fmaxf(h, 1)));
-    lv_obj_set_style_radius(obj, lroundf(fminf(r, fminf(w / 2, h / 2))), 0);
+    const float k = scale_ ? kFaceScale : 1.0f;
+    const float sw = w * k, sh = h * k;
+    lv_obj_set_pos(obj, lroundf(MapX(x, k) - sw / 2), lroundf(MapY(y, k) - sh / 2));
+    lv_obj_set_size(obj, lroundf(fmaxf(sw, 1)), lroundf(fmaxf(sh, 1)));
+    lv_obj_set_style_radius(obj, lroundf(fminf(r * k, fminf(sw / 2, sh / 2))), 0);
     lv_obj_set_style_bg_color(obj, lv_color_hex(color), 0);
     lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
 }
@@ -501,10 +611,11 @@ void ThaDisplay::DrawArc(float cx, float cy, float r, float a0, float a1, uint32
     if (arc_n_ >= kArcs) return;
     lv_obj_t* obj = arcs_[arc_n_++];
     // lv_arc draws inward from the object edge, so the box is 2r + width: the stroke stays centred on r.
-    const int32_t d = lroundf(2 * r + width);
+    const float k = scale_ ? kFaceScale : 1.0f;
+    const int32_t d = lroundf((2 * r + width) * k);
     lv_obj_set_size(obj, d, d);
-    lv_obj_set_pos(obj, lroundf(cx - d / 2.0f), lroundf(cy - d / 2.0f));
-    lv_obj_set_style_arc_width(obj, lroundf(fmaxf(width, 1)), LV_PART_INDICATOR);
+    lv_obj_set_pos(obj, lroundf(MapX(cx, k) - d / 2.0f), lroundf(MapY(cy, k) - d / 2.0f));
+    lv_obj_set_style_arc_width(obj, lroundf(fmaxf(width * k, 1)), LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(obj, lv_color_hex(color), LV_PART_INDICATOR);
     lv_arc_set_angles(obj, lroundf(a0), lroundf(a1));
     lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
@@ -513,12 +624,13 @@ void ThaDisplay::DrawArc(float cx, float cy, float r, float a0, float a1, uint32
 void ThaDisplay::DrawLine(const ThaPoint* pts, int n, uint32_t color, float width) {
     if (line_n_ >= kLines) return;
     LineSlot& slot = lines_[line_n_++];
+    const float k = scale_ ? kFaceScale : 1.0f;
     for (int i = 0; i < n; i++) {
-        slot.pts[i] = {lroundf(pts[i].x), lroundf(pts[i].y)};
+        slot.pts[i] = {lroundf(MapX(pts[i].x, k)), lroundf(MapY(pts[i].y, k))};
     }
     lv_line_set_points(slot.obj, slot.pts, n);
     lv_obj_set_style_line_color(slot.obj, lv_color_hex(color), 0);
-    lv_obj_set_style_line_width(slot.obj, lroundf(fmaxf(width, 1)), 0);
+    lv_obj_set_style_line_width(slot.obj, lroundf(fmaxf(width * k, 1)), 0);
     lv_obj_remove_flag(slot.obj, LV_OBJ_FLAG_HIDDEN);
 }
 

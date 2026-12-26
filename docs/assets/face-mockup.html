@@ -81,6 +81,7 @@ function frame(cfg, t, bg) {
   const eyeY = cy - 14, dx = 40, mouthY = cy + 40;
   const M = C.mist;
   let out = `<rect width="320" height="240" fill="${bg === 'full' ? C.amethyst : C.ink}"/>`;
+  const head = out.length;             // the face starts here; it is scaled as a group below
   if (bg === 'screen') out += rect(cx, cy, 196, 142, 38, C.amethyst);
 
   // Halo (or horns): each state has its own move
@@ -170,6 +171,15 @@ function frame(cfg, t, bg) {
       out += rect(cx, mouthY + 2, d, d, d / 2, M);
     }
   }
+
+  // Face at 85% around (160, 195), so the halo stays on screen. Text and the warning triangle stay full size.
+  out = out.slice(0, head) + '<g transform="translate(160 195) scale(0.85) translate(-160 -195)">' + out.slice(head) + '</g>';
+  // Status items, never scaled: clock top-left, battery top-right (fake 14:32 and 80%).
+  out += `<text x="6" y="18" font-size="14" fill="${M}" font-family="system-ui, sans-serif">14:32</text>`;
+  out += `<rect x="291" y="7" width="20" height="10" rx="3" fill="none" stroke="${M}" stroke-width="2"/>`;
+  out += `<rect x="312" y="9" width="3" height="6" rx="1" fill="${M}"/>`;
+  out += `<rect x="293" y="9" width="${(18 * 0.8).toFixed(1)}" height="6" fill="${M}"/>`;
+  out += `<text x="286" y="17" text-anchor="end" font-size="14" fill="${M}" font-family="system-ui, sans-serif">80%</text>`;
 
   if (text) {
     const color = state === 'error' ? C.error : M;   // error on amethyst is too weak, see variant B
