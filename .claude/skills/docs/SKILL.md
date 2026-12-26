@@ -52,15 +52,7 @@ Use Mermaid for flows and architecture, at most about 10 nodes, with no custom c
 
 ## Pull request descriptions
 
-Start with one or two sentences: what changes and why. Then include only the parts that apply:
-
-- **What changed**: one bullet per area
-- **Risks**: what could break and how to go back
-- **Verification**: what you ran and its result. List what you did not check
-- **To check**: decisions the reviewer should look at
-- **Screenshots**: for visible changes
-
-After new commits, update the description if it is no longer accurate.
+Use the `clear-description` skill: it has the template and the rules. After new commits, update the description if it is no longer accurate.
 
 ## Before you finish
 
