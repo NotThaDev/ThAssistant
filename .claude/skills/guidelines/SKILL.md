@@ -12,12 +12,13 @@ description: >-
 
 ## Language
 
-Everything written for the project is in English: code, comments, commits, docs, issues, PRs, reviews and skills, even when the user writes in Italian. Tha itself is Italian: its system prompt, spoken phrases, alerts and the text in its interfaces.
+Everything written for the project is in English: code, comments, commits, docs, issues, PRs, reviews and skills, even when the user writes in Italian. Tha itself speaks English by default and Italian when the user switches it: keep its system prompt, spoken phrases and alerts in both languages. The web page is in English.
 
 ## Before starting
 
 - If the scope or a behavior is unclear, ask a short question with options. Do not guess.
-- Read the plan of the current step in `docs/`, if there is one.
+- Read `docs/roadmap.md` for the goal and what the current step must deliver.
+- Read the plan of the current step in `docs/plans/`, if there is one.
 - Look up current docs before using a library API. ESP-IDF, xiaozhi-esp32 and LLM providers change often.
 - Work on one roadmap step at a time. A later step can wait, even if it looks easy to add now.
 
@@ -27,7 +28,7 @@ The user chose these. Propose a change if you have a good reason, but do not cha
 
 - **Database**: PostgreSQL, not SQLite. Conversations are persistent.
 - **LLM**: any OpenAI-compatible provider with tool support, chosen by configuration. Groq is the default. Do not tie code to one provider.
-- **Speech**: faster-whisper and Piper run on the user's own server. Voice recordings do not go to external services.
+- **Speech**: faster-whisper and Kokoro run on the user's own server. The voice is a male English one by default, Italian as an option; the user plans to choose a better one later. Voice recordings do not go to external services.
 - **Configuration**: the web page lets the user choose provider and model, enter the API key, and see chat history, usage and remaining quota.
 - **API key**: the key in the database wins, otherwise the one in `.env`. With no key, the board shows the error face and the web page shows a warning.
 - **Wake word**: fixed, not configurable.
@@ -67,5 +68,6 @@ Report the results, including what failed and what you could not check. If the b
 
 ## Other skills
 
-- `docs`: README, plans, diagrams and PR descriptions
+- `docs`: README, plans and diagrams
+- `clear-description`: pull request descriptions
 - `styles`: colors, logo and Tha's face

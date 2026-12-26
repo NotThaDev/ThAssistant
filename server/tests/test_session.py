@@ -1,0 +1,430 @@
+"""The real app over a real WebSocket, with fake VAD, STT, TTS and LLM."""
+import asyncio
+import json
+import threading
+import time
+
+import numpy as np
+import pytest
+import pytest_asyncio
+import uvicorn
+import websockets
+
+from app import db, llm, session, stt, tts
+from app.audio import OpusEncoder
+from app.config import settings
+from app.main import app
+from app.texts import TEXTS
+
+SENTENCE = 0.6  # seconds of audio per fake sentence = 10 frames
+
+
+class FakeEOU:
+    """Loud audio is speech; 5 silent frames after it end the utterance (never in manual mode)."""
+
+    def __init__(self, silence_ms=800):
+        self.manual = silence_ms > 800
+        self.speech_started = False
+        self.silent = 0
+        self.audio = np.zeros(1, np.float32)
+
+    def feed(self, samples):
+        if np.abs(samples).max(initial=0) > 0.1:
+            self.speech_started, self.silent = True, 0
+        else:
+            self.silent += 1
+        return self.speech_started and not self.manual and self.silent >= 5
+
+
+class Fakes:
+    def __init__(self):
+        self.text = "ciao"
+        self.answer = "Uno. Due. Tre."
+        self.llm_error = None
+        self.tts_error = None
+        self.tool = None
+        self.tool_result = None
+        self.seconds = SENTENCE
+
+    async def transcribe(self, audio):
+        return self.text
+
+    async def synthesize(self, sentence, language):
+        if self.tts_error and sentence not in TEXTS["en"]["generic_error"]:
+            raise self.tts_error
+        return np.zeros(int(self.seconds * 24000), np.int16)
+
+    async def run_turn(self, config, history, text, tools, call_tool, on_usage, language):
+        if self.llm_error:
+            raise self.llm_error
+        if self.tool:
+            self.tool_result = await call_tool(self.tool, {"seconds": 5})
+        await on_usage(llm.Usage(1, 1, None))
+        return [{"role": "user", "content": text}, {"role": "assistant", "content": self.answer}]
+
+
+@pytest.fixture
+def fakes(monkeypatch):
+    f = Fakes()
+    monkeypatch.setattr(session, "EndOfUtterance", FakeEOU)
+    monkeypatch.setattr(stt, "transcribe", f.transcribe)
+    monkeypatch.setattr(tts, "synthesize", f.synthesize)
+    monkeypatch.setattr(llm, "run_turn", f.run_turn)
+    return f
+
+
+@pytest_asyncio.fixture
+async def url(test_db, fakes):
+    # lifespan off: test_db already opened the pool, and no models are needed.
+    server = uvicorn.Server(uvicorn.Config(app, port=0, lifespan="off", ws="websockets", log_level="warning"))
+    task = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+    yield f"ws://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/xiaozhi/v1/"
+    server.should_exit = True
+    await task
+
+
+def packet(level: float) -> bytes:
+    t = np.arange(1440) / 24000
+    return OpusEncoder().encode((np.sin(2 * np.pi * 440 * t) * level * 32767).astype(np.int16))[0]
+
+
+LOUD, QUIET = packet(0.8), packet(0)
+
+
+class Client:
+    def __init__(self, ws):
+        self.ws = ws
+        self.log: list = []  # (time, dict | bytes)
+
+    async def send(self, **message):
+        await self.ws.send(json.dumps(message))
+
+    async def listen(self, mode="auto"):
+        await self.send(type="listen", state="start", mode=mode)
+
+    async def say(self, loud=3, quiet=8):
+        for p in [LOUD] * loud + [QUIET] * quiet:
+            await self.ws.send(p)
+
+    async def recv(self, timeout=3):
+        message = await asyncio.wait_for(self.ws.recv(), timeout)
+        if isinstance(message, str):
+            message = json.loads(message)
+        self.log.append((time.monotonic(), message))
+        return message
+
+    async def until(self, kind, state=None, timeout=5):
+        while True:
+            m = await self.recv(timeout)
+            if isinstance(m, dict) and m["type"] == kind and m.get("state") == state:
+                return m
+
+    async def until_audio(self):
+        while not isinstance(await self.recv(), bytes):
+            pass
+
+    async def drain(self, seconds=0.5):
+        out = []
+        try:
+            while True:
+                out.append(await self.recv(seconds))
+        except TimeoutError:
+            return out
+
+    def kinds(self):
+        out = []
+        for _, m in self.log:
+            kind = "audio" if isinstance(m, bytes) else ":".join(filter(None, [m["type"], m.get("state")]))
+            if not out or out[-1] != kind:
+                out.append(kind)
+        return out
+
+    def sentences(self):
+        return [m["text"] for _, m in self.log if isinstance(m, dict) and m.get("state") == "sentence_start"]
+
+
+async def connect(url, mcp=False):
+    c = Client(await websockets.connect(url, additional_headers={"Device-Id": "dev"}))
+    await c.send(type="hello", features={"mcp": mcp})
+    c.hello = await c.recv()
+    return c
+
+
+def alerts(messages):
+    return [m for m in messages if isinstance(m, dict) and m["type"] == "alert"]
+
+
+async def test_hello(url):
+    c = await connect(url)
+    assert c.hello["type"] == "hello" and c.hello["transport"] == "websocket" and c.hello["session_id"]
+    assert c.hello["audio_params"] == {"format": "opus", "sample_rate": 24000, "channels": 1, "frame_duration": 60}
+    await c.ws.close()
+
+
+async def test_no_hello_is_closed(url, monkeypatch):
+    monkeypatch.setattr(session, "HELLO_TIMEOUT", 0.2)
+    async with websockets.connect(url) as ws:
+        with pytest.raises(websockets.ConnectionClosedOK):
+            await asyncio.wait_for(ws.recv(), 2)
+
+
+async def test_origin_rejected(url):
+    with pytest.raises(websockets.InvalidStatus):
+        await websockets.connect(url, origin="http://evil.example")
+
+
+async def test_full_turn_order_and_history(url):
+    c = await connect(url)
+    await c.send(type="nonsense")
+    await c.ws.send("not json")
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    sentence = ["tts:sentence_start", "audio"]
+    assert c.kinds() == ["hello", "stt", "tts:start", *sentence * 3, "tts:stop"]
+    assert all(m["session_id"] == c.hello["session_id"] for _, m in c.log if isinstance(m, dict))
+    assert [m["role"] for m in await db.get_history("dev")] == ["user", "assistant"]
+    await c.ws.close()
+
+
+async def test_newlines_split_sentences_and_markup_only_pieces_are_skipped(url, fakes):
+    fakes.answer = "**Uno**\n🙂\nDue"
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    assert c.sentences() == ["Uno", "Due"]
+    await c.ws.close()
+
+
+async def mcp_reply(c, request):
+    result = {"content": [{"type": "text", "text": "done"}]}
+    if request["method"] == "tools/list":
+        result = {"tools": [{"name": "set_timer"}]}
+    if "id" in request:
+        await c.send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "result": result})
+
+
+async def test_tool_call_reaches_device_without_deadlock(url, fakes):
+    fakes.tool = "set_timer"
+    c = await connect(url, mcp=True)
+    await c.listen()
+    await c.say()
+    called = False
+    while True:
+        m = await c.recv()
+        if isinstance(m, dict) and m["type"] == "mcp":
+            called |= m["payload"].get("method") == "tools/call"
+            await mcp_reply(c, m["payload"])
+        elif isinstance(m, dict) and m.get("state") == "stop":
+            break
+    assert called and fakes.tool_result == "done"
+    await c.ws.close()
+
+
+async def test_mcp_start_failure_still_answers(url):
+    c = await connect(url, mcp=True)
+    request = (await c.recv())["payload"]
+    await c.send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "error": {"message": "no"}})
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    assert "audio" in c.kinds()
+    await c.ws.close()
+
+
+async def test_abort_during_speech(url, fakes):
+    fakes.seconds = 2
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until_audio()
+    await c.send(type="abort")
+    await c.until("tts", "stop")
+    assert await c.drain() == []
+    await c.ws.close()
+
+
+async def test_abort_while_idle(url):
+    c = await connect(url)
+    await c.send(type="abort")
+    assert [m["state"] for m in await c.drain()] == ["stop"]
+    await c.ws.close()
+
+
+async def test_listen_start_during_speech(url, fakes):
+    fakes.seconds = 2
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until_audio()
+    await c.listen()
+    await c.until("tts", "stop")
+    assert await c.drain() == []
+    fakes.seconds = SENTENCE
+    await c.say()
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_empty_transcript_resumes_listening(url, fakes):
+    fakes.text = ""
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    assert await c.drain() == []
+    fakes.text = "ciao"
+    await c.say()
+    assert (await c.until("stt"))["text"] == "ciao"
+    await c.ws.close()
+
+
+async def test_missing_key(url, monkeypatch):
+    monkeypatch.setattr(settings, "llm_api_key", None)
+    c = await connect(url)
+    await c.listen()
+    await c.until("tts", "stop")
+    assert len(alerts(m for _, m in c.log)) == 1
+    await c.listen()
+    second = await c.drain()
+    assert len(second) == 1 and len(alerts(second)) == 1
+    assert c.kinds().count("tts:start") == 1
+    # An utterance gets only the alert, and listening resumes by itself.
+    for _ in range(2):
+        await c.say()
+        after = await c.drain()
+        assert len(after) == 1 and len(alerts(after)) == 1
+    await c.ws.close()
+
+
+async def test_rate_limited_then_recovers(url, fakes):
+    fakes.llm_error = llm.RateLimited()
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    assert (await c.until("alert"))["message"] == TEXTS["en"]["rate_limited"]
+    await c.until("tts", "stop")
+    assert c.sentences()[0].startswith("I've reached")
+    await c.listen()
+    assert (await c.recv())["message"] == TEXTS["en"]["rate_limited"]
+    fakes.llm_error = None
+    await c.say()
+    await c.until("tts", "stop")
+    await c.listen()
+    assert await c.drain() == []
+    await c.ws.close()
+
+
+async def test_alert_and_speech_follow_the_language_setting(url, fakes):
+    await db.set_setting("language", "it")
+    fakes.llm_error = llm.RateLimited()
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    alert = await c.until("alert")
+    assert alert["status"] == TEXTS["it"]["alert_status"]
+    assert alert["message"] == TEXTS["it"]["rate_limited"]
+    await c.until("tts", "stop")
+    assert c.sentences()[0].startswith("Ho raggiunto il limite")
+    await c.ws.close()
+
+
+async def test_unexpected_error_is_reported(url, fakes):
+    fakes.llm_error = ValueError("boom")
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    assert (await c.until("alert"))["message"] == TEXTS["en"]["generic_error"]
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_tts_exception_still_stops(url, fakes):
+    fakes.tts_error = RuntimeError("boom")
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    assert len(alerts(m for _, m in c.log)) == 1
+    assert c.kinds().count("tts:stop") == 1 and "audio" in c.kinds()
+    await c.ws.close()
+
+
+async def test_manual_mode_ignores_silence(url):
+    c = await connect(url)
+    await c.listen("manual")
+    await c.say(quiet=30)
+    assert await c.drain() == []
+    await c.send(type="listen", state="stop")
+    await c.until("stt")
+    await c.ws.close()
+
+
+async def test_realtime_resumes_after_stop(url):
+    c = await connect(url)
+    await c.listen("realtime")
+    for _ in range(2):
+        await c.say()
+        await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_pacing(url):
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    stop = c.log[-1][0]
+    times = [at for at, m in c.log if isinstance(m, bytes)]
+    assert len(times) == 30
+    # Frames the board holds after each arrival, playing one every 60 ms from the first.
+    queued = [i + 1 - int((at - times[0]) / 0.06) for i, at in enumerate(times)]
+    assert max(queued) <= 6
+    assert stop - times[0] >= 30 * 0.06 - 0.05  # not before the audio has been played
+    await c.ws.close()
+
+
+async def test_idle_closes_the_socket(url, monkeypatch):
+    monkeypatch.setattr(session, "IDLE_SECONDS", 0.3)
+    monkeypatch.setattr(session, "IDLE_POLL", 0.05)
+    c = await connect(url)
+    await c.listen()
+    with pytest.raises(websockets.ConnectionClosedOK):
+        await c.recv()
+
+
+async def test_disconnect_mid_speech_leaves_no_tasks(url, fakes):
+    fakes.seconds = 2
+    before = asyncio.all_tasks()
+    c = await connect(url, mcp=True)
+    await c.listen()
+    await c.say()
+    while True:
+        m = await c.recv()
+        if isinstance(m, bytes):
+            break
+        if m["type"] == "mcp":
+            await mcp_reply(c, m["payload"])
+    await c.ws.close()
+    await asyncio.sleep(0.5)
+    assert asyncio.all_tasks() - before == set()
+
+
+@pytest.mark.parametrize("module, inner, call, args", [
+    (tts, "_synthesize", "synthesize", ("x", "en")),
+    (stt, "_transcribe", "transcribe", ("x",)),
+])
+async def test_cancelled_model_call_keeps_the_lock_until_its_thread_ends(monkeypatch, module, inner, call, args):
+    release = threading.Event()
+    monkeypatch.setattr(module, "_lock", asyncio.Lock())
+    monkeypatch.setattr(module, inner, lambda *_: release.wait(2))
+    task = asyncio.create_task(getattr(module, call)(*args))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    await asyncio.wait([task])
+    assert module._lock.locked()
+    release.set()
+    await asyncio.sleep(0.05)
+    assert not module._lock.locked()

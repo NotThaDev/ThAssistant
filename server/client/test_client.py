@@ -1,0 +1,220 @@
+"""Fake board: streams WAV questions to the server like the real device and saves the spoken answer.
+
+    python client/test_client.py question.wav [more.wav ...] --url ws://localhost:8000/xiaozhi/v1/
+"""
+import argparse
+import asyncio
+import json
+import sys
+import time
+import wave
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+import websockets
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.audio import FRAME_OUT, RATE_IN, RATE_OUT, OpusDecoder, OpusEncoder, resample  # noqa: E402
+
+FRAME_SECONDS = 0.06
+QUEUE_LIMIT = 20
+TURN_TIMEOUT = 60
+SPEECH_LEVEL = 500  # int16 amplitude below this counts as silence when timing the answer
+
+
+def _tool(name: str, description: str, /, **props) -> dict:
+    schema = {"type": "object", "properties": props, "required": list(props)}
+    return {"name": name, "description": description, "inputSchema": schema}
+
+
+TOOLS = [
+    _tool("show_face", "Show an emotion on the face.", emotion={"type": "string"}),
+    _tool("show_dashboard", "Show a dashboard on the screen.",
+          name={"type": "string", "enum": ["meteo", "orologio", "timer"]}),
+    _tool("set_timer", "Start a countdown timer.", seconds={"type": "integer"}),
+    _tool("cancel_timer", "Cancel the running timer."),
+]
+
+
+def load_wav(path: str) -> np.ndarray:
+    with wave.open(path, "rb") as f:
+        if f.getsampwidth() != 2:
+            sys.exit(f"{path}: only 16-bit PCM WAV is supported")
+        pcm = np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16)
+        pcm = pcm.reshape(-1, f.getnchannels()).mean(axis=1).astype(np.int16)
+        return resample(pcm, f.getframerate(), RATE_IN)
+
+
+class Board:
+    def __init__(self, ws, mode: str):
+        self.ws = ws
+        self.mode = mode
+        self.encoder = OpusEncoder()
+        self.decoder = OpusDecoder()
+        self.speaking = False
+        self.listening = False
+        self.queue: deque = deque()
+        self.overflow = False
+        self.answer: list[np.ndarray] = []
+        self.events: asyncio.Queue = asyncio.Queue()
+
+    async def send(self, **message) -> None:
+        await self.ws.send(json.dumps(message))
+
+    async def listen(self) -> None:
+        self.listening = True
+        await self.send(type="listen", state="start", mode=self.mode)
+
+    async def receive(self) -> None:
+        try:
+            async for message in self.ws:
+                if isinstance(message, bytes):
+                    self._on_audio(message)
+                    continue
+                data = json.loads(message)
+                kind = data.get("type")
+                if kind == "mcp":
+                    await self._on_mcp(data["payload"])
+                    continue
+                if kind == "stt":
+                    print(f"STT {data['text']}", flush=True)
+                elif kind == "alert":
+                    print(f"ALERT {data['message']}", flush=True)
+                elif kind == "tts" and data["state"] == "sentence_start":
+                    print(f"SAY {data['text']}", flush=True)
+                    continue
+                elif kind == "tts":
+                    self.speaking = data["state"] == "start"
+                    kind = f"tts_{data['state']}"
+                self.events.put_nowait((kind, time.monotonic()))
+        finally:
+            self.events.put_nowait(("closed", time.monotonic()))
+
+    def _on_audio(self, packet: bytes) -> None:
+        if not self.speaking:
+            print("WARNING audio outside tts start/stop dropped", flush=True)
+            return
+        self.queue.append(packet)
+        self.overflow |= len(self.queue) > QUEUE_LIMIT
+        self.events.put_nowait(("audio", time.monotonic()))
+
+    async def play(self) -> None:
+        tick = time.monotonic()
+        while True:
+            if self.queue:
+                self.answer.append(self.decoder.decode(self.queue.popleft()))
+            tick += FRAME_SECONDS
+            await asyncio.sleep(max(0, tick - time.monotonic()))
+
+    async def _on_mcp(self, request: dict) -> None:
+        if "id" not in request:
+            return
+        method, params = request["method"], request.get("params", {})
+        if method == "initialize":
+            result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "fake-board", "version": "1.0"}}
+        elif method == "tools/list":
+            result = {"tools": TOOLS}
+        else:
+            print(f"TOOL {params['name']} {json.dumps(params.get('arguments', {}))}", flush=True)
+            result = {"content": [{"type": "text", "text": "ok"}]}
+        await self.send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "result": result})
+
+    async def ask(self, pcm: np.ndarray) -> bool:
+        """Say one question and wait for the whole answer. False on timeout or closed socket."""
+        loud = np.flatnonzero(np.abs(pcm.astype(np.int32)) > SPEECH_LEVEL)
+        speech_end = int(loud[-1]) if len(loud) else len(pcm)
+        up = resample(pcm, RATE_IN, RATE_OUT)
+        deadline = time.monotonic() + TURN_TIMEOUT
+        while not self.events.empty():
+            self.events.get_nowait()
+        if not self.listening:
+            await self.listen()
+
+        sent, tick, last_speech, heard, first_audio = 0, time.monotonic(), None, False, None
+        while time.monotonic() < deadline:
+            # The board records only while listening; trailing silence follows the question until `stt`.
+            if self.listening and not heard:
+                chunk = up[sent * FRAME_OUT:(sent + 1) * FRAME_OUT]
+                if self.mode == "manual" and not len(chunk):
+                    await self.send(type="listen", state="stop")
+                    self.listening = False
+                else:
+                    await self.ws.send(self.encoder.encode(chunk if len(chunk) else np.zeros(FRAME_OUT, np.int16))[0])
+                    sent += 1
+                    if last_speech is None and sent * FRAME_OUT * RATE_IN >= speech_end * RATE_OUT:
+                        last_speech = time.monotonic()
+            tick += FRAME_SECONDS
+            await asyncio.sleep(max(0, tick - time.monotonic()))
+
+            while not self.events.empty():
+                kind, at = self.events.get_nowait()
+                if kind == "closed":
+                    print("ERROR connection closed by the server")
+                    return False
+                if kind == "stt":
+                    heard = True
+                elif kind == "audio" and heard and first_audio is None:
+                    first_audio = at
+                    print(f"LATENCY {at - (last_speech or at):.2f}s from last speech to first audio", flush=True)
+                elif kind == "tts_start" and self.mode != "realtime":
+                    self.listening = False
+                elif kind == "tts_stop":
+                    if self.mode == "auto":
+                        await self.listen()
+                    if heard:
+                        return True
+                    sent, last_speech = 0, None  # interrupted before being heard: ask again
+                elif kind == "alert" and last_speech is not None and not heard and not self.speaking:
+                    # The utterance got only an alert (missing key): the turn is over.
+                    await asyncio.sleep(1)
+                    if self.events.empty():
+                        return True
+        print("ERROR timeout")
+        return False
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("wavs", nargs="+")
+    parser.add_argument("--url", default="ws://localhost:8000/xiaozhi/v1/")
+    parser.add_argument("--out", default="answer.wav")
+    parser.add_argument("--mode", choices=["auto", "manual", "realtime"], default="auto")
+    parser.add_argument("--device-id", default="test-client")
+    args = parser.parse_args()
+    questions = [load_wav(path) for path in args.wavs]
+
+    async with websockets.connect(args.url, additional_headers={"Device-Id": args.device_id}) as ws:
+        board = Board(ws, args.mode)
+        await board.send(type="hello", version=1, transport="websocket", features={"mcp": True},
+                         audio_params={"format": "opus", "sample_rate": RATE_IN, "channels": 1, "frame_duration": 60})
+        hello = json.loads(await asyncio.wait_for(ws.recv(), 10))
+        if hello.get("type") != "hello":
+            print("ERROR no hello from the server")
+            return 1
+        tasks = [asyncio.create_task(board.receive()), asyncio.create_task(board.play())]
+        ok = True
+        for pcm in questions:
+            ok = await board.ask(pcm)
+            while board.queue:
+                await asyncio.sleep(FRAME_SECONDS)
+            if not ok:
+                break
+        for task in tasks:
+            task.cancel()
+
+    audio = np.concatenate(board.answer) if board.answer else np.zeros(0, np.float32)
+    with wave.open(args.out, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(RATE_IN)
+        f.writeframes((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
+    print(f"ANSWER {args.out} {len(audio) / RATE_IN:.1f}s")
+    if board.overflow:
+        print(f"ERROR playback queue exceeded {QUEUE_LIMIT} frames")
+    return 0 if ok and not board.overflow else 1
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

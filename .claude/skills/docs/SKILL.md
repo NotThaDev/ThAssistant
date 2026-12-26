@@ -1,7 +1,7 @@
 ---
 name: docs
 description: >-
-  How to write ThAssistant documentation: the README, plans in docs/, Mermaid
+  How to write ThAssistant documentation: the README, plans in docs/plans/, Mermaid
   diagrams, setup instructions and pull request descriptions. Use whenever you
   create or edit a Markdown file, open or update a PR, finish a roadmap step,
   or change something the docs describe (a command, port, environment variable,
@@ -10,7 +10,7 @@ description: >-
 
 # Documentation
 
-Docs are in English, with short sentences and no filler. Text that Tha says or shows to the user stays in Italian: quote it as is.
+Docs are in English, with short sentences and no filler. Quote text that Tha says or shows to the user as it is, in its own language.
 
 ## Say what is true today
 
@@ -26,7 +26,9 @@ The project is built in roadmap steps, so docs can easily promise things that do
 | Content | Place |
 |---|---|
 | What Tha is, features, setup, roadmap | `README.md` |
-| Plan for a roadmap step | `docs/plan-step<N>.md` |
+| The goal, every step with its result, status and open questions | `docs/roadmap.md` |
+| Plan for a roadmap step | `docs/plans/step-<N>-<name>.md` |
+| How a finished part works, for someone new to it | `docs/<part>.md`, for example `docs/voice-server.md` |
 | Images used by the docs | `docs/assets/` |
 | Every environment variable, without values that are secret | `.env.example`, next to the code that reads it |
 | Rules for working on the project | `.claude/skills/` |
@@ -52,15 +54,7 @@ Use Mermaid for flows and architecture, at most about 10 nodes, with no custom c
 
 ## Pull request descriptions
 
-Start with one or two sentences: what changes and why. Then include only the parts that apply:
-
-- **What changed**: one bullet per area
-- **Risks**: what could break and how to go back
-- **Verification**: what you ran and its result. List what you did not check
-- **To check**: decisions the reviewer should look at
-- **Screenshots**: for visible changes
-
-After new commits, update the description if it is no longer accurate.
+Use the `clear-description` skill: it has the template and the rules. After new commits, update the description if it is no longer accurate.
 
 ## Before you finish
 
