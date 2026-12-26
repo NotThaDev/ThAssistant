@@ -88,6 +88,7 @@ Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-serv
 
 ## After the steps
 
+- **Custom error messages.** The phrases Tha says and shows when something fails, such as "I can't reach the AI service", are fixed in the code. Let the user change their wording.
 - **A better voice.** The current one is temporary. No local voice tried so far was good enough, and an online one could be used.
 - **HTTPS for the web page.** Today the password and the session travel unencrypted, which is acceptable only because the page is open just on the computer that runs the server. Do this before opening the page to the home network, even if that happens in step 3.
   - **To decide first:** how to get a certificate that browsers accept on a home network, and whether the board uses the encrypted connection too.
