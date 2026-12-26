@@ -3,7 +3,7 @@
 Goal: configure Tha from the browser and see history, usage and warnings. Builds on step 1.
 
 ## Decisions
-- Served by the existing FastAPI process at `/`. Static HTML, CSS and plain JavaScript in `server/web/`: no framework, no build step, no new dependency. Reason: four tabs of forms and lists do not need one, and FastAPI is already the backend, so Nuxt's server side would go unused. If the page outgrows this, the first option is Vue with Vite, built to static files.
+- Served by the existing FastAPI process at `/`. HTML, CSS and strict TypeScript in `server/web/`, without a framework. A Node stage in the Dockerfile compiles it with `tsc`; there is no bundler, `typescript` is the only dependency, and Node is not in the final image. The user asked for TypeScript: types for the API responses catch mistakes before they reach the page. Reason for no framework: four tabs of forms and lists do not need one, and FastAPI is already the backend, so Nuxt's server side would go unused. If the page outgrows this, the first option is Vue with Vite, built to static files.
 - UI in English. Light and dark theme following the system setting, with no switch. Colors and logo from the `styles` skill, defined once as CSS variables. System font stack, so nothing is loaded from outside.
 - Error, warning and success always have an icon and text next to the color. Success messages appear in a snackbar for 5 seconds; warnings and errors stay next to the field until they are solved.
 - Plain facts, such as the number of models or which key is in use, are behind an info icon next to the label.
@@ -96,8 +96,9 @@ If the DB or the city search is down, the API answers 503 and the page shows it.
 | `app/api.py` | the routes above |
 | `app/providers.py` | presets and prices |
 | `app/db.py`, `app/config.py`, `app/weather.py`, `app/session.py`, `app/llm.py`, `app/main.py` | extended |
-| `Dockerfile`, `docker-compose.yml`, `.env.example` | copy `web/`, `extra_hosts`, `ADMIN_PASSWORD` |
-| `web/index.html`, `web/app.js`, `web/style.css`, `web/logo.svg` | the page |
+| `Dockerfile`, `docker-compose.yml`, `.env.example` | compile and copy `web/`, `extra_hosts`, `ADMIN_PASSWORD` |
+| `web/index.html`, `web/app.ts`, `web/style.css`, `web/logo.svg` | the page |
+| `web/package.json`, `web/package-lock.json`, `web/tsconfig.json` | the TypeScript build |
 | `tests/test_api.py` | API and security tests |
 
 ## Tasks
