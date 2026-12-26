@@ -1,10 +1,12 @@
-import json
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from app import db
 from app.config import settings
+from app.texts import TEXTS
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +61,18 @@ _CONDITIONS_EN = {
     82: "Violent showers", 85: "Light snow showers", 86: "Snow showers", 95: "Thunderstorm",
     96: "Thunderstorm with hail", 99: "Thunderstorm with heavy hail",
 }
+# Drawing for each code on the board: the names are the ones its dashboard knows.
+_ICONS = {
+    0: "sun", 1: "sun", 2: "partly", 3: "cloud", 45: "fog", 48: "fog",
+    71: "snow", 73: "snow", 75: "snow", 77: "snow", 85: "snow", 86: "snow", 95: "storm", 96: "storm", 99: "storm",
+}
+
+
+def _icon(code: int, night: bool) -> str:
+    if code not in _CONDITIONS:
+        return ""
+    icon = _ICONS.get(code, "rain")
+    return "moon" if night and icon == "sun" else icon
 
 
 class WeatherUnavailable(Exception):
@@ -98,14 +112,15 @@ async def geocode(name: str) -> tuple[str, float, float] | None:
 
 
 async def forecast(city: str, lat: float, lon: float, tomorrow: bool = False) -> dict:
-    """Today's conditions, or tomorrow's forecast (no current temperature for tomorrow)."""
+    """Today's conditions, or tomorrow's forecast (no current temperature for tomorrow).
+    Whole degrees here, so the model, the local answers and the board all give the same numbers."""
     day = 1 if tomorrow else 0
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             resp = await client.get(URL, params={
                 "latitude": lat,
                 "longitude": lon,
-                "current": "temperature_2m,weather_code",
+                "current": "temperature_2m,weather_code,is_day",
                 "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
                 "forecast_days": 2,
                 "timezone": "auto",
@@ -117,21 +132,31 @@ async def forecast(city: str, lat: float, lon: float, tomorrow: bool = False) ->
         code = int(daily["weather_code"][day] if tomorrow else current["weather_code"])
         return {
             "citta": city,
-            "temperatura": None if tomorrow else current["temperature_2m"],
+            "temperatura": None if tomorrow else round(current["temperature_2m"]),
             "condizione": _CONDITIONS.get(code, "sconosciuta"),
             "condizione_en": _CONDITIONS_EN.get(code, "unknown"),
-            "massima": daily["temperature_2m_max"][day],
-            "minima": daily["temperature_2m_min"][day],
+            "icona": _icon(code, night=not tomorrow and current.get("is_day") == 0),
+            "massima": round(daily["temperature_2m_max"][day]),
+            "minima": round(daily["temperature_2m_min"][day]),
             "probabilita_pioggia": daily["precipitation_probability_max"][day],
         }
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as e:
         raise WeatherUnavailable from e
 
 
-async def get_weather() -> str:
-    """The get_weather tool for the model: the saved city, today."""
-    city, lat, lon = await location()
-    try:
-        return json.dumps(await forecast(city, lat, lon), ensure_ascii=False)
-    except WeatherUnavailable:
-        return "Errore: meteo non disponibile"
+async def saved_forecast() -> dict:
+    """Today in the saved city: what the get_weather tool returns. Raises WeatherUnavailable."""
+    return await forecast(*await location())
+
+
+def board_data(data: dict, language: str, tomorrow: bool = False) -> dict:
+    """A forecast as the board's weather dashboard wants it: words in Tha's language."""
+    return {
+        "city": data["citta"],
+        "day": TEXTS[language]["day_tomorrow" if tomorrow else "day_today"],
+        "text": data["condizione_en" if language == "en" else "condizione"],
+        "icon": data["icona"],
+        "temp": data["temperatura"],
+        "max": data["massima"], "min": data["minima"], "rain": data["probabilita_pioggia"],
+        "read": f"{datetime.now(ZoneInfo('Europe/Rome')):%d/%m %H:%M}",
+    }

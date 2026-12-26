@@ -14,6 +14,7 @@ from app import db, llm, session, stt, tts, weather
 from app.audio import OpusEncoder
 from app.config import settings
 from app.main import app
+from app.mcp import McpClient
 from app.texts import TEXTS
 
 SENTENCE = 0.6  # seconds of audio per fake sentence = 10 frames
@@ -454,16 +455,16 @@ def device_reply(c, request, names=("self.show_face", "self.go_to_sleep"), calls
     if request["method"] == "tools/call" and calls is not None:
         calls.append((request["params"]["name"], request["params"]["arguments"]))
     result = {"content": [{"type": "text", "text": "done"}]}
-    if request["method"] == "tools/list":
-        result = {"tools": [{"name": name} for name in names]}
+    if request["method"] == "tools/list":  # a name, or a whole tool definition with inputSchema
+        result = {"tools": [n if isinstance(n, dict) else {"name": n} for n in names]}
     return c.send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "result": result})
 
 
-async def until_stop_answering_device(c, calls):
+async def until_stop_answering_device(c, calls, names=("self.show_face", "self.go_to_sleep")):
     while True:
         m = await c.recv()
         if isinstance(m, dict) and m["type"] == "mcp" and "id" in m["payload"]:
-            await device_reply(c, m["payload"], calls=calls)
+            await device_reply(c, m["payload"], names=names, calls=calls)
         elif isinstance(m, dict) and m.get("state") == "stop":
             return
 
@@ -496,8 +497,9 @@ def fake_forecast(calls=None):
     async def forecast(city, lat, lon, tomorrow=False):
         if calls is not None:
             calls.append((city, tomorrow))
-        return {"citta": city, "temperatura": 18.4, "condizione": "Sereno", "condizione_en": "Clear",
-                "massima": 21.2, "minima": 12.1, "probabilita_pioggia": 10}
+        return {"citta": city, "temperatura": None if tomorrow else 18, "condizione": "Sereno",
+                "condizione_en": "Clear", "icona": "sun",
+                "massima": 21, "minima": 12, "probabilita_pioggia": 10}
     return forecast
 
 
@@ -598,4 +600,176 @@ async def test_history_sent_to_the_model_is_limited(url, fakes, monkeypatch):
     await c.say()
     await c.until("tts", "stop")
     assert [m["content"] for m in seen[0]] == ["m6", "m7", "m8", "m9", "m10", "m11"]
+    await c.ws.close()
+
+
+SHOW = "self.show_dashboard"
+BOARD = (SHOW, "self.show_face", "self.go_to_sleep", "self.set_timer")
+
+
+async def say_and_wait_for_device(c, fakes, text, calls, names=BOARD):
+    fakes.text = text
+    await c.listen()
+    await c.say()
+    await until_stop_answering_device(c, calls, names=names)
+
+
+async def test_local_weather_opens_the_meteo_dashboard(url, fakes, monkeypatch):
+    monkeypatch.setattr(weather, "forecast", fake_forecast())
+    calls = []
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "che tempo fa oggi", calls)
+    name, args = calls[0]
+    assert name == SHOW and args["name"] == "meteo"
+    data = json.loads(args["data"])
+    assert (data["city"], data["icon"], data["temp"]) == ("Roma", "sun", 18)
+    await c.ws.close()
+
+
+async def test_tomorrow_weather_for_another_city_sends_that_city(url, fakes, monkeypatch):
+    async def geocode(name):
+        return ("Milano", 45.46, 9.19) if name == "milan" else None
+
+    monkeypatch.setattr(weather, "geocode", geocode)
+    monkeypatch.setattr(weather, "forecast", fake_forecast())
+    calls = []
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "what's the weather in Milan tomorrow", calls)
+    data = json.loads(calls[0][1]["data"])
+    assert data["city"] == "Milano" and data["day"] == "Tomorrow" and data["temp"] is None
+    await c.ws.close()
+
+
+async def test_failing_local_weather_only_closes_the_dashboard(url, fakes, monkeypatch):
+    async def forecast(*args, **kwargs):
+        raise weather.WeatherUnavailable()
+
+    monkeypatch.setattr(weather, "forecast", forecast)
+    calls = []
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "che tempo fa oggi", calls)
+    assert calls == [(SHOW, {"name": "none"})]
+    await c.ws.close()
+
+
+async def test_local_dashboard_commands(url, fakes):
+    calls = []
+    c = await connect(url, mcp=True)
+    for text, name in [("che ore sono", "orologio"), ("chiudi il meteo", "none"), ("mostra il timer", "timer")]:
+        await say_and_wait_for_device(c, fakes, text, calls)
+        assert calls[-1] == (SHOW, {"name": name}), text
+    await c.ws.close()
+
+
+async def test_thanks_leaves_the_dashboard_alone(url, fakes):
+    calls = []
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "grazie", calls)
+    assert not any(name == SHOW for name, _ in calls)
+    await c.ws.close()
+
+
+async def test_sleep_closes_the_dashboard_first(url, fakes):
+    calls = []
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "vai a dormire", calls)
+    assert calls == [(SHOW, {"name": "none"}), ("self.go_to_sleep", {})]
+    await c.ws.close()
+
+
+async def test_model_turn_closes_the_dashboard_before_the_model_runs(url, fakes, monkeypatch):
+    calls = []
+
+    async def run_turn(config, history, text, tools, call_tool, on_usage, language):
+        calls.append(("model", None))
+        return [{"role": "user", "content": text}, {"role": "assistant", "content": "ok"}]
+
+    monkeypatch.setattr(llm, "run_turn", run_turn)
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "raccontami una storia", calls)
+    assert calls[0] == (SHOW, {"name": "none"}) and calls[1] == ("model", None)
+    await c.ws.close()
+
+
+async def test_get_weather_and_show_dashboard_in_one_turn_share_one_forecast(url, fakes, monkeypatch):
+    forecasts = []
+    monkeypatch.setattr(weather, "forecast", fake_forecast(forecasts))
+
+    async def run_turn(config, history, text, tools, call_tool, on_usage, language):
+        await asyncio.gather(call_tool("get_weather", {}),
+                             call_tool("self_show_dashboard", {"name": "meteo", "data": "x"}))
+        return [{"role": "user", "content": text}, {"role": "assistant", "content": "ok"}]
+
+    monkeypatch.setattr(llm, "run_turn", run_turn)
+    calls = []
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "raccontami una storia", calls)
+    assert len(forecasts) == 1
+    meteo = [args for name, args in calls if name == SHOW and args.get("name") == "meteo"]
+    assert len(meteo) == 2
+    assert all(json.loads(args["data"])["city"] == "Roma" for args in meteo)
+    await c.ws.close()
+
+
+async def test_model_weather_failure_never_opens_the_meteo_dashboard(url, fakes, monkeypatch):
+    async def forecast(*args, **kwargs):
+        raise weather.WeatherUnavailable()
+
+    monkeypatch.setattr(weather, "forecast", forecast)
+    results = []
+
+    async def run_turn(config, history, text, tools, call_tool, on_usage, language):
+        results.extend(await asyncio.gather(call_tool("get_weather", {}),
+                                            call_tool("self_show_dashboard", {"name": "meteo"})))
+        return [{"role": "user", "content": text}, {"role": "assistant", "content": "ok"}]
+
+    monkeypatch.setattr(llm, "run_turn", run_turn)
+    calls = []
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "raccontami una storia", calls)
+    assert results == ["Errore: meteo non disponibile"] * 2
+    assert not any(args.get("name") == "meteo" for _, args in calls)
+    await c.ws.close()
+
+
+async def test_model_sees_show_dashboard_without_data(url, fakes, monkeypatch):
+    show = {"name": SHOW, "inputSchema": {"type": "object", "required": ["name", "data"], "properties": {
+        "name": {"type": "string", "enum": ["meteo", "orologio", "timer", "none"]},
+        "data": {"type": "string"}}}}
+    seen = []
+
+    async def run_turn(config, history, text, tools, call_tool, on_usage, language):
+        seen.extend(tools)
+        return [{"role": "user", "content": text}, {"role": "assistant", "content": "ok"}]
+
+    monkeypatch.setattr(llm, "run_turn", run_turn)
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "raccontami una storia", [], names=(show,))
+    params = next(t["function"]["parameters"] for t in seen if t["function"]["name"] == "self_show_dashboard")
+    assert "data" not in params["properties"] and "name" in params["properties"]
+    assert seen[-1] == weather.TOOL
+    await c.ws.close()
+
+
+async def test_board_without_the_dashboard_tool_still_answers(url, fakes):
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "chiudi il meteo", [], names=("self.show_face",))
+    assert TEXTS["en"]["closed"] in c.sentences()
+    await c.ws.close()
+
+
+async def test_board_that_never_answers_tools_call_still_answers(url, fakes, monkeypatch):
+    monkeypatch.setattr(session, "McpClient", lambda send: McpClient(send, timeout=0.2))
+    fakes.text = "chiudi il meteo"
+    c = await connect(url, mcp=True)
+    await c.listen()
+    await c.say()
+    while True:
+        m = await c.recv()
+        if isinstance(m, dict) and m["type"] == "mcp" and "id" in m["payload"] \
+                and m["payload"]["method"] != "tools/call":
+            await device_reply(c, m["payload"], names=BOARD)
+        elif isinstance(m, dict) and m.get("state") == "stop":
+            break
+    assert TEXTS["en"]["closed"] in c.sentences()
     await c.ws.close()

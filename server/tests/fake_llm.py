@@ -15,10 +15,16 @@ def reply(messages: list[dict]) -> dict:
             text = (f"A {data['citta']} ci sono {data['temperatura']} gradi. "
                     f"Il cielo è {data['condizione'].lower()}.")
         except StopIteration:
-            text = "Non riesco a leggere il meteo."
+            text = ("Non riesco a leggere il meteo." if results[-1].startswith("Errore: meteo")
+                    else "Fatto.")
         return {"role": "assistant", "content": text}
+    if "timer" in (last.get("content") or "").lower():
+        calls = [("self_set_timer", {"seconds": 600})]
+        return {"role": "assistant", "content": None, "tool_calls": [
+            {"id": f"call_{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
+            for i, (n, a) in enumerate(calls)]}
     if "tempo" in (last.get("content") or "").lower():
-        calls = [("get_weather", {}), ("show_dashboard", {"name": "meteo"})]
+        calls = [("get_weather", {}), ("self_show_dashboard", {"name": "meteo"})]
         return {"role": "assistant", "content": None, "tool_calls": [
             {"id": f"call_{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
             for i, (n, a) in enumerate(calls)]}

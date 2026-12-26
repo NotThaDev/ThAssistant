@@ -1,5 +1,6 @@
 """Commands answered without the model. Time and sleep match inside a short sentence (up to 6 extra words each side),
-weather anywhere in the sentence; anything else goes to the model."""
+weather anywhere in the sentence; anything else goes to the model. Asking for a dashboard by name or closing it
+matches only the whole sentence."""
 import re
 from dataclasses import dataclass
 
@@ -33,6 +34,21 @@ _UNSUPPORTED_DAY = re.compile(
     r"|lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica"
     r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
 _TOMORROW = re.compile(r"\b(?:domani|tomorrow)\b")
+# Asking for a dashboard by name, or closing it: whole sentence only, so "show me the weather in Milan" stays a weather question.
+_DASHBOARD = r"dash ?board"
+_SHOW = re.compile(
+    _PREFIX + r"(?:"
+    r"(?:show(?: me)?|open) (?:the )?(?P<en>weather|clock|timer)(?: " + _DASHBOARD + r")?"
+    r"|(?:the )?(?P<en2>weather|clock|timer) " + _DASHBOARD +
+    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:il |l')?(?P<it>meteo|orologio|timer)(?: " + _DASHBOARD + r")?"
+    r"|(?:(?:mostra(?:mi)?|apri|fammi vedere) )?(?:la )?" + _DASHBOARD + r" (?:del |dell'|di )?(?P<it2>meteo|orologio|timer)"
+    r"|(?P<it3>meteo|orologio|timer) " + _DASHBOARD +
+    r")(?: please| per favore)?")
+_SHOW_KIND = {"weather": "weather", "meteo": "weather", "clock": "time", "orologio": "time", "timer": "timer"}
+# The timer is not here: "chiudi il timer" may mean cancel it, so the model answers.
+_CLOSE = re.compile(
+    _PREFIX + r"(?:(?:close|hide) (?:the )?(?:weather|clock|" + _DASHBOARD + r"|screen)"
+    r"|(?:chiudi|nascondi) (?:il meteo|l'orologio|la " + _DASHBOARD + r"|lo schermo))(?: please| per favore)?")
 
 _PATTERNS = [
     # Saying thanks or bye ends the conversation: whole sentence only, so "thanks, and tomorrow?" goes on.
@@ -48,7 +64,7 @@ _FACE_IT = {"felice": "happy", "triste": "sad", "sorpresa": "surprised", "arrabb
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # time | weather | sleep | face
+    kind: str  # time | weather | timer (show it) | close | sleep | thanks | face
     city: str | None = None  # weather only: the city named in the sentence, None for the saved one
     day: str | None = None  # weather only: today | tomorrow | unsupported (any other day)
     emotion: str | None = None  # face only: one of the names show_face accepts
@@ -81,6 +97,12 @@ def _weather(sentence: str, m: re.Match) -> Intent | None:
 
 def match(text: str) -> Intent | None:
     sentence = normalize(text)
+    if _CLOSE.fullmatch(sentence):
+        return Intent("close")
+    m = _SHOW.fullmatch(sentence)
+    if m:
+        kind = _SHOW_KIND[next(g for g in m.groups() if g)]
+        return Intent(kind, day="today" if kind == "weather" else None)
 
     m = _find(_TIME, sentence)
     if m and not set(sentence[m.end():].split()) & _TIME_PREPS:

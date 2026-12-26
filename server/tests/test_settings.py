@@ -1,4 +1,3 @@
-import json
 from datetime import date, timedelta
 
 import httpx
@@ -81,7 +80,7 @@ def mock_weather(monkeypatch) -> list:
 async def test_weather_uses_saved_location(test_db, monkeypatch):
     await db.save_settings({"weather_city": "Milano", "weather_lat": "45.46", "weather_lon": "9.19"})
     seen = mock_weather(monkeypatch)
-    assert json.loads(await weather.get_weather())["citta"] == "Milano"
+    assert (await weather.saved_forecast())["citta"] == "Milano"
     assert (seen[0]["latitude"], seen[0]["longitude"]) == ("45.46", "9.19")
 
 
@@ -94,7 +93,7 @@ async def test_weather_uses_saved_location(test_db, monkeypatch):
 async def test_weather_uses_env_when_saved_location_is_incomplete(test_db, monkeypatch, saved):
     await db.save_settings(saved)
     seen = mock_weather(monkeypatch)
-    assert json.loads(await weather.get_weather())["citta"] == settings.weather_city
+    assert (await weather.saved_forecast())["citta"] == settings.weather_city
     assert seen[0]["latitude"] == str(settings.weather_lat)
 
 

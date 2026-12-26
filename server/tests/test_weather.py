@@ -1,5 +1,3 @@
-import json
-
 import httpx
 import pytest
 
@@ -27,7 +25,7 @@ def forecast(code=3):
     }
 
 
-async def test_ok_response_is_compact_json(monkeypatch):
+async def test_ok_response_is_a_dict(monkeypatch):
     seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -35,48 +33,56 @@ async def test_ok_response_is_compact_json(monkeypatch):
         return httpx.Response(200, json=forecast(code=3))
 
     patch_transport(monkeypatch, handler)
-    result = json.loads(await weather.get_weather())
+    result = await weather.saved_forecast()
 
     assert result == {
         "citta": settings.weather_city,
-        "temperatura": 12.4,
+        "temperatura": 12,
         "condizione": "Coperto",
         "condizione_en": "Overcast",
-        "massima": 15.0,
-        "minima": 7.5,
+        "icona": "cloud",
+        "massima": 15,
+        "minima": 8,
         "probabilita_pioggia": 40,
     }
     assert seen["url"].startswith("https://api.open-meteo.com/v1/forecast?")
     assert "forecast_days=2" in seen["url"]
     assert "timezone=auto" in seen["url"]
+    assert "is_day" in seen["url"]
 
 
 async def test_unknown_weather_code_is_sconosciuta(monkeypatch):
     patch_transport(monkeypatch, lambda request: httpx.Response(200, json=forecast(code=12345)))
-    assert json.loads(await weather.get_weather())["condizione"] == "sconosciuta"
+    result = await weather.saved_forecast()
+    assert result["condizione"] == "sconosciuta"
+    assert result["icona"] == ""
 
 
-async def test_http_error_returns_error_string(monkeypatch):
+async def test_http_error_raises_weather_unavailable(monkeypatch):
     patch_transport(monkeypatch, lambda request: httpx.Response(500))
-    assert await weather.get_weather() == "Errore: meteo non disponibile"
+    with pytest.raises(weather.WeatherUnavailable):
+        await weather.saved_forecast()
 
 
-async def test_connection_error_returns_error_string(monkeypatch):
+async def test_connection_error_raises_weather_unavailable(monkeypatch):
     def handler(request):
         raise httpx.ConnectError("no route", request=request)
 
     patch_transport(monkeypatch, handler)
-    assert await weather.get_weather() == "Errore: meteo non disponibile"
+    with pytest.raises(weather.WeatherUnavailable):
+        await weather.saved_forecast()
 
 
-async def test_malformed_body_returns_error_string(monkeypatch):
+async def test_malformed_body_raises_weather_unavailable(monkeypatch):
     patch_transport(monkeypatch, lambda request: httpx.Response(200, json={"current": {}}))
-    assert await weather.get_weather() == "Errore: meteo non disponibile"
+    with pytest.raises(weather.WeatherUnavailable):
+        await weather.saved_forecast()
 
 
-async def test_non_json_body_returns_error_string(monkeypatch):
+async def test_non_json_body_raises_weather_unavailable(monkeypatch):
     patch_transport(monkeypatch, lambda request: httpx.Response(200, text="<html>"))
-    assert await weather.get_weather() == "Errore: meteo non disponibile"
+    with pytest.raises(weather.WeatherUnavailable):
+        await weather.saved_forecast()
 
 
 def test_tool_definition_has_no_parameters():
@@ -87,10 +93,10 @@ def test_tool_definition_has_no_parameters():
 
 async def test_real_open_meteo_call():
     # Needs network access; hits the real API once.
-    result = await weather.get_weather()
-    assert not result.startswith("Errore"), result
-    data = json.loads(result)
-    assert set(data) == {"citta", "temperatura", "condizione", "condizione_en", "massima", "minima", "probabilita_pioggia"}
+    data = await weather.saved_forecast()
+    assert set(data) == {
+        "citta", "temperatura", "condizione", "condizione_en", "icona", "massima", "minima", "probabilita_pioggia",
+    }
 
 
 def two_day_forecast():
@@ -110,8 +116,20 @@ async def test_tomorrow_uses_the_second_day(monkeypatch):
     data = await weather.forecast("Napoli", 40.8, 14.2, tomorrow=True)
     assert data == {
         "citta": "Napoli", "temperatura": None, "condizione": "Pioggia", "condizione_en": "Rain",
-        "massima": 22.5, "minima": 9.0, "probabilita_pioggia": 80,
+        "icona": "rain", "massima": 22, "minima": 9, "probabilita_pioggia": 80,
     }
+
+
+async def test_code_63_is_rain(monkeypatch):
+    patch_transport(monkeypatch, lambda request: httpx.Response(200, json=forecast(code=63)))
+    assert (await weather.saved_forecast())["icona"] == "rain"
+
+
+async def test_is_day_zero_gives_moon_for_clear_sky(monkeypatch):
+    body = forecast(code=0)
+    body["current"]["is_day"] = 0
+    patch_transport(monkeypatch, lambda request: httpx.Response(200, json=body))
+    assert (await weather.saved_forecast())["icona"] == "moon"
 
 
 async def test_forecast_error_raises_weather_unavailable(monkeypatch):
@@ -121,6 +139,48 @@ async def test_forecast_error_raises_weather_unavailable(monkeypatch):
     patch_transport(monkeypatch, handler)
     with pytest.raises(weather.WeatherUnavailable):
         await weather.forecast("Roma", 41.9, 12.5)
+
+
+def test_icon_sun_by_day_and_moon_by_night():
+    assert weather._icon(0, night=False) == "sun"
+    assert weather._icon(0, night=True) == "moon"
+    assert weather._icon(3, night=True) == "cloud"
+
+
+def test_icon_unknown_code_is_empty():
+    assert weather._icon(12345, night=False) == ""
+
+
+def test_every_known_code_has_a_board_icon():
+    names = {"sun", "partly", "cloud", "fog", "rain", "snow", "storm"}
+    for code in weather._CONDITIONS:
+        assert weather._icon(code, night=False) in names, code
+
+
+def test_board_data_english_today():
+    data = {
+        "citta": "Milano", "temperatura": 12, "condizione": "Coperto", "condizione_en": "Overcast",
+        "icona": "cloud", "massima": 16, "minima": 7, "probabilita_pioggia": 40,
+    }
+    result = weather.board_data(data, "en")
+    assert result.pop("read")
+    assert result == {
+        "city": "Milano", "day": "Today", "text": "Overcast", "icon": "cloud",
+        "temp": 12, "max": 16, "min": 7, "rain": 40,
+    }
+
+
+def test_board_data_italian_tomorrow_keeps_missing_values():
+    data = {
+        "citta": "Roma", "temperatura": None, "condizione": "Pioggia", "condizione_en": "Rain",
+        "icona": "rain", "massima": 23, "minima": 9, "probabilita_pioggia": None,
+    }
+    result = weather.board_data(data, "it", tomorrow=True)
+    assert result.pop("read")
+    assert result == {
+        "city": "Roma", "day": "Domani", "text": "Pioggia", "icon": "rain",
+        "temp": None, "max": 23, "min": 9, "rain": None,
+    }
 
 
 async def test_geocode_returns_the_first_match(monkeypatch):
