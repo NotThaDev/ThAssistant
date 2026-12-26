@@ -5,9 +5,9 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app import db, weather
+from app import boards, db, weather
 from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
 from app.config import LANGUAGES, get_language, get_llm_config, key_for
 from app.providers import PRESETS, normalize_url, summarize_usage
@@ -54,6 +54,10 @@ class ConnectionIn(BaseModel):
     base_url: str
     model: str
     api_key: str | None = None
+
+
+class PairIn(BaseModel):
+    code: str = Field(pattern=r"^[0-9]{6}$")
 
 
 def _invalid(fields: list[str]) -> ApiError:
@@ -262,6 +266,26 @@ async def cities(q: str = Query(min_length=2, max_length=100)) -> list[dict]:
 @router.get("/devices")
 async def devices() -> list[dict]:
     return await db.get_devices()
+
+
+@router.get("/boards")
+async def list_boards() -> list[dict]:
+    return await db.list_boards()
+
+
+@router.post("/boards")
+async def pair_board(body: PairIn) -> dict:
+    device_id = await boards.approve(body.code)
+    if device_id is None:
+        raise ApiError(404, "unknown_code")
+    return {"id": device_id}
+
+
+@router.delete("/boards/{device_id}", status_code=204)
+async def remove_board(device_id: str) -> Response:
+    if not await boards.remove(device_id):
+        raise ApiError(404, "not_found")
+    return Response(status_code=204)
 
 
 @router.get("/history")

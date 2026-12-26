@@ -1,16 +1,20 @@
 """Fake board: streams WAV questions to the server like the real device and saves the spoken answer.
 
     python client/test_client.py question.wav [more.wav ...] --url ws://localhost:8000/xiaozhi/v1/
+    python client/test_client.py question.wav --pair http://localhost:8001/xiaozhi/ota/   # first pairing
+    python client/test_client.py question.wav --token TOKEN                              # later runs
 """
 import argparse
 import asyncio
 import json
 import sys
 import time
+import uuid
 import wave
 from collections import deque
 from pathlib import Path
 
+import httpx
 import numpy as np
 import websockets
 
@@ -79,6 +83,8 @@ class Board:
                     continue
                 if kind == "stt":
                     print(f"STT {data['text']}", flush=True)
+                elif kind == "llm":
+                    print(f"LLM {data['emotion']}", flush=True)
                 elif kind == "alert":
                     print(f"ALERT {data['message']}", flush=True)
                 elif kind == "tts" and data["state"] == "sentence_start":
@@ -175,6 +181,29 @@ class Board:
         return False
 
 
+async def pair(ota_url: str, device_id: str) -> tuple[str | None, str]:
+    """Activate the board if the OTA server asks for it. Returns (token, websocket url); no token if the board already has one."""
+    headers = {"Device-Id": device_id, "Client-Id": str(uuid.uuid5(uuid.NAMESPACE_DNS, device_id))}
+    async with httpx.AsyncClient(timeout=10) as http:
+        data = (await http.post(ota_url, headers=headers, json={})).raise_for_status().json()
+        if "activation" in data:
+            print(f"ACTIVATION {data['activation']['message']}", flush=True)
+            while True:
+                status = (await http.post(ota_url + "activate", headers=headers, json={})).status_code
+                if status == 200:
+                    break
+                if status != 202:
+                    raise RuntimeError(f"activation failed: HTTP {status}")
+                await asyncio.sleep(3)
+            data = (await http.post(ota_url, headers=headers, json={})).raise_for_status().json()
+    websocket = data["websocket"]
+    token = websocket.get("token")
+    if token:
+        print(f"TOKEN {token}", flush=True)
+        print("NOTE the server sends the token only once: pass it with --token next time", flush=True)
+    return token, websocket["url"]
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("wavs", nargs="+")
@@ -182,10 +211,27 @@ async def main() -> int:
     parser.add_argument("--out", default="answer.wav")
     parser.add_argument("--mode", choices=["auto", "manual", "realtime"], default="auto")
     parser.add_argument("--device-id", default="test-client")
+    parser.add_argument("--pair", metavar="OTA_URL", help="pair the board through the OTA server first")
+    parser.add_argument("--token", help="token of an already paired board, sent as Authorization: Bearer")
     args = parser.parse_args()
     questions = [load_wav(path) for path in args.wavs]
 
-    async with websockets.connect(args.url, additional_headers={"Device-Id": args.device_id}) as ws:
+    token, url = args.token, args.url
+    if args.pair:
+        try:
+            server_token, server_url = await pair(args.pair, args.device_id)
+        except (httpx.HTTPError, RuntimeError) as err:
+            print(f"ERROR pairing failed: {err}")
+            return 1
+        if server_token is None and args.token is None:
+            print("ERROR This board is already paired: pass --token, or remove it from the web page and pair again")
+            return 1
+        token, url = server_token or args.token, server_url
+    headers = {"Device-Id": args.device_id}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    async with websockets.connect(url, additional_headers=headers) as ws:
         board = Board(ws, args.mode)
         await board.send(type="hello", version=1, transport="websocket", features={"mcp": True},
                          audio_params={"format": "opus", "sample_rate": RATE_IN, "channels": 1, "frame_duration": 60})

@@ -126,6 +126,8 @@ To understand what happens in between, read [How the voice server works](docs/vo
 
 Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http://localhost:8000>. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The page is reachable only from the computer that runs the server.
 
+The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Two ports](docs/voice-server.md#two-ports).
+
 ## Roadmap
 
 - [ ] **1. Voice server**: speech to text, LLM, text to speech, PostgreSQL and the PC test client

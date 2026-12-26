@@ -7,7 +7,7 @@ from fastapi.routing import APIRoute
 from starlette.requests import Request
 from httpx import ASGITransport, AsyncClient
 
-from app import api, auth, db
+from app import api, auth, boards, db
 from app.api import public, router
 from app.auth import ApiError
 from app.config import settings
@@ -332,3 +332,30 @@ async def test_history_limit_is_clamped(client):
     for limit in (0, 1000):
         response = await client.get(f"/api/history?device=dev1&limit={limit}")
         assert response.status_code == 200
+
+
+async def test_boards_pair_list_and_remove(client):
+    await login(client)
+    assert (await client.get("/api/boards")).json() == []
+
+    ids = {"Device-Id": "aa:bb:cc:dd:ee:ff", "Client-Id": "client-1"}
+    async with AsyncClient(transport=ASGITransport(app=boards.device_app), base_url="http://board") as board:
+        code = (await board.post("/xiaozhi/ota/", headers=ids)).json()["activation"]["code"]
+
+    for bad in ("12345", "abcdef", "1234567"):
+        r = await client.post("/api/boards", json={"code": bad}, headers=ORIGIN)
+        assert (r.status_code, r.json()["error"]) == (422, "invalid_input"), bad
+    wrong = f"{(int(code) + 1) % 1_000_000:06d}"
+    r = await client.post("/api/boards", json={"code": wrong}, headers=ORIGIN)
+    assert (r.status_code, r.json()) == (404, {"error": "unknown_code"})
+
+    r = await client.post("/api/boards", json={"code": code}, headers=ORIGIN)
+    assert (r.status_code, r.json()) == (200, {"id": ids["Device-Id"]})
+    [listed] = (await client.get("/api/boards")).json()
+    assert set(listed) == {"id", "created_at", "last_seen"}  # no client id, no token hash
+    assert (listed["id"], listed["last_seen"]) == (ids["Device-Id"], None)
+
+    path = "/api/boards/aa%3Abb%3Acc%3Add%3Aee%3Aff"
+    assert (await client.delete(path, headers=ORIGIN)).status_code == 204
+    r = await client.delete(path, headers=ORIGIN)
+    assert (r.status_code, r.json()) == (404, {"error": "not_found"})

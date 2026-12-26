@@ -15,6 +15,7 @@ sequenceDiagram
     D-->>S: show_face, show_dashboard, timers
     D->>S: listen start, then audio every 60 ms
     Note over S: 0.8 s of silence: the question is over
+    S->>D: emotion "thinking"
     Note over S: Whisper: audio to text
     S->>L: question, recent messages, tools
     L-->>S: call show_dashboard and get_weather
@@ -36,7 +37,9 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 
 | File in `server/app/` | Job |
 |---|---|
-| `main.py` | Starts everything, `/health`, WebSocket entry point |
+| `serve.py` | Opens the two ports and sends each request to the right application |
+| `main.py` | Port 8000: web page, `/health`, WebSocket for the test client |
+| `boards.py` | Port 8001: pairing, tokens and the WebSocket for boards |
 | `session.py` | One connected board: the flow above, interruptions, errors |
 | `audio.py` | Opus, resampling, end of the question |
 | `stt.py`, `tts.py` | Whisper and Kokoro |
@@ -59,10 +62,28 @@ The board tells the server which tools it has when it connects, so a new tool in
 | Table | Content |
 |---|---|
 | `messages` | Every question, answer and tool call, by device. This is Tha's memory |
+| `boards` | Paired boards: ids, a hash of the token, last connection |
 | `settings` | Values that win over `.env`. The API key is encrypted with `SECRET_KEY` |
 | `llm_usage` | Tokens of each request and, if the provider reports it, requests left |
 
 Audio is never stored.
+
+## Two ports
+
+| Port | Open to | Answers to |
+|---|---|---|
+| 8000 | this computer only | the web page, `/health`, the test client |
+| 8001 | the home network | boards only; everything else is 404 |
+
+They are separate because the web page has no HTTPS yet, so it must not be reachable from the network, while the board must reach the server.
+
+### Pairing a board
+
+1. An unknown board asks port 8001 for its settings and gets a 6-digit code, valid for 10 minutes.
+2. You type the code in **Settings → Boards** on the web page.
+3. The board asks again and gets its own token, only once. From then on every connection needs that token.
+
+Removing a board from the page closes its connection and makes its token useless. The database keeps only a hash of the token, so a lost token cannot be read back: remove the board and pair it again.
 
 ## Which API key is used
 
@@ -114,6 +135,6 @@ cd web && npm ci && npx tsc --noEmit
 
 ## Current limits
 
-- The port is open only on this computer, because boards are not authenticated yet.
+- Traffic between board and server is not encrypted: someone already on the home network could read the voice and the token.
 - Speech is recognized with the `small` Whisper model, which can mishear short or unclear sentences.
 - Tha remembers recent messages, not everything ever said.
