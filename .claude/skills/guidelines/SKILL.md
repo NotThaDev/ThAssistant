@@ -12,7 +12,7 @@ description: >-
 
 ## Language
 
-Everything written for the project is in English: code, comments, commits, docs, issues, PRs, reviews and skills, even when the user writes in Italian. Tha itself is Italian: its system prompt, spoken phrases, alerts and the text in its interfaces.
+Everything written for the project is in English: code, comments, commits, docs, issues, PRs, reviews and skills, even when the user writes in Italian. Tha itself speaks English by default and Italian when the user switches it: keep its system prompt, spoken phrases and alerts in both languages. The web page is in English.
 
 ## Before starting
 
@@ -27,7 +27,7 @@ The user chose these. Propose a change if you have a good reason, but do not cha
 
 - **Database**: PostgreSQL, not SQLite. Conversations are persistent.
 - **LLM**: any OpenAI-compatible provider with tool support, chosen by configuration. Groq is the default. Do not tie code to one provider.
-- **Speech**: faster-whisper and Piper run on the user's own server. Voice recordings do not go to external services.
+- **Speech**: faster-whisper and Kokoro run on the user's own server. The voice is a male English one by default, Italian as an option; the user plans to choose a better one later. Voice recordings do not go to external services.
 - **Configuration**: the web page lets the user choose provider and model, enter the API key, and see chat history, usage and remaining quota.
 - **API key**: the key in the database wins, otherwise the one in `.env`. With no key, the board shows the error face and the web page shows a warning.
 - **Wake word**: fixed, not configurable.

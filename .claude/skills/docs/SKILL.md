@@ -10,7 +10,7 @@ description: >-
 
 # Documentation
 
-Docs are in English, with short sentences and no filler. Text that Tha says or shows to the user stays in Italian: quote it as is.
+Docs are in English, with short sentences and no filler. Quote text that Tha says or shows to the user as it is, in its own language.
 
 ## Say what is true today
 
