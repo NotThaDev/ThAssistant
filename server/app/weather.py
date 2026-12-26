@@ -9,6 +9,7 @@ from app.config import settings
 log = logging.getLogger(__name__)
 
 URL = "https://api.open-meteo.com/v1/forecast"
+GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
 TOOL = {
     "type": "function",
@@ -50,6 +51,18 @@ _CONDITIONS = {
     96: "Temporale con grandine",
     99: "Temporale con grandine forte",
 }
+_CONDITIONS_EN = {
+    0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Fog with rime",
+    51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 56: "Light freezing drizzle", 57: "Freezing drizzle",
+    61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Light freezing rain", 67: "Freezing rain",
+    71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains", 80: "Light showers", 81: "Showers",
+    82: "Violent showers", 85: "Light snow showers", 86: "Snow showers", 95: "Thunderstorm",
+    96: "Thunderstorm with hail", 99: "Thunderstorm with heavy hail",
+}
+
+
+class WeatherUnavailable(Exception):
+    pass
 
 
 def _valid(city, lat, lon) -> tuple[str, float, float] | None:
@@ -72,30 +85,53 @@ async def location() -> tuple[str, float, float]:
     return saved or (settings.weather_city, settings.weather_lat, settings.weather_lon)
 
 
-async def get_weather() -> str:
-    city, lat, lon = await location()
+async def geocode(name: str) -> tuple[str, float, float] | None:
+    """Best match for a city name, None if there is none. Raises httpx.HTTPError on network errors."""
+    async with httpx.AsyncClient(timeout=5) as client:
+        resp = await client.get(GEOCODING_URL, params={"name": name, "count": 1, "language": "it"})
+        resp.raise_for_status()
+    results = resp.json().get("results")
+    if not results:
+        return None
+    r = results[0]
+    return r["name"], r["latitude"], r["longitude"]
+
+
+async def forecast(city: str, lat: float, lon: float, tomorrow: bool = False) -> dict:
+    """Today's conditions, or tomorrow's forecast (no current temperature for tomorrow)."""
+    day = 1 if tomorrow else 0
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             resp = await client.get(URL, params={
                 "latitude": lat,
                 "longitude": lon,
                 "current": "temperature_2m,weather_code",
-                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-                "forecast_days": 1,
+                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
+                "forecast_days": 2,
                 "timezone": "auto",
             })
             resp.raise_for_status()
             data = resp.json()
 
-        current = data["current"]
-        daily = data["daily"]
-        return json.dumps({
+        current, daily = data["current"], data["daily"]
+        code = int(daily["weather_code"][day] if tomorrow else current["weather_code"])
+        return {
             "citta": city,
-            "temperatura": current["temperature_2m"],
-            "condizione": _CONDITIONS.get(int(current["weather_code"]), "sconosciuta"),
-            "massima": daily["temperature_2m_max"][0],
-            "minima": daily["temperature_2m_min"][0],
-            "probabilita_pioggia": daily["precipitation_probability_max"][0],
-        }, ensure_ascii=False)
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+            "temperatura": None if tomorrow else current["temperature_2m"],
+            "condizione": _CONDITIONS.get(code, "sconosciuta"),
+            "condizione_en": _CONDITIONS_EN.get(code, "unknown"),
+            "massima": daily["temperature_2m_max"][day],
+            "minima": daily["temperature_2m_min"][day],
+            "probabilita_pioggia": daily["precipitation_probability_max"][day],
+        }
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as e:
+        raise WeatherUnavailable from e
+
+
+async def get_weather() -> str:
+    """The get_weather tool for the model: the saved city, today."""
+    city, lat, lon = await location()
+    try:
+        return json.dumps(await forecast(city, lat, lon), ensure_ascii=False)
+    except WeatherUnavailable:
         return "Errore: meteo non disponibile"

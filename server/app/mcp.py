@@ -79,6 +79,10 @@ class McpClient:
         if fut is not None and not fut.done():
             fut.set_result(payload)
 
+    def find(self, mcp_name: str) -> str | None:
+        """The name the model sees for a device tool, or None if the board does not offer it."""
+        return next((o for o, m in self._openai_to_mcp.items() if m == mcp_name), None)
+
     async def call(self, openai_name: str, args: dict) -> str:
         mcp_name = self._openai_to_mcp.get(openai_name)
         if mcp_name is None:

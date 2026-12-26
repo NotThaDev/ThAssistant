@@ -318,6 +318,14 @@ async def test_history_requires_device_and_pages(client):
     assert [d["id"] for d in (await client.get("/api/devices")).json()] == ["dev1"]
 
 
+async def test_history_returns_answer_source(client):
+    await login(client)
+    await db.add_messages("dev-src", [{"role": "user", "content": "che ore sono?"}, {"role": "assistant", "content": "10:00"}], source="local")
+    await db.add_messages("dev-src", [{"role": "user", "content": "chi sei?"}, {"role": "assistant", "content": "Tha"}], source="ai")
+    turns = (await client.get("/api/history?device=dev-src")).json()["turns"]
+    assert [(t["answer"], t["source"]) for t in turns] == [("Tha", "ai"), ("10:00", "local")]
+
+
 async def test_status_with_db_down(client, monkeypatch):
     await login(client)
     async def no_db() -> bool:
