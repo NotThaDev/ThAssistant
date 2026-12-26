@@ -96,12 +96,13 @@ The board sends sound and shows what the server says; it checks the server every
 | Want to see what the board does | Serial log at **115200** baud: `screen /dev/cu.usbmodem* 115200` (quit: Ctrl-A, K) |
 | Pairing code not accepted | Expired (10 minutes) or mistyped: check the code on the board |
 
-## What is not tested on the board yet
+## Tested on the board
 
-Written from the code and the plan, not yet checked on the real board:
+Tried on the real board: pairing, questions by wake word, interrupting Tha with BOOT, the server stopped and started again during an answer, the computer put to sleep during a conversation, and updates with `./install.sh` that keep Wi-Fi and pairing.
 
-- Interrupting Tha while it speaks.
-- The server stopped or the computer asleep during a conversation, and recovery without a restart.
-- The key removed from the server.
+Not tried yet:
+
+- The key removed from the server and added again.
 - The board removed from the page and paired again.
-- The Wi-Fi setup after 60 seconds without a network, and the list of 10 saved networks.
+- The server stopped while the board starts, and Wi-Fi switched off.
+- Wi-Fi setup after 60 seconds without a known network, and the list of 10 saved networks.
