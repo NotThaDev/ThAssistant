@@ -12,6 +12,12 @@
 #include "config.h"
 #include "mcp_server.h"
 #include "adc_battery_monitor.h"
+#include "settings.h"
+#include "system_info.h"
+#include "device_state.h"
+#include <cJSON.h>
+#include <cstring>
+#include <expected>
 
 #include <esp_log.h>
 #include <driver/i2c_master.h>
@@ -71,6 +77,84 @@ private:
 
     void InitializeBatteryMonitor() {
         adc_battery_monitor_ = new AdcBatteryMonitor(ADC_UNIT_1, ADC_CHANNEL_8, 200000, 200000, GPIO_NUM_NC);
+    }
+
+    // ws://host:port/xiaozhi/v1/ -> http://host:port/xiaozhi/status ("" if not a ws/wss URL)
+    static std::string StatusUrlFromWs(const std::string& ws_url) {
+        auto scheme_end = ws_url.find("://");
+        if (scheme_end == std::string::npos) return "";
+        std::string scheme = ws_url.substr(0, scheme_end) == "wss" ? "https" : "http";
+        size_t host_start = scheme_end + 3;
+        size_t host_end = ws_url.find('/', host_start);
+        std::string host = ws_url.substr(host_start, host_end == std::string::npos ? std::string::npos : host_end - host_start);
+        return scheme + "://" + host + "/xiaozhi/status";
+    }
+
+    // One GET /xiaozhi/status. Any failure (no answer, non-200, bad body) is kUnreachable.
+    static ThaDisplay::ServerState CheckServer(const std::string& url, std::string token) {
+        if (token.find(' ') == std::string::npos) token = "Bearer " + token;
+        auto http = Board::GetInstance().GetNetwork()->CreateHttp(0);
+        http->SetTimeout(5000);
+        http->SetHeader("Authorization", token);
+        http->SetHeader("Device-Id", SystemInfo::GetMacAddress());
+        if (!http->Open("GET", url)) return ThaDisplay::ServerState::kUnreachable;
+        auto status = http->GetStatusCode();
+        if (!status || *status != 200) {
+            http->Close();
+            return ThaDisplay::ServerState::kUnreachable;
+        }
+        std::string body = http->ReadAll();
+        http->Close();
+
+        ThaDisplay::ServerState result = ThaDisplay::ServerState::kUnreachable;
+        cJSON* root = cJSON_Parse(body.c_str());
+        cJSON* llm = root ? cJSON_GetObjectItem(root, "llm") : nullptr;
+        if (cJSON_IsString(llm)) {
+            if (strcmp(llm->valuestring, "ok") == 0) result = ThaDisplay::ServerState::kOk;
+            else if (strcmp(llm->valuestring, "missing_key") == 0) result = ThaDisplay::ServerState::kMissingKey;
+        }
+        cJSON_Delete(root);
+        return result;
+    }
+
+    static void ServerCheckTask(void *arg) {
+        auto *self = static_cast<ThaBoard*>(arg);
+        auto *display = static_cast<ThaDisplay*>(self->display_);
+        auto &app = Application::GetInstance();
+        bool was_reachable = false;
+
+        while (true) {
+            vTaskDelay(pdMS_TO_TICKS(30000));
+
+            DeviceState state = app.GetDeviceState();
+            // First Wi-Fi setup: nothing to check yet.
+            if (state == kDeviceStateStarting || state == kDeviceStateWifiConfiguring) continue;
+
+            Settings settings("websocket", false);
+            std::string ws_url = settings.GetString("url");
+            std::string token = settings.GetString("token");
+            // Not paired yet.
+            if (ws_url.empty() || token.empty()) continue;
+
+            std::string status_url = StatusUrlFromWs(ws_url);
+            if (status_url.empty()) continue;
+
+            auto result = CheckServer(status_url, token);
+            display->SetServerState(result);
+
+            if (result == ThaDisplay::ServerState::kUnreachable) {
+                if (was_reachable || state != kDeviceStateIdle) {
+                    app.CloseConversation();
+                }
+                was_reachable = false;
+            } else {
+                was_reachable = true;
+            }
+        }
+    }
+
+    void InitializeServerCheck() {
+        xTaskCreatePinnedToCore(ServerCheckTask, "server_check", 6144, this, 3, nullptr, 0);
     }
 
     static void TouchTask(void *arg) {
@@ -198,6 +282,20 @@ private:
     }
 
     void InitializeTools() {
+        McpServer::GetInstance().AddTool(
+            "self.show_face",
+            "Show Tha's face on the screen. Use it when the user asks you to show an emotion, or when a reply clearly calls for one.",
+            PropertyList({Property("emotion", kPropertyTypeString)}),
+            [this](const PropertyList& properties) -> ToolResult {
+                std::string emotion = properties["emotion"].value<std::string>();
+                if (emotion != "neutral" && emotion != "happy" && emotion != "sad" &&
+                    emotion != "surprised" && emotion != "angry") {
+                    return std::unexpected(std::string("Unknown emotion '") + emotion +
+                        "'. Use one of: neutral, happy, sad, surprised, angry.");
+                }
+                static_cast<ThaDisplay*>(display_)->SetExpression(emotion);
+                return true;
+            });
     }
 
 public:
@@ -210,6 +308,7 @@ public:
         InitializeTouch();
         InitializeButtons();
         InitializeTools();
+        InitializeServerCheck();
         GetBacklight()->SetBrightness(100);
     }
 
