@@ -89,6 +89,10 @@ Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-serv
 ## After the steps
 
 - **A better voice.** The current one is temporary. No local voice tried so far was good enough, and an online one could be used.
+- **Move the web page to a structured UI library**, such as React or Vue. Today it is TypeScript without a framework, and every update of the page is written by hand.
+  - **To decide first:** which library. FastAPI stays the backend, so the page only needs to build to static files.
+  - **Already known:** the API and its types in `server/web/app.ts` can stay, and the Docker build already has a Node stage. Doing this before the charts avoids writing them twice.
+  - **Done when:** the page does everything it does today, checked in the browser.
 - **Charts in the Usage tab**, like the ones in the Groq console, next to today's tables:
   - requests over time, with the provider's limit as a dashed line
   - tokens over time, split into cached input, uncached input and output
