@@ -5,7 +5,8 @@ Goal: configure Tha from the browser and see history, usage and warnings. Builds
 ## Decisions
 - Served by the existing FastAPI process at `/`. Static HTML, CSS and plain JavaScript in `server/web/`: no framework, no build step, no new dependency. Reason: four tabs of forms and lists do not need one, and FastAPI is already the backend, so Nuxt's server side would go unused. If the page outgrows this, the first option is Vue with Vite, built to static files.
 - UI in English. Light and dark theme following the system setting, with no switch. Colors and logo from the `styles` skill, defined once as CSS variables. System font stack, so nothing is loaded from outside.
-- Error, warning and success always have an icon and text next to the color.
+- Error, warning and success always have an icon and text next to the color. Success messages appear in a snackbar for 5 seconds; warnings and errors stay next to the field until they are solved.
+- Plain facts, such as the number of models or which key is in use, are behind an info icon next to the label.
 - Login with a single password, `ADMIN_PASSWORD` in `.env`. If it is empty, login is disabled and the page says how to set it.
 - Still published on `127.0.0.1` only. LAN exposure stays in step 3.
 - The wake word is not configurable.
