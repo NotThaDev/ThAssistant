@@ -40,9 +40,19 @@ Text needs 4.5:1. Icons, borders and large shapes need 3:1.
 
 Gold on white is too weak for text or for an icon that carries meaning.
 
+### Status colors
+
+| Token | On light backgrounds | On `ink` |
+|---|---|---|
+| `error` | `#B42318` | `#FDA29B` |
+| `warning` | `#B54708` | `#FF9C66` |
+| `success` | `#067647` | `#6CE9A6` |
+
+All pairs reach at least 4.5:1 on white, `mist` and `ink`. Always add an icon and text, never color alone. Do not use `halo` as the warning color: it belongs to Tha, and a warning in the same gold would look like decoration.
+
 ### Not decided yet
 
-Colors for error, warning and success, the font, and whether the web page has a light theme, a dark theme or both. Ask the user before choosing, then add the answer here. Do not use `halo` as the warning color: it belongs to Tha, and a warning in the same gold would look like decoration.
+The font. Ask the user before choosing one, then add the answer here. Until then the web page uses the system font stack.
 
 ## Logo
 
@@ -73,6 +83,6 @@ Error and disconnected must look different: they are different problems with dif
 ## Screens
 
 - **Board**: 320×240, no touch. Tha fills the screen, or sits small at the top left with a dashboard in the rest. The display uses 16-bit color, so check colors on the real board and avoid subtle gradients.
-- **Web page**: flat surfaces and plenty of space, with amethyst for the main action only. If everything is purple, nothing stands out.
-- Text the user sees is in Italian.
+- **Web page**: light and dark theme following the system setting, with no switch. Flat surfaces and plenty of space, with amethyst for the main action only. If everything is purple, nothing stands out.
+- The web page is in English. On the board, text follows the language Tha speaks.
 - Keep keyboard focus visible, and respect `prefers-reduced-motion` in web animations.
