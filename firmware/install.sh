@@ -34,8 +34,8 @@ default_ip() {
   local iface="" ip=""
   case "$(uname -s)" in
     Darwin)
-      # The .local name follows the computer to another network; the IP address does not.
-      ip="$(scutil --get LocalHostName).local" ;;
+      iface=$(route -n get default 2>/dev/null | awk '/interface:/{print $2}')
+      ip=$(ipconfig getifaddr "$iface" 2>/dev/null || true) ;;
     Linux)
       ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}') ;;
   esac
