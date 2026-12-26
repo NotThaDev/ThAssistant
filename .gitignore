@@ -5,3 +5,5 @@ __pycache__/
 *.wav
 .DS_Store
 samples/
+.claude/worktrees/
+*.m4a
