@@ -105,29 +105,32 @@ void ThaDisplay::SetupUI() {
 
     batt_label_ = lv_label_create(screen);
     lv_obj_set_style_text_font(batt_label_, &lv_font_montserrat_14, 0);
-    lv_obj_align(batt_label_, LV_ALIGN_TOP_RIGHT, -34, 4);
-    batt_body_ = lv_obj_create(screen);  // outline: 22x12, 2 px border
-    lv_obj_set_pos(batt_body_, 290, 6);
-    lv_obj_set_size(batt_body_, 22, 12);
+    lv_obj_set_pos(batt_label_, 270, 5);  // centred inside the battery outline
+    lv_obj_set_width(batt_label_, 40);
+    lv_obj_set_style_text_align(batt_label_, LV_TEXT_ALIGN_CENTER, 0);
+    batt_body_ = lv_obj_create(screen);  // outline: 40x20, 2 px border
+    lv_obj_set_pos(batt_body_, 270, 3);
+    lv_obj_set_size(batt_body_, 40, 20);
     lv_obj_set_style_bg_opa(batt_body_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(batt_body_, 2, 0);
     lv_obj_set_style_radius(batt_body_, 3, 0);
     lv_obj_set_style_pad_all(batt_body_, 0, 0);
     lv_obj_remove_flag(batt_body_, LV_OBJ_FLAG_SCROLLABLE);
     batt_nub_ = lv_obj_create(screen);  // terminal nub
-    lv_obj_set_pos(batt_nub_, 312, 9);
-    lv_obj_set_size(batt_nub_, 3, 6);
+    lv_obj_set_pos(batt_nub_, 311, 9);
+    lv_obj_set_size(batt_nub_, 3, 8);
     lv_obj_set_style_bg_opa(batt_nub_, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(batt_nub_, 0, 0);
     lv_obj_set_style_radius(batt_nub_, 1, 0);
     lv_obj_remove_flag(batt_nub_, LV_OBJ_FLAG_SCROLLABLE);
     batt_fill_ = lv_obj_create(screen);  // charge level, width set in UpdateBattery
-    lv_obj_set_pos(batt_fill_, 292, 8);
-    lv_obj_set_size(batt_fill_, 18, 8);
+    lv_obj_set_pos(batt_fill_, 272, 5);
+    lv_obj_set_size(batt_fill_, 36, 16);
     lv_obj_set_style_bg_opa(batt_fill_, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(batt_fill_, 0, 0);
     lv_obj_set_style_radius(batt_fill_, 0, 0);
     lv_obj_remove_flag(batt_fill_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_move_foreground(batt_label_);  // the number sits on top of the fill
     for (lv_obj_t* obj : {batt_label_, batt_body_, batt_nub_, batt_fill_}) {
         lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
     }
@@ -424,8 +427,9 @@ void ThaDisplay::UpdateBattery() {
     lv_obj_set_style_text_color(batt_label_, lv_color_hex(color), 0);
     lv_obj_set_style_border_color(batt_body_, lv_color_hex(color), 0);
     lv_obj_set_style_bg_color(batt_nub_, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_color(batt_fill_, lv_color_hex(color), 0);
-    lv_obj_set_width(batt_fill_, lroundf(18 * level / 100.0f));  // inner width is 18 px
+    // Amethyst, so the mist number stays readable on it.
+    lv_obj_set_style_bg_color(batt_fill_, lv_color_hex(ThaColors::kAmethyst), 0);
+    lv_obj_set_width(batt_fill_, lroundf(36 * level / 100.0f));  // inner width is 36 px
     if (level == 0) {
         lv_obj_add_flag(batt_fill_, LV_OBJ_FLAG_HIDDEN);
     }
