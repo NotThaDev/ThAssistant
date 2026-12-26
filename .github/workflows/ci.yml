@@ -34,3 +34,13 @@ jobs:
         run: >-
           docker compose run --rm -T server pytest -q -p no:cacheprovider
           --deselect tests/test_weather.py::test_real_open_meteo_call
+
+  firmware-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the timer rules
+        run: >-
+          g++ -std=c++17 -Wall -Wextra -Werror firmware/tests/test_timer.cc -o /tmp/test_timer
+          && /tmp/test_timer
