@@ -277,6 +277,9 @@ void ThaDisplay::Tick() {
     if (!idle) {
         idle_since_ = now;
     }
+    if (idle && (was_listening_ || was_speaking_)) {
+        idle_since_ = now - kIdleMs;  // a conversation just ended: sleep at once, not after a minute
+    }
     if (sleep_requested_) {
         // Tha finishes speaking; once listening, close the conversation (CloseConversation only schedules it).
         if (listening && !sleep_close_sent_) {
