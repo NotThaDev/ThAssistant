@@ -10,7 +10,7 @@ description: >-
 
 # Documentation
 
-Docs are in English, with short sentences and no filler. Text that Tha says or shows to the user stays in Italian: quote it as is.
+Docs are in English, with short sentences and no filler. Quote text that Tha says or shows to the user as it is, in its own language.
 
 ## Say what is true today
 
@@ -27,6 +27,7 @@ The project is built in roadmap steps, so docs can easily promise things that do
 |---|---|
 | What Tha is, features, setup, roadmap | `README.md` |
 | Plan for a roadmap step | `docs/plans/step-<N>-<name>.md` |
+| How a finished part works, for someone new to it | `docs/<part>.md`, for example `docs/voice-server.md` |
 | Images used by the docs | `docs/assets/` |
 | Every environment variable, without values that are secret | `.env.example`, next to the code that reads it |
 | Rules for working on the project | `.claude/skills/` |

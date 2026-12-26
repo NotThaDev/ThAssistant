@@ -20,13 +20,13 @@ An ESP32 on the desk listens, speaks and shows expressions. A server you run doe
 ---
 
 > [!NOTE]
-> **Early development.** The design is settled, the code is not in this repository yet. This page describes the planned first version; the [roadmap](#roadmap) shows progress.
+> **Early development.** The voice server works and can be tried from a PC with the test client. The web page and the firmware do not exist yet; the [roadmap](#roadmap) shows progress.
 
 ## ✨ Features
 
 | | Feature | Description |
 |---|---------|-------------|
-| 🎙️ | **Talk in Italian** | Speech recognition and voice both run on your own server |
+| 🎙️ | **Talk in English or Italian** | Tha understands both and answers in the one you set, English by default. Speech recognition and voice run on your own server |
 | 🧠 | **Choose the model** | Groq by default. Any provider with an OpenAI-compatible API and tool support can be configured |
 | 💾 | **Persistent memory** | Conversations are stored in PostgreSQL, so they survive a restart |
 | 🌤️ | **Weather** | "Che tempo fa?" gets a spoken answer and the weather dashboard on the screen |
@@ -55,7 +55,7 @@ flowchart TB
 
     subgraph S["Server (Docker)"]
         direction LR
-        STT["faster-whisper<br/>speech to text"] --> LLM["LLM client<br/>+ tools"] --> TTS["Piper<br/>text to speech"]
+        STT["faster-whisper<br/>speech to text"] --> LLM["LLM client<br/>+ tools"] --> TTS["Kokoro<br/>text to speech"]
     end
 
     LLM <--> P["LLM provider"]
@@ -66,7 +66,7 @@ flowchart TB
 1. The device hears the wake word and streams your voice to the server.
 2. faster-whisper turns it into text on the CPU.
 3. The model answers and can call tools. The device exposes its own over MCP: `show_face`, `show_dashboard`, `set_timer` and `cancel_timer`. The weather lookup runs on the server.
-4. Piper speaks the answer, streamed back to the device.
+4. Kokoro speaks the answer, streamed back to the device.
 
 **What leaves your network:** the text of the conversation goes to the LLM provider you choose, and weather requests go to Open-Meteo. Your voice recordings are processed on your server.
 
@@ -76,7 +76,7 @@ flowchart TB
 
 - **Server**: Python 3.13, FastAPI, WebSocket
 - **Speech to text**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper), `small` model
-- **Text to speech**: [Piper](https://github.com/OHF-Voice/piper1-gpl), Italian voice
+- **Text to speech**: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), one English and one Italian voice
 - **LLM**: OpenAI-compatible client, [Groq](https://groq.com/) by default
 - **Database**: PostgreSQL
 - **Firmware**: ESP-IDF and LVGL, based on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32)
@@ -85,7 +85,41 @@ flowchart TB
 
 **Freenove ESP32-S3 Display 2.8"** (FNK0104, non-touch): 320×240 screen, microphone, speaker output and 8 MB of PSRAM.
 
-The server will come with a test client that stands in for the device, so you can try it from a PC without the board.
+The server comes with a test client that stands in for the device, so you can try it from a PC without the board.
+
+## Setup
+
+You need Docker with Compose, and an API key from an OpenAI-compatible provider such as [Groq](https://console.groq.com/).
+
+1. Create the configuration:
+
+   ```bash
+   cd server
+   cp .env.example .env
+   ```
+
+2. Fill in `.env`. The comments in the file explain each variable.
+3. Start the server. The first start downloads the speech models:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+4. Check that it is ready. The answer should be `{"db":"ok","llm":"ok"}`:
+
+   ```bash
+   curl localhost:8000/health
+   ```
+
+5. Ask something. Put a recording named `question.wav` in the `server` folder, then:
+
+   ```bash
+   docker compose run --rm --no-deps -v "$PWD":/work server python client/test_client.py /work/question.wav --url ws://server:8000/xiaozhi/v1/ --out /work/answer.wav
+   ```
+
+The client prints the transcript, the answer and the tool calls, and saves the voice in `answer.wav`.
+
+To understand what happens in between, read [How the voice server works](docs/voice-server.md).
 
 ## Roadmap
 
@@ -94,8 +128,6 @@ The server will come with a test client that stands in for the device, so you ca
 - [ ] **3. Firmware**: audio, connection and Tha's face
 - [ ] **4. Tools and dashboards**: weather, clock and timer on the screen
 - [ ] **5. Wake word**: "Ehi Tha", replacing the built-in one
-
-Setup instructions will be added with step 1.
 
 ## Credits
 

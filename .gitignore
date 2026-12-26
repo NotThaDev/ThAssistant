@@ -1,0 +1,9 @@
+.env
+__pycache__/
+.pytest_cache/
+.venv/
+*.wav
+.DS_Store
+samples/
+.claude/worktrees/
+*.m4a

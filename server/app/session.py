@@ -1,0 +1,339 @@
+"""One WebSocket connection from a board: a single reader loop plus a cancellable pipeline task."""
+import asyncio
+import json
+import logging
+import time
+import uuid
+
+from fastapi import WebSocket, WebSocketDisconnect
+
+from app import db, llm, stt, tts, weather
+from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
+from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
+from app.mcp import McpClient
+from app.texts import TEXTS
+
+log = logging.getLogger(__name__)
+
+HELLO_TIMEOUT = 10
+IDLE_SECONDS = 60
+IDLE_POLL = 1.0
+FRAME_SECONDS = 0.06
+LEAD_FRAMES = 5  # the board queue holds 20
+NEVER_MS = 3_600_000  # manual mode: silence never ends the utterance, only the 30 s cap does
+
+
+class Session:
+    def __init__(self, ws: WebSocket, device_id: str):
+        self.ws = ws
+        self.device_id = device_id
+        self.session_id = str(uuid.uuid4())
+        self.mode = "auto"
+        self.listening = False
+        self.eou: EndOfUtterance | None = None
+        self.listen_since = 0.0
+        self.decoder = OpusDecoder()
+        self.encoder = OpusEncoder()
+        self.send_lock = asyncio.Lock()
+        self.pipeline: asyncio.Task | None = None
+        self.mcp: McpClient | None = None
+        self.mcp_task: asyncio.Task | None = None
+        self.error: llm.LLMError | None = None
+        self.said_missing_key = False
+        self.language = DEFAULT_LANGUAGE
+        self.tts_open = False
+        self.stops = 0
+        self.turn: dict = {}
+
+    # --- sending
+
+    async def _send(self, method, data) -> None:
+        async with self.send_lock:
+            try:
+                await method(data)
+            except (WebSocketDisconnect, RuntimeError, OSError):
+                pass  # the reader sees the disconnect and cleans up
+
+    async def send_json(self, message: dict) -> None:
+        message["session_id"] = self.session_id
+        await self._send(self.ws.send_text, json.dumps(message, ensure_ascii=False))
+
+    def _text(self, key: str) -> str:
+        return TEXTS[self.language][key]
+
+    async def send_alert(self) -> None:
+        await self.send_json({
+            "type": "alert", "status": self._text("alert_status"),
+            "message": self._text(self.error.code), "emotion": "error",
+        })
+
+    async def _stop_tts(self) -> None:
+        await self.send_json({"type": "tts", "state": "stop"})
+        self.tts_open = False
+        self.stops += 1
+        # In realtime the board keeps streaming and sends no new `listen start`.
+        if self.mode == "realtime":
+            self.listen()
+
+    # --- lifecycle
+
+    async def run(self) -> None:
+        watchdog = None
+        try:
+            try:
+                hello = await asyncio.wait_for(self._wait_hello(), HELLO_TIMEOUT)
+            except TimeoutError:
+                await self.ws.close()
+                return
+            await self.send_json({
+                "type": "hello",
+                "transport": "websocket",
+                "audio_params": {"format": "opus", "sample_rate": RATE_OUT, "channels": 1, "frame_duration": 60},
+            })
+            features = hello.get("features")
+            if isinstance(features, dict) and features.get("mcp"):
+                self.mcp = McpClient(lambda payload: self.send_json({"type": "mcp", "payload": payload}))
+                self.mcp_task = asyncio.create_task(self._start_mcp())
+            watchdog = asyncio.create_task(self._watch_idle())
+            while True:
+                message = await self._receive()
+                if message.get("bytes") is not None:
+                    await self._on_audio(message["bytes"])
+                else:
+                    await self._on_text(message.get("text"))
+        except WebSocketDisconnect:
+            pass
+        finally:
+            tasks = [t for t in (watchdog, self.mcp_task, self.pipeline) if t]
+            for t in tasks:
+                t.cancel()
+            if self.mcp:
+                self.mcp.close()
+            if tasks:
+                await asyncio.wait(tasks)
+
+    async def _receive(self) -> dict:
+        message = await self.ws.receive()
+        if message["type"] == "websocket.disconnect":
+            raise WebSocketDisconnect(message.get("code", 1000))
+        return message
+
+    async def _wait_hello(self) -> dict:
+        while True:
+            data = self._parse((await self._receive()).get("text"))
+            if data and data.get("type") == "hello":
+                return data
+
+    @staticmethod
+    def _parse(text: str | None) -> dict | None:
+        try:
+            data = json.loads(text or "")
+        except json.JSONDecodeError:
+            data = None
+        if not isinstance(data, dict):
+            log.warning("ignored malformed message")
+            return None
+        return data
+
+    async def _start_mcp(self) -> None:
+        try:
+            await self.mcp.start()
+        except Exception as e:  # McpError, TimeoutError, or a malformed tool list
+            log.warning("device tools unavailable: %s", type(e).__name__)
+
+    async def _watch_idle(self) -> None:
+        while True:
+            await asyncio.sleep(IDLE_POLL)
+            busy = self.pipeline is not None and not self.pipeline.done()
+            if (self.listening and not busy and not self.eou.speech_started
+                    and time.monotonic() - self.listen_since > IDLE_SECONDS):
+                log.info("device=%s idle, closing", self.device_id)
+                await self.ws.close()
+                return
+
+    # --- incoming
+
+    def listen(self) -> None:
+        # A new instance rather than reset(): the silence threshold depends on the mode.
+        self.eou = EndOfUtterance(silence_ms=NEVER_MS) if self.mode == "manual" else EndOfUtterance()
+        self.listen_since = time.monotonic()
+        self.listening = True
+
+    async def _on_text(self, text: str | None) -> None:
+        data = self._parse(text)
+        if data is None:
+            return
+        kind, state = data.get("type"), data.get("state")
+        if kind == "mcp":
+            if self.mcp:
+                self.mcp.handle(data.get("payload"))
+        elif kind == "listen" and state == "start":
+            await self._on_listen_start(data.get("mode"))
+        elif kind == "listen" and state == "stop":
+            if self.mode == "manual" and self.listening:
+                self._end_utterance()
+        elif kind == "listen" and state == "detect":
+            log.info("device=%s wake word detected", self.device_id)
+        elif kind == "abort":
+            stops = self.stops
+            await self._cancel_pipeline()
+            if self.stops == stops:  # exactly one `tts stop` per abort
+                await self._stop_tts()
+        else:
+            log.warning("ignored message type=%r state=%r", kind, state)
+
+    async def _on_listen_start(self, mode: str | None) -> None:
+        await self._cancel_pipeline()
+        self.language = await get_language()
+        self.mode = mode if mode in ("auto", "manual", "realtime") else "auto"
+        self.listen()
+        try:
+            missing = not (await get_llm_config()).api_key
+        except Exception:
+            log.exception("cannot read the LLM configuration")  # the turn itself will report it
+            return
+        if missing:
+            self.error = llm.MissingKey()
+        elif isinstance(self.error, llm.MissingKey):
+            self.error = None
+        if self.error:
+            await self.send_alert()
+        if missing and not self.said_missing_key:
+            self.said_missing_key = True
+            self.listening = False  # the board stops recording while it speaks
+            self.pipeline = asyncio.create_task(self._speak(self._text(self.error.code)))
+
+    async def _on_audio(self, packet: bytes) -> None:
+        if not self.listening:
+            return
+        eou = self.eou
+        ended = await asyncio.to_thread(lambda: eou.feed(self.decoder.decode(packet)))
+        if ended and self.listening and eou is self.eou:
+            self._end_utterance()
+
+    def _end_utterance(self) -> None:
+        self.listening = False
+        self.pipeline = asyncio.create_task(self._run_turn(self.eou.audio))
+
+    async def _cancel_pipeline(self) -> None:
+        if self.pipeline and not self.pipeline.done():
+            self.pipeline.cancel()
+            await asyncio.wait([self.pipeline])
+        if self.tts_open:  # cancelled before its own `finally` could send it
+            await self._stop_tts()
+
+    # --- pipeline
+
+    async def _run_turn(self, audio) -> None:
+        self.turn = {"end": time.monotonic()}
+        try:
+            await self._answer(audio)
+        except llm.LLMError as err:
+            await self._fail(err)
+        except Exception:
+            log.exception("pipeline failed")
+            await self._fail(llm.GenericError())
+        finally:
+            first = self.turn.get("first_audio")
+            log.info("device=%s stt=%.2fs llm=%.2fs first_audio=%s", self.device_id,
+                     self.turn.get("stt", 0), self.turn.get("llm", 0),
+                     f"{first - self.turn['end']:.2f}s" if first else "-")
+
+    async def _fail(self, err: llm.LLMError) -> None:
+        self.error = err
+        await self.send_alert()
+        if isinstance(err, llm.MissingKey):
+            if self.said_missing_key:
+                # Nothing is spoken, so the board is still listening.
+                if self.mode != "manual":
+                    self.listen()
+                return
+            self.said_missing_key = True
+        await self._speak(self._text(err.code))
+
+    async def _answer(self, audio) -> None:
+        self.language = await get_language()
+        config = await get_llm_config()
+        if not config.api_key:
+            raise llm.MissingKey()
+
+        started = time.monotonic()
+        text = await stt.transcribe(audio)
+        self.turn["stt"] = time.monotonic() - started
+        if not text:
+            if self.mode != "manual":
+                self.listen()  # the board is still listening and will not ask again
+            return
+        await self.send_json({"type": "stt", "text": text})
+
+        if self.mcp_task:
+            await asyncio.wait([self.mcp_task])  # wait() never cancels the awaited task
+        tools = [*(self.mcp.tools if self.mcp else []), weather.TOOL]
+
+        async def call_tool(name: str, args: dict) -> str:
+            if name == "get_weather":
+                return await weather.get_weather()
+            if self.mcp is None:
+                return "Errore: strumento sconosciuto"
+            return await self.mcp.call(name, args)
+
+        async def on_usage(usage: llm.Usage) -> None:
+            await db.add_usage(config.model, usage.prompt_tokens, usage.completion_tokens, usage.remaining_requests)
+
+        started = time.monotonic()
+        history = await db.get_history(self.device_id)
+        new = await llm.run_turn(config, history, text, tools, call_tool, on_usage, self.language)
+        self.turn["llm"] = time.monotonic() - started
+        await db.add_messages(self.device_id, new)
+        self.error = None
+        await self._speak(new[-1]["content"])
+
+    async def _speak(self, text: str) -> None:
+        clock = {"start": None, "frames": 0}
+        try:
+            self.tts_open = True
+            await self.send_json({"type": "tts", "state": "start"})
+            try:
+                await self._play(text, clock)
+            except Exception:
+                # Same tts bracket: after a `tts stop` the board would cut the phrase with a new `listen start`.
+                log.exception("speech synthesis failed")
+                self.error = llm.GenericError()
+                await self.send_alert()
+                await self._play(self._text("generic_error"), clock)
+            if clock["start"] is not None:
+                # Stop only once the board has played everything.
+                await asyncio.sleep(clock["start"] + clock["frames"] * FRAME_SECONDS - time.monotonic())
+        except Exception:
+            log.exception("speech failed")
+        finally:
+            if self.tts_open:
+                await self._stop_tts()
+
+    async def _play(self, text: str, clock: dict) -> None:
+        # Split before cleaning: clean() drops the newlines that separate sentences.
+        sentences = [c for s in tts.split_sentences(text) if (c := tts.clean(s))] or [self._text("fallback")]
+        upcoming = asyncio.create_task(tts.synthesize(sentences[0], self.language))
+        try:
+            for i, sentence in enumerate(sentences):
+                pcm = await upcoming
+                if i + 1 < len(sentences):
+                    upcoming = asyncio.create_task(tts.synthesize(sentences[i + 1], self.language))
+                packets = await asyncio.to_thread(self.encoder.encode, pcm)
+                await self.send_json({"type": "tts", "state": "sentence_start", "text": sentence})
+                for packet in packets:
+                    await self._send_frame(packet, clock)
+        finally:
+            upcoming.cancel()
+
+    async def _send_frame(self, packet: bytes, clock: dict) -> None:
+        n, now = clock["frames"], time.monotonic()
+        # First frame, or the board ran dry: re-base so that at most LEAD_FRAMES go out at once.
+        if clock["start"] is None or now > clock["start"] + n * FRAME_SECONDS:
+            clock["start"] = now - n * FRAME_SECONDS
+        delay = clock["start"] + (n - LEAD_FRAMES + 1) * FRAME_SECONDS - now
+        if delay > 0:
+            await asyncio.sleep(delay)
+        await self._send(self.ws.send_bytes, packet)
+        self.turn.setdefault("first_audio", time.monotonic())
+        clock["frames"] = n + 1
