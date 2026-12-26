@@ -49,7 +49,7 @@ Tha is a minimal character with two animated eyes. It fills the screen, or moves
 ## How It Works
 
 ```mermaid
-flowchart LR
+flowchart TB
     U(("You")) <-->|voice| D["ESP32-S3<br/>mic, speaker, face"]
     D <-->|"WebSocket<br/>Opus audio + MCP"| S
 
