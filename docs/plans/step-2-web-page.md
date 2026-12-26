@@ -31,7 +31,7 @@ A warning banner is visible on every tab when there is no usable API key.
 
 ## Settings
 - **Language**: English (default) or Italian. It selects both the voice and the language of the answers. Applied from the next question.
-- **Provider**: preset list, plus "Custom" with a free base URL. A preset only fills in base URL and suggested models.
+- **Provider**: preset list, plus "Custom" with a free base URL. A preset only fills in base URL and recommended models.
 
 | Preset | Base URL | Models |
 |---|---|---|
@@ -44,7 +44,9 @@ A warning banner is visible on every tab when there is no usable API key.
   Ollama needs no key: the server sends a dummy one, since `llm.py` raises `MissingKey` without it. On Linux, compose needs `extra_hosts: host.docker.internal:host-gateway` and Ollama must listen beyond loopback (`OLLAMA_HOST`).
 
   Only Groq is marked as tested. The others are marked "not tested yet" until someone runs them with a real key.
-- **API key**: write-only. The API returns only whether a key exists, where it comes from (`db`, `env`, `none`, or `unreadable` when `SECRET_KEY` changed) and its last 4 characters. An unreadable key is reported, not silently replaced by the `.env` one. Keys must be printable ASCII without spaces.
+- **Model**: a dropdown filled from the provider's `GET /models`, so it stays up to date and also works for Gemini and Ollama. Recommended models come first, and "Other…" allows a typed name when the list cannot be loaded. The list can include models that are not for chat, such as Groq's transcription ones. Loading it costs no LLM request and never changes the chosen model.
+  It reloads when the settings load or are saved, when the provider or base URL changes, when a key is typed, and on "Refresh list". After a provider or URL change a typed key is not sent by itself, because it may belong to the previous provider.
+- **API key**: write-only. While a key is in use the empty field shows dots as a placeholder; they are not the key. The API returns only whether a key exists, where it comes from (`db`, `env`, `none`, or `unreadable` when `SECRET_KEY` changed) and its last 4 characters. An unreadable key is reported, not silently replaced by the `.env` one. Keys must be printable ASCII without spaces.
 - **Changing the base URL without typing a new key deletes the stored key**, in the same transaction: a key must never be sent to a different provider. The page says so before saving. The `.env` key is still used only for the `.env` base URL. Base URLs are compared after removing the trailing slash, through one helper. The URL is always saved together with the key, so a later change of `.env` cannot pair them wrongly.
 - "Remove key" goes back to the `.env` key.
 - "Test connection" calls `GET {base_url}/models` with the values in the form, saved or not. It costs no LLM request. For Claude it also sends the required `anthropic-version` header. With an empty key field, the stored or `.env` key is sent only if the URL in the form is the one that key belongs to; otherwise no key is sent. Results: ok, key rejected (401, 403, and 400 for Gemini), unreachable, model not in the list (ignoring a `models/` prefix or `:latest` suffix).
@@ -68,6 +70,7 @@ All under `/api`, JSON, session cookie required except for `login`.
 | `POST /api/login`, `POST /api/logout` | session |
 | `GET /api/status` | DB, where the key comes from, time of the latest answer. Answers even when the DB is down |
 | `GET /api/settings`, `PUT /api/settings` | read and save; only the sections sent are changed |
+| `POST /api/models` | models listed by the provider in the form. POST, so a typed key is never in a URL |
 | `POST /api/settings/test` | test connection, with the values in the form |
 | `POST /api/test` | full test of the saved settings: one result per check, 200 even when a check fails |
 | `GET /api/cities?q=` | city search |
@@ -115,7 +118,7 @@ If the DB or the city search is down, the API answers 503 and the page shows it.
 4. Verification.
 
 ## Tests
-- pytest: login ok, wrong, blocked after 5, disabled without password, invalid `SECRET_KEY`; cookie rejected after a password change or when tampered with; every route 401 without a cookie; 403 with a foreign or missing `Origin`; unknown `Host` refused; key never in any response or log; base URL change deletes the key; DB over `.env`; connection test for ok, 401, Gemini's 400, timeout, redirect, and that a foreign URL with an empty key field receives no key; full test: all ok, each check failing alone while the others still report, DB down, tool not called, usage recorded, nothing in history, 409 on a second run; unreadable key reported; 422 without the submitted value; history paging that never splits a tool exchange; usage totals with no rows, unknown price, stale remaining value.
+- pytest: login ok, wrong, blocked after 5, disabled without password, invalid `SECRET_KEY`; cookie rejected after a password change or when tampered with; every route 401 without a cookie; 403 with a foreign or missing `Origin`; unknown `Host` refused; key never in any response or log; base URL change deletes the key; DB over `.env`; connection test for ok, 401, Gemini's 400, timeout, redirect, and that a foreign URL with an empty key field receives no key; model list sorted and without duplicates, malformed entries, key refused, no key to a foreign URL; full test: all ok, each check failing alone while the others still report, DB down, tool not called, usage recorded, nothing in history, 409 on a second run; unreadable key reported; 422 without the submitted value; history paging that never splits a tool exchange; usage totals with no rows, unknown price, stale remaining value.
 - Browser, at desktop and phone width:
   1. login, wrong password, logout; an expired session brings back the login, then the same tab
   2. no key: banner visible; add a key: banner gone without a reload
@@ -125,7 +128,8 @@ If the DB or the city search is down, the API answers 503 and the page shows it.
   6. usage grows after a question
   7. keyboard only: every control reachable, visible focus
   8. light and dark theme, readable at both widths
-  9. full test: four green rows; with a wrong saved key only the LLM row fails
+  9. model list: pick a model, type one with "Other…", refused key, provider change
+  10. full test: four green rows; with a wrong saved key only the LLM row fails
 
 ## Out of scope
 Sign-up and several users, deleting history, choosing among more voices, editing the system prompt, HTTPS, firmware settings.
