@@ -1,7 +1,7 @@
 ---
 name: docs
 description: >-
-  How to write ThAssistant documentation: the README, plans in docs/, Mermaid
+  How to write ThAssistant documentation: the README, plans in docs/plans/, Mermaid
   diagrams, setup instructions and pull request descriptions. Use whenever you
   create or edit a Markdown file, open or update a PR, finish a roadmap step,
   or change something the docs describe (a command, port, environment variable,
@@ -26,7 +26,7 @@ The project is built in roadmap steps, so docs can easily promise things that do
 | Content | Place |
 |---|---|
 | What Tha is, features, setup, roadmap | `README.md` |
-| Plan for a roadmap step | `docs/plan-step<N>.md` |
+| Plan for a roadmap step | `docs/plans/step-<N>-<name>.md` |
 | Images used by the docs | `docs/assets/` |
 | Every environment variable, without values that are secret | `.env.example`, next to the code that reads it |
 | Rules for working on the project | `.claude/skills/` |
