@@ -119,3 +119,18 @@ def test_thanks_and_bye(text):
 def test_thanks_inside_a_question_goes_on(text):
     found = intents.match(text)
     assert found is None or found.kind != "thanks"
+
+
+@pytest.mark.parametrize("text,day,city", [
+    ("che tempo porta domani", "tomorrow", None), ("che tempo porta domani a Roma", "tomorrow", "roma"),
+    ("che tempo avremo oggi", "today", None), ("che tempo ci aspetta domani", "tomorrow", None),
+    ("che tempo fa a Milano", "today", "milano"),
+])
+def test_che_tempo_with_any_verb(text, day, city):
+    found = intents.match(text)
+    assert (found.kind, found.day, found.city) == ("weather", day, city)
+
+
+@pytest.mark.parametrize("text", ["che tempo ci vuole per cuocere la pasta", "che tempo di cottura ha il riso"])
+def test_che_tempo_about_duration_goes_to_the_model(text):
+    assert intents.match(text) is None

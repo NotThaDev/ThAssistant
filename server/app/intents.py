@@ -16,7 +16,9 @@ _SLEEP = re.compile(
 _SLEEP_OTHER = re.compile(r"\b(?:wake|svegl\w*|at|alle|remind\w*|ricord\w*|timer|domani|tomorrow)\b")  # "wake me at seven" is for the model
 
 _WEATHER = re.compile(
-    r"\b(?:che tempo (?:fa|farà|fara|sarà|sara|c'?[eè]|ce)|com(?:e|')?\s*[eè]\s+il\s+tempo|meteo|previsioni"
+    # "che tempo" with any verb ("porta", "avremo"...), unless it is about how long something takes.
+    r"\b(?:che tempo(?! (?:ci (?:vuole|mette|metto|serve)|serve|occorre|impieg\w*|hai|ho|di cottura))"
+    r"(?: (?!(?:a|ad|in|per|di|oggi|domani|stasera)\b)[\w']+){0,2}|com(?:e|')?\s*[eè]\s+il\s+tempo|meteo|previsioni"
     r"|piove|pioverà|piovera|nevica|nevicherà|nevichera|(?:ombrell|umbrell)\w*"
     r"|quanti gradi (?:fa|ci sono|c'?[eè]|ce ne sono|sono)|che temperatura (?:fa|c'?[eè]|ce)"
     r"|temperatura (?:fuori|esterna)|weather|forecast|will it rain|is it (?:raining|snowing)"
