@@ -43,6 +43,7 @@
 
     <div id="tablist" class="tablist" role="tablist" aria-label="Sections">
       <button type="button" role="tab" id="tab-status" aria-controls="panel-status" aria-selected="false" tabindex="-1">Status</button>
+      <button type="button" role="tab" id="tab-board" aria-controls="panel-board" aria-selected="false" tabindex="-1">Board</button>
       <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
       <button type="button" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
       <button type="button" role="tab" id="tab-usage" aria-controls="panel-usage" aria-selected="false" tabindex="-1">Usage</button>
@@ -61,6 +62,85 @@
       </dl>
       <button type="button" id="status-refresh" class="secondary">Refresh</button>
       <p id="status-message" role="status"></p>
+    </section>
+
+    <section id="panel-board" class="panel" role="tabpanel" aria-labelledby="tab-board" hidden>
+      <h2>Board</h2>
+      <p id="board-message" role="status"></p>
+      <div id="board-empty" hidden>
+        <p class="hint">No boards paired yet.</p>
+        <div class="row">
+          <button type="button" id="board-open-settings" class="secondary">Pair a board in Settings</button>
+        </div>
+      </div>
+
+      <div id="board-body" class="stack" hidden>
+        <div id="board-field" class="field" hidden>
+          <label for="board-select">Board</label>
+          <select id="board-select"></select>
+        </div>
+
+        <dl class="status-list">
+          <dt>Connection</dt>
+          <dd id="board-connection"></dd>
+          <dt>Tha</dt>
+          <dd id="board-tha"></dd>
+          <dt>Battery</dt>
+          <dd id="board-battery"></dd>
+          <dt>Wi-Fi</dt>
+          <dd id="board-wifi"></dd>
+          <dt>Firmware</dt>
+          <dd id="board-firmware"></dd>
+          <dt>Timer</dt>
+          <dd id="board-timer"></dd>
+        </dl>
+
+        <p id="board-offline" class="hint" hidden>The board is not connected, so its controls are off.</p>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="board-volume">Volume</label>
+            <output id="board-volume-out" for="board-volume"></output>
+          </div>
+          <input id="board-volume" type="range" min="0" max="100">
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="board-brightness">Brightness</label>
+            <output id="board-brightness-out" for="board-brightness"></output>
+          </div>
+          <input id="board-brightness" type="range" min="10" max="100">
+        </div>
+
+        <div class="row">
+          <button type="button" id="board-wake" class="secondary">Wake up</button>
+          <button type="button" id="board-sleep" class="secondary">Sleep</button>
+          <button type="button" id="board-stop" class="secondary">Stop ringing</button>
+        </div>
+        <div class="row">
+          <button type="button" id="board-weather" class="secondary">Show weather</button>
+          <button type="button" id="board-clock" class="secondary">Show clock</button>
+          <button type="button" id="board-close" class="secondary">Close dashboard</button>
+        </div>
+
+        <form id="board-form" class="stack" novalidate>
+          <h3>Write to Tha</h3>
+          <div class="field">
+            <label for="board-text">Message</label>
+            <input id="board-text" type="text" maxlength="500" autocomplete="off" aria-describedby="board-send-error">
+          </div>
+          <div class="row">
+            <button type="submit" id="board-send" class="primary">Send</button>
+          </div>
+          <p id="board-send-error" role="alert"></p>
+        </form>
+
+        <section id="board-exchange" hidden>
+          <h3>Latest exchange</h3>
+          <div id="board-turn" class="stack"></div>
+        </section>
+      </div>
     </section>
 
     <section id="panel-settings" class="panel" role="tabpanel" aria-labelledby="tab-settings" hidden>

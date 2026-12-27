@@ -28,7 +28,7 @@ sequenceDiagram
 
 1. **Listening.** Audio arrives as Opus packets. A voice detector (Silero) notices when the user starts and stops speaking. The limit is 30 seconds per question.
 2. **Speech to text.** Whisper gets only the parts with speech, because on silence it invents sentences. It understands English and Italian.
-3. **Thinking.** Simple commands are answered without the model. Weather: any question about the weather, in Italian or English (e.g. "che tempo fa", "meteo", "piove", "will it rain", "quanti gradi ci sono"), for today or tomorrow, in any city (the city after "a", "in", "per", "for"; without one, the saved city). Time and sleep ("go to sleep", "vai a dormire", "buonanotte") match inside a sentence of up to 6 extra words, so "senti, che ore sono?" works, but "go to sleep and wake me at seven" goes to the model. Faces ("make a happy face" / "fai la faccia felice": happy, sad, surprised, angry, neutral) must be the whole sentence. An optional "jarvis" or "tha" can come first. A dashboard asked for by name ("meteo dashboard", "mostra l'orologio", "show me the timer") or closed ("chiudi il meteo", "close the dashboard") must be the whole sentence too. Anything else goes to the model: it receives the question, up to 6 recent messages and the list of tools. It can call tools, then answers. At most three requests per question, 10 seconds each, no retries.
+3. **Thinking.** Simple commands are answered without the model. Weather: any question about the weather, in Italian or English (e.g. "che tempo fa", "meteo", "piove", "will it rain", "quanti gradi ci sono"), for one day up to 14 days from now ("domani", "venerdì", "il 30", "on the 30th"), in any city (the city after "a", "in", "per", "for"; without one, the saved city). Time and sleep ("go to sleep", "vai a dormire", "buonanotte") match inside a sentence of up to 6 extra words, so "senti, che ore sono?" works, but "go to sleep and wake me at seven" goes to the model. Timers are set and cancelled when the whole sentence is about that, with a length in digits or words ("metti un timer di un'ora e mezza", "set a 5 minute timer", "ferma il timer"). Faces ("make a happy face" / "fai la faccia felice": happy, sad, surprised, angry, neutral) must be the whole sentence. An optional "jarvis" or "tha" can come first. A dashboard asked for by name ("meteo dashboard", "mostra l'orologio", "show me the timer") or closed ("chiudi il meteo", "close the dashboard") must be the whole sentence too. Anything else goes to the model: it receives the question, up to 6 recent messages and the list of tools. It can call tools, then answers. At most three requests per question, 10 seconds each, no retries.
 4. **Speaking.** The answer is spoken one sentence at a time, so the first words play while the rest is being prepared. Packets are sent in real time, because the board can queue only 20.
 
 If the user interrupts, the board sends `abort`: the server drops the answer and always replies `tts stop`, otherwise the board would stay in the speaking state.
@@ -41,10 +41,12 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 | `main.py` | Port 8000: web page, `/health`, WebSocket for the test client |
 | `boards.py` | Port 8001: pairing, tokens and the WebSocket for boards |
 | `session.py` | One connected board: the flow above, interruptions, errors |
+| `live.py` | What the boards reported and the commands waiting for them, in memory |
 | `audio.py` | Opus, resampling, end of the question |
 | `stt.py`, `tts.py` | Whisper and Kokoro |
 | `llm.py` | Requests to the model and the tool loop |
 | `mcp.py` | Asks the board for its tools and calls them |
+| `intents.py`, `durations.py` | Questions answered without the model, lengths of time in words |
 | `weather.py` | `get_weather`, the only tool that runs on the server |
 | `texts.py` | Everything Tha says on its own, in both languages |
 | `config.py`, `db.py` | Settings and PostgreSQL |
@@ -69,7 +71,28 @@ The server opens and closes the dashboards on the board with `self.show_dashboar
 | Thanks, bye, or nothing understood | no change |
 | Anything else, or a request to close it | `none`, which closes it. The model can then open another one |
 
-The weather data (city, day, condition, temperatures, chance of rain, time of reading) goes in the `data` argument, as JSON text in Tha's language. Only the server fills it: the model does not see this argument. If the model calls `get_weather` and `show_dashboard` together, Open-Meteo is asked once.
+The weather data (city, day and date, condition, temperatures, chance of rain) goes in the `data` argument, as JSON text in Tha's language. `seconds` closes the dashboard by itself: 30 when it only goes with an answer ("che ore sono", "che tempo fa"), nothing when the user asks for the dashboard by name ("mostrami l'ora", "meteo dashboard") or opens it from the web page. Then it stays until the user closes it or asks something else. Only the server fills these two arguments: the model does not see them. If the model calls `get_weather` and `show_dashboard` together, Open-Meteo is asked once.
+
+## Board page
+
+The **Board** tab of the web page shows the state of a paired board, changes its volume and brightness, opens the weather and the clock, wakes it, puts it to sleep, stops a ringing timer, and sends it written questions. A written question skips only the speech recognition.
+
+The WebSocket is open only during a conversation, so the page reaches the board in another way:
+
+1. The board sends its data with `POST /xiaozhi/status` on port 8001, with its token.
+2. The server keeps the request waiting for up to 8 seconds, and answers as soon as the page has a command: `{"llm": "ok", "commands": {"volume": 30}}`.
+3. The board applies the commands and asks again.
+
+| Command | Value |
+|---|---|
+| `volume` | 0 to 100 |
+| `brightness` | 10 to 100 |
+| `wake`, `sleep`, `stop_ringing` | `true` |
+| `dashboard` | `name` (`meteo`, `orologio` or `none`) and, for the weather, `data`: the same as `show_dashboard`. Tha says nothing |
+
+A command or a text that the board does not pick up in 15 seconds is dropped. The page shows the board as not connected 25 seconds after its last request. All this is kept in memory, in `live.py`.
+
+`GET /xiaozhi/status`, without data and commands, still works for a board with an older firmware. Update the server before the board: the new firmware needs the `POST`.
 
 ## What is stored
 

@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import httpx
 import pytest
 
@@ -46,7 +49,7 @@ async def test_ok_response_is_a_dict(monkeypatch):
         "probabilita_pioggia": 40,
     }
     assert seen["url"].startswith("https://api.open-meteo.com/v1/forecast?")
-    assert "forecast_days=2" in seen["url"]
+    assert "forecast_days=1" in seen["url"]
     assert "timezone=auto" in seen["url"]
     assert "is_day" in seen["url"]
 
@@ -113,7 +116,7 @@ def two_day_forecast():
 
 async def test_tomorrow_uses_the_second_day(monkeypatch):
     patch_transport(monkeypatch, lambda request: httpx.Response(200, json=two_day_forecast()))
-    data = await weather.forecast("Napoli", 40.8, 14.2, tomorrow=True)
+    data = await weather.forecast("Napoli", 40.8, 14.2, 1)
     assert data == {
         "citta": "Napoli", "temperatura": None, "condizione": "Pioggia", "condizione_en": "Rain",
         "icona": "rain", "massima": 22, "minima": 9, "probabilita_pioggia": 80,
@@ -163,9 +166,9 @@ def test_board_data_english_today():
         "icona": "cloud", "massima": 16, "minima": 7, "probabilita_pioggia": 40,
     }
     result = weather.board_data(data, "en")
-    assert result.pop("read")
+    now = datetime.now(ZoneInfo("Europe/Rome"))
     assert result == {
-        "city": "Milano", "day": "Today", "text": "Overcast", "icon": "cloud",
+        "city": "Milano", "day": f"Today {now:%d/%m}", "text": "Overcast", "icon": "cloud",
         "temp": 12, "max": 16, "min": 7, "rain": 40,
     }
 
@@ -175,12 +178,18 @@ def test_board_data_italian_tomorrow_keeps_missing_values():
         "citta": "Roma", "temperatura": None, "condizione": "Pioggia", "condizione_en": "Rain",
         "icona": "rain", "massima": 23, "minima": 9, "probabilita_pioggia": None,
     }
-    result = weather.board_data(data, "it", tomorrow=True)
-    assert result.pop("read")
+    result = weather.board_data(data, "it", 1)
+    tomorrow = datetime.now(ZoneInfo("Europe/Rome")) + timedelta(days=1)
     assert result == {
-        "city": "Roma", "day": "Domani", "text": "Pioggia", "icon": "rain",
+        "city": "Roma", "day": f"Domani {tomorrow:%d/%m}", "text": "Pioggia", "icon": "rain",
         "temp": None, "max": 23, "min": 9, "rain": None,
     }
+
+
+def test_day_name():
+    when = datetime.now(ZoneInfo("Europe/Rome")) + timedelta(days=3)
+    assert weather.day_name(3, "en") == f"{when:%A %d/%m}"
+    assert weather.day_name(0, "it").startswith("Oggi ") and weather.day_name(1, "it").startswith("Domani ")
 
 
 async def test_geocode_returns_the_first_match(monkeypatch):

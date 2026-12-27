@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -111,10 +111,9 @@ async def geocode(name: str) -> tuple[str, float, float] | None:
     return r["name"], r["latitude"], r["longitude"]
 
 
-async def forecast(city: str, lat: float, lon: float, tomorrow: bool = False) -> dict:
-    """Today's conditions, or tomorrow's forecast (no current temperature for tomorrow).
+async def forecast(city: str, lat: float, lon: float, day: int = 0) -> dict:
+    """Today's conditions, or the forecast for `day` days from now (no current temperature there).
     Whole degrees here, so the model, the local answers and the board all give the same numbers."""
-    day = 1 if tomorrow else 0
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             resp = await client.get(URL, params={
@@ -122,20 +121,20 @@ async def forecast(city: str, lat: float, lon: float, tomorrow: bool = False) ->
                 "longitude": lon,
                 "current": "temperature_2m,weather_code,is_day",
                 "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
-                "forecast_days": 2,
+                "forecast_days": day + 1,
                 "timezone": "auto",
             })
             resp.raise_for_status()
             data = resp.json()
 
         current, daily = data["current"], data["daily"]
-        code = int(daily["weather_code"][day] if tomorrow else current["weather_code"])
+        code = int(daily["weather_code"][day] if day else current["weather_code"])
         return {
             "citta": city,
-            "temperatura": None if tomorrow else round(current["temperature_2m"]),
+            "temperatura": None if day else round(current["temperature_2m"]),
             "condizione": _CONDITIONS.get(code, "sconosciuta"),
             "condizione_en": _CONDITIONS_EN.get(code, "unknown"),
-            "icona": _icon(code, night=not tomorrow and current.get("is_day") == 0),
+            "icona": _icon(code, night=not day and current.get("is_day") == 0),
             "massima": round(daily["temperature_2m_max"][day]),
             "minima": round(daily["temperature_2m_min"][day]),
             "probabilita_pioggia": daily["precipitation_probability_max"][day],
@@ -149,14 +148,21 @@ async def saved_forecast() -> dict:
     return await forecast(*await location())
 
 
-def board_data(data: dict, language: str, tomorrow: bool = False) -> dict:
+def day_name(day: int, language: str) -> str:
+    """"Today 28/12", "Wednesday 30/12"."""
+    when = datetime.now(ZoneInfo("Europe/Rome")) + timedelta(days=day)
+    texts = TEXTS[language]
+    name = (texts["day_today"], texts["day_tomorrow"])[day] if day < 2 else texts["weekdays"][when.weekday()]
+    return f"{name} {when:%d/%m}"
+
+
+def board_data(data: dict, language: str, day: int = 0) -> dict:
     """A forecast as the board's weather dashboard wants it: words in Tha's language."""
     return {
         "city": data["citta"],
-        "day": TEXTS[language]["day_tomorrow" if tomorrow else "day_today"],
+        "day": day_name(day, language),
         "text": data["condizione_en" if language == "en" else "condizione"],
         "icon": data["icona"],
         "temp": data["temperatura"],
         "max": data["massima"], "min": data["minima"], "rain": data["probabilita_pioggia"],
-        "read": f"{datetime.now(ZoneInfo('Europe/Rome')):%d/%m %H:%M}",
     }

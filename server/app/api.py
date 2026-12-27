@@ -1,13 +1,15 @@
+import json
 import logging
 import math
 import re
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
-from app import boards, db, weather
+from app import boards, db, live, weather
 from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
 from app.config import LANGUAGES, get_language, get_llm_config, key_for
 from app.providers import PRESETS, normalize_url, summarize_usage
@@ -58,6 +60,34 @@ class ConnectionIn(BaseModel):
 
 class PairIn(BaseModel):
     code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class CommandIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    volume: StrictInt | None = Field(default=None, ge=0, le=100)
+    brightness: StrictInt | None = Field(default=None, ge=10, le=100)  # never black
+    wake: Literal[True] | None = None
+    sleep: Literal[True] | None = None
+    stop_ringing: Literal[True] | None = None
+    dashboard: Literal["meteo", "orologio", "none"] | None = None
+
+    @model_validator(mode="after")
+    def _one_key(self):
+        if all(value is None for value in self.model_dump().values()):
+            raise ValueError("no command")
+        return self
+
+
+class MessageIn(BaseModel):
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def _length(cls, text: str) -> str:
+        text = text.strip()
+        if not 1 <= len(text) <= 500:
+            raise ValueError("length")
+        return text
 
 
 def _invalid(fields: list[str]) -> ApiError:
@@ -270,7 +300,43 @@ async def devices() -> list[dict]:
 
 @router.get("/boards")
 async def list_boards() -> list[dict]:
-    return await db.list_boards()
+    return [{**board, "live": live.snapshot(board["id"])} for board in await db.list_boards()]
+
+
+async def _reachable(device_id: str) -> None:
+    board = await db.get_board(device_id)
+    if board is None:
+        raise ApiError(404, "not_found")
+    if board["token_hash"] is None or not live.online(device_id):
+        raise ApiError(409, "board_offline")
+
+
+@router.post("/boards/{device_id}/command", status_code=204)
+async def board_command(device_id: str, body: CommandIn) -> Response:
+    await _reachable(device_id)
+    commands = body.model_dump(exclude_none=True)
+    if body.dashboard:
+        commands["dashboard"] = {"name": body.dashboard}
+    if body.dashboard == "meteo":
+        try:
+            data = weather.board_data(await weather.saved_forecast(), await get_language())
+        except weather.WeatherUnavailable:
+            raise ApiError(503, "weather_unavailable")
+        commands["dashboard"]["data"] = json.dumps(data, ensure_ascii=False)  # as in the board's show_dashboard tool
+    live.queue(device_id, commands)
+    return Response(status_code=204)
+
+
+@router.post("/boards/{device_id}/message", status_code=204)
+async def board_message(device_id: str, body: MessageIn) -> Response:
+    await _reachable(device_id)
+    session = live.session_of(device_id)
+    if session is not None:
+        await session.ask(body.text)
+    else:  # the board is asleep: it takes the text on its next `listen start`
+        live.put_text(device_id, body.text)
+        live.queue(device_id, {"wake": True})
+    return Response(status_code=204)
 
 
 @router.post("/boards")

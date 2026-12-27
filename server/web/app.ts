@@ -63,11 +63,31 @@ interface Device {
   last_seen: string;
 }
 
+interface BoardLive {
+  volume: number;
+  brightness: number;
+  battery: number | null;
+  rssi: number | null;
+  firmware: string;
+  timer: number | null; // seconds left; 0 = time is over; null = no timer
+  ringing: boolean;
+  awake: boolean;
+}
+
 interface Board {
   id: string;
   created_at: string;
   last_seen: string | null;
+  live: BoardLive | null; // null = not connected
 }
+
+type Command =
+  | { volume: number }
+  | { brightness: number }
+  | { wake: true }
+  | { sleep: true }
+  | { stop_ringing: true }
+  | { dashboard: 'meteo' | 'orologio' | 'none' };
 
 interface Turn {
   id: number;
@@ -102,7 +122,7 @@ interface Usage {
 
 // ---- Page types and constants ----------------------------------------
 
-type Tab = 'status' | 'settings' | 'history' | 'usage';
+type Tab = 'status' | 'board' | 'settings' | 'history' | 'usage';
 type Kind = 'ok' | 'warning' | 'failed' | 'info';
 type Message = [kind: Kind | '', text: string]; // no kind: plain text
 
@@ -110,6 +130,18 @@ type Message = [kind: Kind | '', text: string]; // no kind: plain text
 interface Elements {
   'api-key': HTMLInputElement;
   'base-url': HTMLInputElement;
+  'board-brightness': HTMLInputElement;
+  'board-clock': HTMLButtonElement;
+  'board-close': HTMLButtonElement;
+  'board-open-settings': HTMLButtonElement;
+  'board-select': HTMLSelectElement;
+  'board-send': HTMLButtonElement;
+  'board-sleep': HTMLButtonElement;
+  'board-stop': HTMLButtonElement;
+  'board-text': HTMLInputElement;
+  'board-volume': HTMLInputElement;
+  'board-wake': HTMLButtonElement;
+  'board-weather': HTMLButtonElement;
   'boards-heading': HTMLHeadingElement;
   'city-query': HTMLInputElement;
   'city-search': HTMLButtonElement;
@@ -131,7 +163,7 @@ interface Elements {
   'test-connection': HTMLButtonElement;
 }
 
-const TABS: Tab[] = ['status', 'settings', 'history', 'usage'];
+const TABS: Tab[] = ['status', 'board', 'settings', 'history', 'usage'];
 const ICONS: Record<Kind, string> = { ok: '✓', warning: '⚠', failed: '✕', info: 'i' };
 const MESSAGES: Record<string, string> = {
   wrong_password: 'Wrong password',
@@ -141,6 +173,8 @@ const MESSAGES: Record<string, string> = {
   db_unavailable: 'The database is not reachable.',
   city_search_unavailable: 'City search is not available right now.',
   invalid_input: 'Some fields are not valid.',
+  board_offline: 'The board is not connected. Check that it is on.',
+  weather_unavailable: 'The weather is not available right now.',
 };
 const CONNECTION_TEXT: Record<ConnectionResult['result'], string> = {
   ok: 'Connection works',
@@ -244,6 +278,12 @@ function say(el: HTMLElement, kind: Kind | '', text: string) {
   el.replaceChildren(icon, document.createTextNode(' ' + text));
 }
 
+// Same as say(), but a repeated text is not written again: a live region would announce it every poll.
+function sayChanged(el: HTMLElement, kind: Kind | '', text: string) {
+  const shown = kind ? ICONS[kind] + ' ' + text : text;
+  if (el.textContent !== shown) say(el, kind, text);
+}
+
 // Text behind the info icon next to a label. No text, no icon.
 function setInfo(name: 'model' | 'key', text: string) {
   $(name + '-tip').textContent = text;
@@ -330,6 +370,7 @@ function showView(name: 'boot' | 'login' | 'app') {
 
 function showLogin(notice: string) {
   state.signedIn = false;
+  stopBoardPolling();
   $('login-password').value = '';
   $('api-key').value = '';
   say($('login-error'), '', '');
@@ -383,11 +424,13 @@ function openTab(name: Tab, { push = true, focus = false } = {}) {
   }
   if (focus) $('tab-' + name).focus();
   say($('app-message'), '', '');
+  if (name !== 'board') stopBoardPolling();
   loaders[name]();
 }
 
 const loaders: Record<Tab, () => void> = {
   status: () => loadStatus(),
+  board: () => pollBoard(),
   // Keep unsaved form edits: the form is not refilled while it is dirty.
   settings: () => {
     loadBoards();
@@ -912,6 +955,182 @@ async function testConnection() {
   }
 }
 
+// ---- Board -------------------------------------------------------------
+
+type Slider = 'volume' | 'brightness';
+
+const BOARD_POLL_MS = 2000;
+const SLIDER_HOLD_MS = 4000; // after a change, incoming data does not move that slider
+const SLIDERS: Record<Slider, { input: 'board-volume' | 'board-brightness'; out: string }> = {
+  volume: { input: 'board-volume', out: 'board-volume-out' },
+  brightness: { input: 'board-brightness', out: 'board-brightness-out' },
+};
+const holds: Record<Slider, { dragging: boolean; at: number }> = {
+  volume: { dragging: false, at: 0 },
+  brightness: { dragging: false, at: 0 },
+};
+let boardSelected: string | null = null;
+let boardIds = ''; // ids in the select: rebuilt only when they change, so an open select keeps its state
+let boardTurnKey = ''; // board and turn last drawn: the exchange is redrawn only when it changes
+let boardSending = false;
+let boardPollFailed = false;
+let boardTimer: number | undefined;
+
+function boardActive() {
+  return state.signedIn && !document.hidden && !$('panel-board').hidden;
+}
+
+// Drops a request in flight too: its answer would be stale.
+function stopBoardPolling() {
+  clearTimeout(boardTimer);
+  ticket('board');
+}
+
+// The next poll is scheduled only after this one ends, so requests never pile up.
+async function pollBoard() {
+  clearTimeout(boardTimer);
+  if (!boardActive()) return;
+  const current = ticket('board');
+  try {
+    const boards = await api<Board[]>('GET', '/api/boards');
+    if (!current()) return;
+    renderBoardList(boards);
+    const board = boards.find((b) => b.id === boardSelected);
+    if (board) {
+      renderBoard(board);
+      const data = await api<History>('GET', '/api/history?device=' + encodeURIComponent(board.id) + '&limit=1');
+      if (!current()) return;
+      renderExchange(board.id, Array.isArray(data.turns) && data.turns.length > 0 ? data.turns[0] : null);
+    }
+    if (boardPollFailed) {
+      boardPollFailed = false;
+      sayChanged($('board-message'), '', '');
+    }
+  } catch (err) {
+    if (current()) {
+      boardPollFailed = true;
+      sayChanged($('board-message'), 'failed', errorText(err));
+    }
+  } finally {
+    if (current() && boardActive()) boardTimer = window.setTimeout(pollBoard, BOARD_POLL_MS);
+  }
+}
+
+function renderBoardList(boards: Board[]) {
+  const ids = boards.map((b) => b.id).join('\n');
+  const sel = $('board-select');
+  if (ids !== boardIds) {
+    boardIds = ids;
+    sel.replaceChildren(
+      ...boards.map((b) => {
+        const o = make('option', b.id);
+        o.value = b.id;
+        return o;
+      }),
+    );
+  }
+  if (!boards.some((b) => b.id === boardSelected)) boardSelected = boards.length ? boards[0].id : null;
+  if (sel.value !== (boardSelected ?? '')) sel.value = boardSelected ?? '';
+  $('board-field').hidden = boards.length < 2; // one board: nothing to choose
+  $('board-empty').hidden = boards.length > 0;
+  $('board-body').hidden = boards.length === 0;
+}
+
+function wifiText(rssi: number | null) {
+  if (rssi === null) return '—';
+  const level = rssi >= -60 ? 'Strong' : rssi >= -75 ? 'Good' : 'Weak';
+  return level + ' (' + rssi + ' dBm)';
+}
+
+function timerText(live: BoardLive | null) {
+  if (!live) return '—';
+  if (live.ringing) return 'Ringing';
+  if (live.timer === null) return 'None';
+  if (live.timer === 0) return 'Time is over';
+  const m = Math.floor(live.timer / 60);
+  const s = String(live.timer % 60).padStart(2, '0');
+  return m + ':' + s + ' left';
+}
+
+function sliderHeld(name: Slider) {
+  const h = holds[name];
+  return h.dragging || Date.now() - h.at < SLIDER_HOLD_MS;
+}
+
+function showOutput(name: Slider) {
+  $(SLIDERS[name].out).textContent = $(SLIDERS[name].input).value + '%';
+}
+
+function renderBoard(board: Board) {
+  const live = board.live;
+  say($('board-connection'), live ? 'ok' : 'failed', live ? 'Connected' : 'Not connected');
+  say($('board-tha'), '', live ? (live.awake ? 'In a conversation' : 'Asleep') : '—');
+  say($('board-battery'), '', live && live.battery !== null ? live.battery + '%' : '—');
+  say($('board-wifi'), '', wifiText(live ? live.rssi : null));
+  say($('board-firmware'), '', live ? live.firmware || '—' : '—');
+  say($('board-timer'), '', timerText(live));
+
+  for (const name of ['volume', 'brightness'] as const) {
+    if (live && !sliderHeld(name)) $(SLIDERS[name].input).value = String(live[name]);
+    showOutput(name);
+  }
+  const off = live === null;
+  $('board-volume').disabled = off;
+  $('board-brightness').disabled = off;
+  $('board-wake').disabled = !live || live.awake;
+  $('board-sleep').disabled = off;
+  $('board-weather').disabled = off;
+  $('board-clock').disabled = off;
+  $('board-close').disabled = off;
+  $('board-stop').disabled = !live || !live.ringing;
+  $('board-offline').hidden = !off;
+  $('board-text').disabled = off;
+  $('board-send').disabled = off || boardSending;
+}
+
+function renderExchange(boardId: string, turn: Turn | null) {
+  const key = turn ? boardId + ':' + turn.id : '';
+  if (key === boardTurnKey) return;
+  boardTurnKey = key;
+  $('board-exchange').hidden = !turn;
+  $('board-turn').replaceChildren(...(turn ? [turnView(turn)] : []));
+}
+
+// The board that was selected when the call started: an error for another board is not shown.
+async function sendCommand(cmd: Command) {
+  const id = boardSelected;
+  if (!id) return;
+  try {
+    await api('POST', '/api/boards/' + encodeURIComponent(id) + '/command', cmd);
+    sayChanged($('board-message'), '', '');
+  } catch (err) {
+    if (id === boardSelected) sayChanged($('board-message'), 'failed', errorText(err));
+  }
+}
+
+async function sendMessage(ev: SubmitEvent) {
+  ev.preventDefault();
+  const input = $('board-text');
+  const text = input.value.trim();
+  const id = boardSelected;
+  if (!text || !id) return;
+  const btn = $('board-send');
+  boardSending = true;
+  busy(btn, true);
+  say($('board-send-error'), '', '');
+  input.value = ''; // before the request: what is typed meanwhile belongs to the next message
+  input.focus();
+  try {
+    await api('POST', '/api/boards/' + encodeURIComponent(id) + '/message', { text });
+  } catch (err) {
+    if (!input.value) input.value = text;
+    if (id === boardSelected) say($('board-send-error'), 'failed', errorText(err));
+  } finally {
+    boardSending = false;
+    busy(btn, false);
+  }
+}
+
 // ---- History -----------------------------------------------------------
 
 function formatJson(value: string | null) {
@@ -1189,5 +1408,46 @@ $('history-more').addEventListener('click', () => {
 
 $('pair-form').addEventListener('submit', pairBoard);
 $('pair-code').addEventListener('input', () => setPairError(''));
+
+$('board-open-settings').addEventListener('click', () => openTab('settings', { push: true }));
+$('board-select').addEventListener('change', () => {
+  boardSelected = $('board-select').value;
+  holds.volume.at = 0; // the slider held for the previous board is not held for this one
+  holds.brightness.at = 0;
+  pollBoard();
+});
+for (const name of ['volume', 'brightness'] as const) {
+  const input = $(SLIDERS[name].input);
+  input.addEventListener('pointerdown', () => {
+    holds[name].dragging = true;
+  });
+  input.addEventListener('input', () => {
+    holds[name].at = Date.now();
+    showOutput(name);
+  });
+  input.addEventListener('change', () => {
+    holds[name].at = Date.now();
+    const value = Number(input.value);
+    sendCommand(name === 'volume' ? { volume: value } : { brightness: value });
+  });
+}
+const releaseSliders = () => {
+  holds.volume.dragging = false;
+  holds.brightness.dragging = false;
+};
+window.addEventListener('pointerup', releaseSliders);
+window.addEventListener('pointercancel', releaseSliders);
+$('board-wake').addEventListener('click', () => sendCommand({ wake: true }));
+$('board-sleep').addEventListener('click', () => sendCommand({ sleep: true }));
+$('board-stop').addEventListener('click', () => sendCommand({ stop_ringing: true }));
+$('board-weather').addEventListener('click', () => sendCommand({ dashboard: 'meteo' }));
+$('board-clock').addEventListener('click', () => sendCommand({ dashboard: 'orologio' }));
+$('board-close').addEventListener('click', () => sendCommand({ dashboard: 'none' }));
+$('board-form').addEventListener('submit', sendMessage);
+// Back to the tab, or back to the page after it was hidden: polling restarts; hidden: it stops.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopBoardPolling();
+  else pollBoard();
+});
 
 boot();

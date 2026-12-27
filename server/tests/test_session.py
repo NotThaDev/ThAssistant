@@ -3,6 +3,8 @@ import asyncio
 import json
 import threading
 import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -10,7 +12,7 @@ import pytest_asyncio
 import uvicorn
 import websockets
 
-from app import db, llm, session, stt, tts, weather
+from app import db, live, llm, main, session, stt, tts, weather
 from app.audio import OpusEncoder
 from app.config import settings
 from app.main import app
@@ -494,10 +496,10 @@ async def test_local_commands_skip_the_model(url, fakes, monkeypatch):
 
 
 def fake_forecast(calls=None):
-    async def forecast(city, lat, lon, tomorrow=False):
+    async def forecast(city, lat, lon, day=0):
         if calls is not None:
-            calls.append((city, tomorrow))
-        return {"citta": city, "temperatura": None if tomorrow else 18, "condizione": "Sereno",
+            calls.append((city, day))
+        return {"citta": city, "temperatura": None if day else 18, "condizione": "Sereno",
                 "condizione_en": "Clear", "icona": "sun",
                 "massima": 21, "minima": 12, "probabilita_pioggia": 10}
     return forecast
@@ -623,6 +625,9 @@ async def test_local_weather_opens_the_meteo_dashboard(url, fakes, monkeypatch):
     assert name == SHOW and args["name"] == "meteo"
     data = json.loads(args["data"])
     assert (data["city"], data["icon"], data["temp"]) == ("Roma", "sun", 18)
+    assert args["seconds"] == 30
+    await say_and_wait_for_device(c, fakes, "mostrami il meteo", calls)
+    assert calls[-1][1]["name"] == "meteo" and "seconds" not in calls[-1][1]
     await c.ws.close()
 
 
@@ -636,7 +641,19 @@ async def test_tomorrow_weather_for_another_city_sends_that_city(url, fakes, mon
     c = await connect(url, mcp=True)
     await say_and_wait_for_device(c, fakes, "what's the weather in Milan tomorrow", calls)
     data = json.loads(calls[0][1]["data"])
-    assert data["city"] == "Milano" and data["day"] == "Tomorrow" and data["temp"] is None
+    assert data["city"] == "Milano" and data["day"].startswith("Tomorrow ") and data["temp"] is None
+    await c.ws.close()
+
+
+async def test_weather_of_a_date_is_answered_without_the_model(url, fakes, monkeypatch):
+    forecasts, calls = [], []
+    monkeypatch.setattr(weather, "forecast", fake_forecast(forecasts))
+    day = datetime.now(ZoneInfo("Europe/Rome")) + timedelta(days=3)
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, f"che tempo porta il {day.day}", calls)
+    assert forecasts == [("Roma", 3)]
+    assert json.loads(calls[0][1]["data"])["day"] == f"{day:%A %d/%m}"
+    assert " ".join(c.sentences()).startswith(f"{day:%A %d} in Roma: Clear, high 21")
     await c.ws.close()
 
 
@@ -655,9 +672,37 @@ async def test_failing_local_weather_only_closes_the_dashboard(url, fakes, monke
 async def test_local_dashboard_commands(url, fakes):
     calls = []
     c = await connect(url, mcp=True)
-    for text, name in [("che ore sono", "orologio"), ("chiudi il meteo", "none"), ("mostra il timer", "timer")]:
+    for text, args in [
+        ("che ore sono", {"name": "orologio", "seconds": 30}),  # goes with the answer: closes by itself
+        ("mostrami l'ora", {"name": "orologio"}),  # asked for by name: stays open
+        ("chiudi il meteo", {"name": "none"}), ("mostra il timer", {"name": "timer"}),
+    ]:
         await say_and_wait_for_device(c, fakes, text, calls)
-        assert calls[-1] == (SHOW, {"name": name}), text
+        assert calls[-1] == (SHOW, args), text
+    await c.ws.close()
+
+
+@pytest.mark.parametrize("text, tool, args, answer, said", [
+    ("set a timer for ten minutes", "self.set_timer", {"seconds": 600}, "ok", "Timer set for 10 minutes."),
+    ("set a timer for ten minutes", "self.set_timer", {"seconds": 600},
+     "Errore: A timer is already running: 90 seconds left.",
+     "A timer is already running, 1 minute and 30 seconds left."),
+    ("ferma il timer", "self.cancel_timer", {}, "ok", "Timer cancelled."),
+    ("ferma il timer", "self.cancel_timer", {}, "Errore: No timer is running.", "No timer is running."),
+    ("ferma il timer", "self.cancel_timer", {}, "Errore: timeout", TEXTS["en"]["generic_error"]),
+])
+async def test_timer_commands_skip_the_model(url, fakes, monkeypatch, text, tool, args, answer, said):
+    calls = []
+
+    async def call(self, name, args):
+        calls.append((name, args))
+        return answer
+
+    monkeypatch.setattr(McpClient, "call", call)
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, text, [], names=(*BOARD, "self.cancel_timer"))
+    assert calls == [(tool.replace(".", "_"), args)]
+    assert " ".join(c.sentences()) == said
     await c.ws.close()
 
 
@@ -697,7 +742,7 @@ async def test_get_weather_and_show_dashboard_in_one_turn_share_one_forecast(url
 
     async def run_turn(config, history, text, tools, call_tool, on_usage, language):
         await asyncio.gather(call_tool("get_weather", {}),
-                             call_tool("self_show_dashboard", {"name": "meteo", "data": "x"}))
+                             call_tool("self_show_dashboard", {"name": "meteo", "data": "x", "seconds": 5}))
         return [{"role": "user", "content": text}, {"role": "assistant", "content": "ok"}]
 
     monkeypatch.setattr(llm, "run_turn", run_turn)
@@ -708,6 +753,7 @@ async def test_get_weather_and_show_dashboard_in_one_turn_share_one_forecast(url
     meteo = [args for name, args in calls if name == SHOW and args.get("name") == "meteo"]
     assert len(meteo) == 2
     assert all(json.loads(args["data"])["city"] == "Roma" for args in meteo)
+    assert [args.get("seconds") for args in meteo] == [30, None]  # get_weather only goes with the answer
     await c.ws.close()
 
 
@@ -735,7 +781,7 @@ async def test_model_weather_failure_never_opens_the_meteo_dashboard(url, fakes,
 async def test_model_sees_show_dashboard_without_data(url, fakes, monkeypatch):
     show = {"name": SHOW, "inputSchema": {"type": "object", "required": ["name", "data"], "properties": {
         "name": {"type": "string", "enum": ["meteo", "orologio", "timer", "none"]},
-        "data": {"type": "string"}}}}
+        "data": {"type": "string"}, "seconds": {"type": "integer"}}}}
     seen = []
 
     async def run_turn(config, history, text, tools, call_tool, on_usage, language):
@@ -746,7 +792,7 @@ async def test_model_sees_show_dashboard_without_data(url, fakes, monkeypatch):
     c = await connect(url, mcp=True)
     await say_and_wait_for_device(c, fakes, "raccontami una storia", [], names=(show,))
     params = next(t["function"]["parameters"] for t in seen if t["function"]["name"] == "self_show_dashboard")
-    assert "data" not in params["properties"] and "name" in params["properties"]
+    assert list(params["properties"]) == ["name"]
     assert seen[-1] == weather.TOOL
     await c.ws.close()
 
@@ -772,4 +818,124 @@ async def test_board_that_never_answers_tools_call_still_answers(url, fakes, mon
         elif isinstance(m, dict) and m.get("state") == "stop":
             break
     assert TEXTS["en"]["closed"] in c.sentences()
+    await c.ws.close()
+
+
+class Registered(session.Session):
+    """The board's route registers its session; the test app's route does not, so the test does it here."""
+
+    async def run(self):
+        live.register(self.device_id, self)
+        try:
+            await super().run()
+        finally:
+            live.unregister(self.device_id, self)
+
+
+@pytest.fixture
+def registered(monkeypatch):
+    monkeypatch.setattr(main, "Session", Registered)
+    yield
+    live._devices.clear()
+
+
+async def test_text_while_listening_skips_stt(url, fakes, registered):
+    fakes.text = "altro"
+    c = await connect(url)
+    await c.listen()
+    await live.session_of("dev").ask("raccontami una storia")
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_text_while_speaking_cuts_and_waits_for_listen_start(url, fakes, registered):
+    fakes.seconds = 2
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until_audio()
+    await live.session_of("dev").ask("raccontami una storia")
+    await c.until("tts", "stop")
+    assert "wake" in live._devices["dev"].commands
+    await c.listen()
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.ws.close()
+
+
+async def test_text_while_thinking_replaces_the_turn(url, fakes, registered, monkeypatch):
+    gate = asyncio.Event()
+
+    async def slow(audio):
+        await gate.wait()
+        return "primo"
+
+    monkeypatch.setattr(stt, "transcribe", slow)
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    assert (await c.until("llm"))["emotion"] == "thinking"
+    await live.session_of("dev").ask("secondo")
+    assert (await c.until("stt"))["text"] == "secondo"
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_text_between_turns_waits_for_listen_start(url, fakes, registered):
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    await asyncio.sleep(0.05)  # the pipeline ends a moment after its last `tts stop`
+    await live.session_of("dev").ask("raccontami una storia")
+    assert await c.drain(0.2) == []
+    await c.listen()
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.ws.close()
+
+
+async def test_text_with_missing_key_is_answered_by_the_turn(url, fakes, registered, monkeypatch):
+    monkeypatch.setattr(settings, "llm_api_key", None)
+    c = await connect(url)
+    await live.session_of("dev").ask("raccontami una storia")
+    await c.listen()
+    assert (await c.until("alert"))["emotion"] == "error"
+    await c.until("tts", "stop")
+    assert not any(isinstance(m, dict) and m["type"] == "stt" for _, m in c.log)
+    await c.ws.close()
+
+
+async def test_abort_keeps_the_text_for_the_next_listen_start(url, fakes, registered):
+    fakes.seconds = 2
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until_audio()
+    await live.session_of("dev").ask("raccontami una storia")
+    await c.until("tts", "stop")
+    await c.send(type="abort")
+    await c.until("tts", "stop")
+    await c.listen()
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.ws.close()
+
+
+async def test_manual_mode_takes_the_text_on_its_listen_start(url, fakes, registered):
+    c = await connect(url)
+    await live.session_of("dev").ask("raccontami una storia")
+    await c.listen(mode="manual")
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_realtime_text_cuts_the_answer_without_a_listen_start(url, fakes, registered):
+    fakes.seconds = 2
+    c = await connect(url)
+    await c.listen(mode="realtime")
+    await c.say()
+    await c.until_audio()
+    await live.session_of("dev").ask("raccontami una storia")
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.until("tts", "stop")
     await c.ws.close()

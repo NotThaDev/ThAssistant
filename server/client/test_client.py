@@ -27,8 +27,11 @@ TURN_TIMEOUT = 60
 SPEECH_LEVEL = 500  # int16 amplitude below this counts as silence when timing the answer
 
 
+OPTIONAL = {("self.show_dashboard", "data"), ("self.show_dashboard", "seconds")}
+
+
 def _tool(name: str, description: str, /, **props) -> dict:
-    schema = {"type": "object", "properties": props, "required": [p for p in props if p != "data"]}
+    schema = {"type": "object", "properties": props, "required": [p for p in props if (name, p) not in OPTIONAL]}
     return {"name": name, "description": description, "inputSchema": schema}
 
 
@@ -36,7 +39,8 @@ TOOLS = [
     _tool("self.show_face", "Show an emotion on the face.", emotion={"type": "string"}),
     _tool("self.show_dashboard", "Show a dashboard on the screen.",
           name={"type": "string", "enum": ["meteo", "orologio", "timer", "none"]},
-          data={"type": "string", "description": "Filled by the server."}),
+          data={"type": "string", "description": "Filled by the server."},
+          seconds={"type": "integer", "description": "Filled by the server."}),
     _tool("self.set_timer", "Start a countdown timer.", seconds={"type": "integer"}),
     _tool("self.cancel_timer", "Cancel the running timer."),
 ]

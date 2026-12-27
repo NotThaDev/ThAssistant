@@ -111,16 +111,27 @@ p {
   flex: 1 1 auto;
 }
 
+/* Five tabs must fit 320 px: content width, spread out; full width from 560 px */
 .tablist {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, auto);
+  justify-content: space-between;
   margin-top: 16px;
   border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 560px) {
+  .tablist {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    justify-content: stretch;
+  }
 }
 
 [role="tab"] {
   min-height: 44px;
   padding: 0 4px;
+  font-size: 0.9rem;
+  white-space: nowrap;
   background: none;
   color: var(--text);
   border: 0;
@@ -391,6 +402,19 @@ button:disabled {
 .board-id {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* Board: sliders keep the 44 px target, the value sits at the right of the label */
+input[type="range"] {
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--accent);
+}
+
+output {
+  margin-left: auto;
+  font-weight: 600;
 }
 
 /* Status */

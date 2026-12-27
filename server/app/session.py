@@ -3,6 +3,7 @@ import asyncio
 import copy
 import json
 import logging
+import re
 import time
 import uuid
 from datetime import datetime
@@ -10,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app import db, intents, llm, providers, stt, tts, weather
+from app import db, durations, intents, live, llm, providers, stt, tts, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
 from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
 from app.mcp import McpClient
@@ -22,6 +23,7 @@ HELLO_TIMEOUT = 10
 IDLE_SECONDS = 60
 IDLE_POLL = 1.0
 FRAME_SECONDS = 0.06
+VIEW_SECONDS = 30  # a dashboard that only goes with an answer; one asked for by name stays open
 LEAD_FRAMES = 5  # the board queue holds 20
 NEVER_MS = 3_600_000  # manual mode: silence never ends the utterance, only the 30 s cap does
 HISTORY_LIMIT = 6  # messages sent to the model: enough for the follow-up questions, few tokens
@@ -42,6 +44,8 @@ class Session:
         self.decoder = OpusDecoder()
         self.encoder = OpusEncoder()
         self.send_lock = asyncio.Lock()
+        self.turn_lock = asyncio.Lock()  # listen start, abort and ask: one at a time
+        self.heard_listen_start = False
         self.pipeline: asyncio.Task | None = None
         self.mcp: McpClient | None = None
         self.mcp_task: asyncio.Task | None = None
@@ -182,33 +186,57 @@ class Session:
         elif kind == "listen" and state == "detect":
             log.info("device=%s wake word detected", self.device_id)
         elif kind == "abort":
-            stops = self.stops
-            await self._cancel_pipeline()
-            if self.stops == stops:  # exactly one `tts stop` per abort
-                await self._stop_tts()
+            async with self.turn_lock:
+                stops = self.stops
+                await self._cancel_pipeline()
+                if self.stops == stops:  # exactly one `tts stop` per abort
+                    await self._stop_tts()
         else:
             log.warning("ignored message type=%r state=%r", kind, state)
 
     async def _on_listen_start(self, mode: str | None) -> None:
-        await self._cancel_pipeline()
-        self.language = await get_language()
-        self.mode = mode if mode in ("auto", "manual", "realtime") else "auto"
-        self.listen()
-        try:
-            missing = not (await get_llm_config()).api_key
-        except Exception:
-            log.exception("cannot read the LLM configuration")  # the turn itself will report it
-            return
-        if missing:
-            self.error = llm.MissingKey()
-        elif isinstance(self.error, llm.MissingKey):
-            self.error = None
-        if self.error:
-            await self.send_alert()
-        if missing and not self.said_missing_key:
-            self.said_missing_key = True
-            self.listening = False  # the board stops recording while it speaks
-            self.pipeline = asyncio.create_task(self._speak(self._text(self.error.code)))
+        async with self.turn_lock:
+            self.heard_listen_start = True
+            await self._cancel_pipeline()
+            self.language = await get_language()
+            self.mode = mode if mode in ("auto", "manual", "realtime") else "auto"
+            self.listen()
+            try:
+                missing = not (await get_llm_config()).api_key
+            except Exception:
+                log.exception("cannot read the LLM configuration")  # the turn itself will report it
+                missing = None
+            else:
+                if missing:
+                    self.error = llm.MissingKey()
+                elif isinstance(self.error, llm.MissingKey):
+                    self.error = None
+                if self.error:
+                    await self.send_alert()
+            text = live.take_text(self.device_id)
+            if text:  # a text written on the web page answers this listen start; the turn says a missing key
+                self.listening = False
+                self.pipeline = asyncio.create_task(self._run_turn(text=text))
+                return
+            if missing and not self.said_missing_key:
+                self.said_missing_key = True
+                self.listening = False  # the board stops recording while it speaks
+                self.pipeline = asyncio.create_task(self._speak(self._text(self.error.code)))
+
+    async def ask(self, text: str) -> None:
+        """A written question: it skips speech recognition only. Never waits for the turn itself."""
+        async with self.turn_lock:
+            running = self.pipeline is not None and not self.pipeline.done()
+            if (self.mode == "realtime" and self.heard_listen_start) or self.listening or (
+                    running and not self.tts_open):
+                await self._cancel_pipeline()
+                self.listening = False
+                self.pipeline = asyncio.create_task(self._run_turn(text=text))
+                return
+            # Speaking, or the board is between two turns: the board takes the text on its next `listen start`.
+            live.put_text(self.device_id, text)  # before the cancel: its `listen start` must find it
+            await self._cancel_pipeline()  # cuts the answer, the board answers with `listen start`
+            live.queue(self.device_id, {"wake": True})  # the board wakes only if it is idle
 
     async def _on_audio(self, packet: bytes) -> None:
         if not self.listening:
@@ -231,11 +259,11 @@ class Session:
 
     # --- pipeline
 
-    async def _run_turn(self, audio) -> None:
+    async def _run_turn(self, audio=None, text=None) -> None:
         self.turn = {"end": time.monotonic()}
         await self.send_json({"type": "llm", "emotion": "thinking"})
         try:
-            await self._answer(audio)
+            await self._answer(audio, text)
         except llm.LLMError as err:
             await self._fail(err)
         except Exception:
@@ -263,11 +291,12 @@ class Session:
             self.said_missing_key = True
         await self._speak(self._text(err.code))
 
-    async def _answer(self, audio) -> None:
+    async def _answer(self, audio=None, text=None) -> None:
         self.language = await get_language()
-        started = time.monotonic()
-        text = await stt.transcribe(audio)
-        self.turn["stt"] = time.monotonic() - started
+        if text is None:
+            started = time.monotonic()
+            text = await stt.transcribe(audio)
+            self.turn["stt"] = time.monotonic() - started
         if not text:
             await self.send_json({"type": "llm", "emotion": "neutral"})
             if self.mode != "manual":
@@ -292,12 +321,13 @@ class Session:
                     data = await self._forecast()
                 except weather.WeatherUnavailable:
                     return "Errore: meteo non disponibile"
-                shown = await self._show("meteo", weather.board_data(data, self.language))
+                shown = await self._show("meteo", weather.board_data(data, self.language), None if is_show else VIEW_SECONDS)
                 return shown if is_show else json.dumps(data, ensure_ascii=False)
             if self.mcp is None:
                 return "Errore: strumento sconosciuto"
             if is_show:
                 args.pop("data", None)
+                args.pop("seconds", None)
             return await self.mcp.call(name, args)
 
         async def on_usage(usage: llm.Usage) -> None:
@@ -316,7 +346,7 @@ class Session:
         await self._speak(new[-1]["content"])
 
     async def _weather_reply(self, intent: intents.Intent) -> str:
-        if intent.day == "unsupported":
+        if intent.day == intents.UNSUPPORTED_DAY:
             await self._show("none")
             return self._text("weather_days")
         try:
@@ -329,18 +359,22 @@ class Session:
                     await self._show("none")
                     return self._text("weather_city").format(city=intent.city)
             city, lat, lon = found
-            data = await weather.forecast(city, lat, lon, tomorrow=intent.day == "tomorrow")
+            data = await weather.forecast(city, lat, lon, intent.day)
         except Exception:  # network, bad body: the same local sentence for any of them
             log.warning("weather lookup failed", exc_info=True)
             await self._show("none")
             return self._text("weather_error")
-        await self._show("meteo", weather.board_data(data, self.language, tomorrow=intent.day == "tomorrow"))
+        await self._show("meteo", weather.board_data(data, self.language, intent.day),
+                         None if intent.by_name else VIEW_SECONDS)
         values = dict(
             city=data["citta"], cond=data["condizione_en" if self.language == "en" else "condizione"],
             max=data["massima"], min=data["minima"], rain=data["probabilita_pioggia"],
         )
-        if intent.day == "tomorrow":
+        if intent.day == 1:
             return self._text("weather_tomorrow").format(**values)
+        if intent.day:
+            day = weather.day_name(intent.day, self.language).split("/")[0]  # "Wednesday 30": the month is not spoken
+            return self._text("weather_day").format(day=day, **values)
         return self._text("weather").format(temp=data["temperatura"], **values)
 
     async def _answer_locally(self, text: str, intent: intents.Intent) -> None:
@@ -354,13 +388,15 @@ class Session:
 
     async def _local_reply(self, intent: intents.Intent) -> str:
         if intent.kind == "time":
-            await self._show("orologio")
+            await self._show("orologio", seconds=None if intent.by_name else VIEW_SECONDS)
             return self._text("time").format(time=f"{datetime.now(ZoneInfo('Europe/Rome')):%H:%M}")
         if intent.kind == "weather":
             return await self._weather_reply(intent)
         if intent.kind == "timer":
             out = await self._show("timer")
             return self._text("no_timer" if out.startswith("Errore") else "timer_shown")
+        if intent.kind in ("set_timer", "cancel_timer"):
+            return await self._timer_reply(intent)
         if intent.kind == "close":
             await self._show("none")
             return self._text("closed")
@@ -378,20 +414,38 @@ class Session:
             return self._text("generic_error")
         return self._text(self._farewell(intent.kind))
 
-    async def _show(self, name: str, data: dict | None = None) -> str:
-        """Open a dashboard on the board, "none" closes it. The spoken answer never depends on the result."""
-        if self.mcp_task:
-            await asyncio.wait([self.mcp_task])  # wait() never cancels the awaited task
-        tool = self.mcp.find("self.show_dashboard") if self.mcp else None
-        if tool is None:
-            return "Errore: strumento sconosciuto"
+    async def _show(self, name: str, data: dict | None = None, seconds: int | None = None) -> str:
+        """Open a dashboard on the board, "none" closes it, `seconds` closes it later. The spoken answer never depends on the result."""
         args = {"name": name}
         if data is not None:
             args["data"] = json.dumps(data, ensure_ascii=False)
-        out = await self.mcp.call(tool, args)
+        if seconds is not None:
+            args["seconds"] = seconds
+        out = await self._call_board("self.show_dashboard", args)
         if out.startswith("Errore"):
             log.warning("device=%s dashboard %s not shown", self.device_id, name)
         return out
+
+    async def _call_board(self, name: str, args: dict) -> str:
+        if self.mcp_task:
+            await asyncio.wait([self.mcp_task])  # wait() never cancels the awaited task
+        tool = self.mcp.find(name) if self.mcp else None
+        return await self.mcp.call(tool, args) if tool else "Errore: strumento sconosciuto"
+
+    async def _timer_reply(self, intent: intents.Intent) -> str:
+        if intent.kind == "cancel_timer":
+            out = await self._call_board("self.cancel_timer", {})
+            done = self._text("timer_cancelled")
+        else:
+            out = await self._call_board("self.set_timer", {"seconds": intent.seconds})
+            done = self._text("timer_set").format(length=durations.say(intent.seconds, self.language))
+        if not out.startswith("Errore"):
+            return done
+        if "No timer" in out:  # the board's own words
+            return self._text("no_timer")
+        if left := re.search(r"already running: (\d+)", out):
+            return self._text("timer_running").format(length=durations.say(int(left[1]), self.language))
+        return self._text("generic_error")
 
     async def _forecast(self) -> dict:
         # One request for each turn: the model can call get_weather and show_dashboard together.
@@ -400,12 +454,13 @@ class Session:
         return await self.turn["forecast"]
 
     def _model_tools(self) -> list[dict]:
-        """The tools the model sees. Only the server fills `data` of show_dashboard, so the model does not see it."""
+        """The tools the model sees. Only the server fills `data` and `seconds` of show_dashboard, so the model does not see them."""
         tools = copy.deepcopy(self.mcp.tools) if self.mcp else []
         show = self.mcp.find("self.show_dashboard") if self.mcp else None
         for tool in tools:
             if tool["function"]["name"] == show:
                 tool["function"]["parameters"].get("properties", {}).pop("data", None)
+                tool["function"]["parameters"].get("properties", {}).pop("seconds", None)
         return [*tools, weather.TOOL]
 
     @staticmethod
