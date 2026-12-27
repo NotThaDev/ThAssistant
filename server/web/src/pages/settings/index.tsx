@@ -1,8 +1,300 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useBlocker } from 'react-router';
+import { useApp } from '@/App';
+import { ConfirmDialog } from '@/components/confirm';
+import { Live } from '@/components/message';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import { ApiFailure, errorText } from '@/lib/api';
+import type { Message } from '@/lib/message';
+import { getSettings, listModels, saveSettings, type Settings, type SettingsUpdate, type WeatherCity } from '@/lib/settings';
+import { buildUpdate, cityTyped, deletesSavedKey, FIELD_ERRORS, isDirty, normalizeUrl, type Form } from '@/lib/settings-form';
+import { BoardsSection } from './boards';
+import { CityField, type CityHandle } from './city';
+import { ProviderFields, type Listing } from './provider';
+
+const EMPTY: Form = { language: 'en', base_url: '', model: '', api_key: '', city: '' };
+const NO_LIST: Listing = { models: [], loading: false, message: null, fact: '' };
+
 export function SettingsPage() {
+  const { refreshStatus, snack } = useApp();
+  const [saved, setSaved] = useState<Settings | null>(null);
+  const [form, setForm] = useState<Form>(EMPTY);
+  const [picked, setPicked] = useState<WeatherCity | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [saveMessage, setSaveMessage] = useState<Message | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [dialog, setDialog] = useState<'delete-key' | 'remove-key' | null>(null);
+  const [listing, setListing] = useState<Listing>(NO_LIST);
+  const [epoch, setEpoch] = useState(0); // bumped by each answer from the server: fields remount with fresh state
+  const loadSeq = useRef(0);
+  const modelSeq = useRef(0);
+  const cityRef = useRef<CityHandle>(null);
+
+  const loadModels = useCallback(
+    async (url: string, apiKey?: string, announce = false) => {
+      const mine = ++modelSeq.current; // the newest request wins
+      const base = normalizeUrl(url);
+      if (!base) {
+        setListing({ models: [], loading: false, message: null, fact: '' });
+        return;
+      }
+      setListing({ models: [], loading: true, message: ['info', 'Loading models…'], fact: '' });
+      try {
+        const r = await listModels(apiKey ? { base_url: base, api_key: apiKey } : { base_url: base });
+        if (mine !== modelSeq.current) return;
+        const models = Array.isArray(r.models) ? r.models.filter((m): m is string => typeof m === 'string') : [];
+        let message: Message | null = null;
+        let fact = '';
+        if (r.result === 'ok' && models.length) {
+          fact = models.length + ' models from the provider';
+          if (announce) snack(fact);
+        } else if (r.result === 'ok') {
+          message = ['info', 'The provider lists no models. Choose Other… and type the name.'];
+        } else if (r.result === 'key_rejected') {
+          message = ['warning', r.key_sent ? 'The provider rejected the key.' : "Enter the API key to load the provider's models."];
+        } else {
+          message = ['warning', 'Cannot load the list. Choose Other… to type a name.'];
+        }
+        setListing({ models, loading: false, message, fact });
+      } catch (err) {
+        if (mine === modelSeq.current) setListing((l) => ({ ...l, loading: false, message: ['failed', errorText(err)], fact: '' }));
+      }
+    },
+    [snack],
+  );
+
+  const applySaved = useCallback(
+    (data: Settings) => {
+      setSaved(data);
+      setForm({ language: data.language, base_url: data.llm.base_url, model: data.llm.model, api_key: '', city: data.weather.city });
+      setPicked(null);
+      setFieldErrors({});
+      setSaveMessage(null);
+      setEpoch((n) => n + 1);
+      void loadModels(data.llm.base_url);
+    },
+    [loadModels],
+  );
+
+  const loadSettings = useCallback(async () => {
+    const mine = ++loadSeq.current;
+    try {
+      const data = await getSettings();
+      if (mine === loadSeq.current) applySaved(data);
+    } catch (err) {
+      if (mine === loadSeq.current) setSaveMessage(['failed', errorText(err)]);
+    }
+  }, [applySaved]);
+
+  useEffect(() => {
+    void loadSettings();
+    return () => {
+      loadSeq.current++; // answers after unmount must not write
+      modelSeq.current++;
+    };
+  }, [loadSettings]);
+
+  // Any edit clears the save message and the errors of the fields it touches.
+  function edit(patch: Partial<Form>, ...fields: string[]) {
+    setForm((f) => ({ ...f, ...patch }));
+    setSaveMessage(null);
+    if (fields.length) setFieldErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !fields.includes(k))));
+  }
+
+  function typeCity(text: string) {
+    setPicked(null);
+    edit({ city: text }, 'weather', 'weather.city');
+  }
+
+  function pickCity(pick: WeatherCity) {
+    setPicked(pick);
+    edit({ city: pick.city }, 'weather', 'weather.city');
+  }
+
+  const dirty = saved !== null && isDirty(form, saved, picked);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+
+  async function doSave(update: SettingsUpdate) {
+    setSaving(true);
+    setFieldErrors({});
+    try {
+      const data = await saveSettings(update);
+      applySaved(data);
+      snack('Saved');
+      refreshStatus().catch(() => {});
+    } catch (err) {
+      if (err instanceof ApiFailure && err.status === 422) {
+        const known = err.fields.filter((f) => Object.hasOwn(FIELD_ERRORS, f));
+        setFieldErrors(Object.fromEntries(known.map((f) => [f, FIELD_ERRORS[f]])));
+        setSaveMessage(['failed', known.length ? 'Check the highlighted fields.' : 'Some fields are not valid.']);
+      } else {
+        setSaveMessage(['failed', errorText(err)]);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!saved) {
+      void loadSettings(); // the first load failed: retry instead of saving an unknown form
+      return;
+    }
+    if (cityTyped(form, saved, picked)) {
+      // A name alone has no coordinates: show the matches instead of saving a guess.
+      setFieldErrors((errs) => ({ ...errs, weather: FIELD_ERRORS.weather }));
+      setSaveMessage(['failed', 'Not saved. Choose the city from the results first.']);
+      cityRef.current?.focusSearch();
+      return;
+    }
+    const update = buildUpdate(form, saved, picked);
+    if (!Object.keys(update).length) {
+      setSaveMessage(['info', 'Nothing to save.']);
+      return;
+    }
+    if (deletesSavedKey(form, saved)) {
+      setDialog('delete-key');
+      return;
+    }
+    void doSave(update);
+  }
+
+  async function removeKey() {
+    if (!saved) return;
+    setRemoving(true);
+    try {
+      const data = await saveSettings({ llm: { base_url: saved.llm.base_url, model: saved.llm.model, api_key: null } });
+      applySaved(data);
+      snack('Saved key removed');
+      refreshStatus().catch(() => {});
+    } catch (err) {
+      setSaveMessage(['failed', errorText(err)]);
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  const fe = fieldErrors;
+
   return (
     <>
       <h1 className="text-2xl font-semibold">Settings</h1>
-      <p className="text-muted-foreground">Not built yet.</p>
+      <form noValidate className="space-y-4" onSubmit={onSubmit}>
+        <Card>
+          <CardContent className="space-y-4">
+            <h2 className="text-base font-semibold">General</h2>
+            <div className="space-y-2">
+              <Label htmlFor="language">Language</Label>
+              <NativeSelect
+                id="language"
+                className="w-full"
+                value={form.language}
+                aria-invalid={fe.language ? true : undefined}
+                aria-describedby={fe.language ? 'language-hint err-language' : 'language-hint'}
+                onChange={(e) => edit({ language: e.target.value }, 'language')}
+              >
+                <option value="en">English</option>
+                <option value="it">Italian</option>
+              </NativeSelect>
+              <p id="language-hint" className="text-sm text-muted-foreground">
+                Used from the next question.
+              </p>
+              {fe.language && (
+                <p id="err-language" className="text-sm text-destructive">
+                  {fe.language}
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="space-y-4">
+            <h2 className="text-base font-semibold">Language model</h2>
+            <ProviderFields
+              key={epoch}
+              saved={saved}
+              form={form}
+              fieldErrors={fe}
+              listing={listing}
+              removing={removing}
+              onEdit={edit}
+              onLoadModels={(url, key, announce) => void loadModels(url, key, announce)}
+              onRemoveKey={() => setDialog('remove-key')}
+            />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="space-y-4">
+            <h2 className="text-base font-semibold">Weather city</h2>
+            <CityField
+              key={epoch}
+              ref={cityRef}
+              query={form.city}
+              error={fe.weather ?? fe['weather.city']}
+              onQuery={typeCity}
+              onPick={pickCity}
+            />
+          </CardContent>
+        </Card>
+
+        <div className="sticky bottom-20 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-md md:bottom-4">
+          <Button type="submit" disabled={saving}>
+            Save
+          </Button>
+          <div className="min-w-0 flex-1">
+            <Live message={saveMessage} />
+          </div>
+        </div>
+      </form>
+
+      <Card>
+        <CardContent>
+          <BoardsSection />
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={blocker.state === 'blocked'}
+        title="Leave without saving?"
+        description="Unsaved changes in the form will be lost."
+        confirmLabel="Leave"
+        cancelLabel="Stay"
+        onConfirm={() => {
+          if (blocker.state === 'blocked') blocker.proceed();
+        }}
+        onCancel={() => {
+          if (blocker.state === 'blocked') blocker.reset(); // after proceed the state is no longer blocked
+        }}
+      />
+      <ConfirmDialog
+        open={dialog === 'delete-key'}
+        title="Delete the saved key?"
+        description="Saving this address deletes the saved key, so it is never sent to another provider."
+        confirmLabel="Save and delete the key"
+        onConfirm={() => {
+          setDialog(null);
+          if (saved) void doSave(buildUpdate(form, saved, picked));
+        }}
+        onCancel={() => setDialog(null)}
+      />
+      <ConfirmDialog
+        open={dialog === 'remove-key'}
+        title="Remove the saved API key?"
+        description={'Tha then uses the key from .env, if any.' + (dirty ? ' Unsaved changes in the form will be lost.' : '')}
+        confirmLabel="Remove key"
+        onConfirm={() => {
+          setDialog(null);
+          void removeKey();
+        }}
+        onCancel={() => setDialog(null)}
+      />
     </>
   );
 }
