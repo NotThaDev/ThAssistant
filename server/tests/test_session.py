@@ -411,6 +411,21 @@ async def test_idle_closes_the_socket(url, monkeypatch):
         await c.recv()
 
 
+async def test_noise_does_not_keep_the_conversation_open(url, fakes, monkeypatch):
+    monkeypatch.setattr(session, "IDLE_SECONDS", 1.0)
+    monkeypatch.setattr(session, "IDLE_POLL", 0.05)
+    fakes.text = ""  # speech recognition finds no words
+    c = await connect(url)
+    await c.listen()
+    start = time.monotonic()
+    with pytest.raises(websockets.ConnectionClosed):
+        while time.monotonic() - start < 3:
+            await c.say()
+            await asyncio.sleep(0.3)
+    assert time.monotonic() - start < 2
+    await c.ws.close()
+
+
 async def test_disconnect_mid_speech_leaves_no_tasks(url, fakes):
     fakes.seconds = 2
     before = asyncio.all_tasks()

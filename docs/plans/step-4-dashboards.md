@@ -15,7 +15,7 @@ Chosen by the user:
 Proposed here:
 
 - **The clock follows the same rule as the weather**, and opens when the user asks what time it is.
-- **Only `show_dashboard("none")` or another dashboard closes one.** Tha falls asleep right after every conversation, so sleeping never closes it: the small Tha sleeps next to it. "Thanks" and "bye" leave it open too, because they are not questions. "Go to sleep" closes it: the server sends `none`.
+- **Only `show_dashboard("none")` or another dashboard closes one.** Tha falls asleep 2 minutes after the last interaction, and sleeping never closes it: the small Tha sleeps next to it. "Thanks" and "bye" leave it open too, because they are not questions. "Go to sleep" closes it: the server sends `none`.
 - **The server opens the weather by itself** each time it reads the weather, for local answers and for the model. Reason: local answers do not use the model, and a model can forget the second call.
 - **The board writes no words of its own on a dashboard**, only numbers and drawings. The words (city, day, condition) come from the server in Tha's language.
 - **The weather shows the day and the date next to the city** ("Domani 28/12"), so tomorrow is never taken for today.

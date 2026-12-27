@@ -53,18 +53,20 @@ Tha listens in the language set in the web page, English or Italian. It answers 
 
 | Face | When |
 |---|---|
-| Neutral, eyes open | Idle and awake |
+| Neutral, eyes open | Awake, waiting for "Jarvis" |
 | Listening / Thinking / Speaking | It hears you / answers / talks |
 | Happy, sad, surprised, angry | Shown by `show_face` or by the answer |
 | Error | No API key, a rejected key, the request limit reached, or the AI service not answering |
 | Disconnected | The server does not answer |
-| Sleeping | After a conversation ends, or after a minute idle: eyes closed, "z z z" |
+| Sleeping | When asked to sleep, or after 2 minutes without an interaction: eyes closed, "z z z" |
 
 Tha shows a face when you ask ("make a happy face") or when a reply calls for it (`show_face`: `neutral`, `happy`, `sad`, `surprised`, `angry`).
 
 ### Going to sleep
 
-Say "go to sleep" or "goodnight" (English or Italian), or end the conversation. Tha closes the conversation and shows the sleeping face. BOOT or "Jarvis" wakes it. Some simple commands are answered by the server without the AI, see [How the voice server works](voice-server.md#one-question-step-by-step).
+After an answer Tha keeps listening for 30 seconds, so you can ask again without the wake word. Then it stops listening and stays awake, waiting for "Jarvis" or BOOT. After 2 minutes without an interaction it shows the sleeping face.
+
+Say "go to sleep" or "goodnight" (English or Italian) to close the conversation and put Tha to sleep at once. BOOT or "Jarvis" wakes it. Some simple commands are answered by the server without the AI, see [How the voice server works](voice-server.md#one-question-step-by-step).
 
 ### Dashboards and timer
 

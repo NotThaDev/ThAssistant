@@ -74,7 +74,7 @@ The approved reference for the board is [face-mockup.html](../../../docs/assets/
 | State | When |
 |---|---|
 | Idle | Waiting for the wake word |
-| Sleeping | Idle for a minute |
+| Sleeping | No interaction for 2 minutes, or asked to sleep |
 | Listening | The user is speaking |
 | Thinking | Waiting for the answer |
 | Speaking | Tha is answering |

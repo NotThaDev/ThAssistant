@@ -79,7 +79,7 @@ In **Settings**, a "Boards" section: a field for the code with a "Pair" button, 
 | State | Comes from | Look |
 |---|---|---|
 | Idle | device state | eyes open, slow blink, halo floats slowly |
-| Sleeping | a conversation ends, or idle for a minute | eyes closed, "z z z", halo slips down and breathes |
+| Sleeping | asked to sleep, or 2 minutes without an interaction (at first: a conversation ends, or idle for a minute) | eyes closed, "z z z", halo slips down and breathes |
 | Listening | device state | eyes wider, halo sends out rings |
 | Thinking | `thinking` from the server when the question ends | eyes look up and move from side to side, small flat mouth, a spark runs around the halo |
 | Speaking | device state | mouth opens and closes; the halo flips like a coin when the answer starts |
