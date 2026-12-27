@@ -22,6 +22,7 @@ HELLO_TIMEOUT = 10
 IDLE_SECONDS = 60
 IDLE_POLL = 1.0
 FRAME_SECONDS = 0.06
+VIEW_SECONDS = 30  # a dashboard that only goes with an answer; one asked for by name stays open
 LEAD_FRAMES = 5  # the board queue holds 20
 NEVER_MS = 3_600_000  # manual mode: silence never ends the utterance, only the 30 s cap does
 HISTORY_LIMIT = 6  # messages sent to the model: enough for the follow-up questions, few tokens
@@ -319,12 +320,13 @@ class Session:
                     data = await self._forecast()
                 except weather.WeatherUnavailable:
                     return "Errore: meteo non disponibile"
-                shown = await self._show("meteo", weather.board_data(data, self.language))
+                shown = await self._show("meteo", weather.board_data(data, self.language), None if is_show else VIEW_SECONDS)
                 return shown if is_show else json.dumps(data, ensure_ascii=False)
             if self.mcp is None:
                 return "Errore: strumento sconosciuto"
             if is_show:
                 args.pop("data", None)
+                args.pop("seconds", None)
             return await self.mcp.call(name, args)
 
         async def on_usage(usage: llm.Usage) -> None:
@@ -361,7 +363,8 @@ class Session:
             log.warning("weather lookup failed", exc_info=True)
             await self._show("none")
             return self._text("weather_error")
-        await self._show("meteo", weather.board_data(data, self.language, tomorrow=intent.day == "tomorrow"))
+        await self._show("meteo", weather.board_data(data, self.language, tomorrow=intent.day == "tomorrow"),
+                         None if intent.by_name else VIEW_SECONDS)
         values = dict(
             city=data["citta"], cond=data["condizione_en" if self.language == "en" else "condizione"],
             max=data["massima"], min=data["minima"], rain=data["probabilita_pioggia"],
@@ -381,7 +384,7 @@ class Session:
 
     async def _local_reply(self, intent: intents.Intent) -> str:
         if intent.kind == "time":
-            await self._show("orologio")
+            await self._show("orologio", seconds=None if intent.by_name else VIEW_SECONDS)
             return self._text("time").format(time=f"{datetime.now(ZoneInfo('Europe/Rome')):%H:%M}")
         if intent.kind == "weather":
             return await self._weather_reply(intent)
@@ -405,8 +408,8 @@ class Session:
             return self._text("generic_error")
         return self._text(self._farewell(intent.kind))
 
-    async def _show(self, name: str, data: dict | None = None) -> str:
-        """Open a dashboard on the board, "none" closes it. The spoken answer never depends on the result."""
+    async def _show(self, name: str, data: dict | None = None, seconds: int | None = None) -> str:
+        """Open a dashboard on the board, "none" closes it, `seconds` closes it later. The spoken answer never depends on the result."""
         if self.mcp_task:
             await asyncio.wait([self.mcp_task])  # wait() never cancels the awaited task
         tool = self.mcp.find("self.show_dashboard") if self.mcp else None
@@ -415,6 +418,8 @@ class Session:
         args = {"name": name}
         if data is not None:
             args["data"] = json.dumps(data, ensure_ascii=False)
+        if seconds is not None:
+            args["seconds"] = seconds
         out = await self.mcp.call(tool, args)
         if out.startswith("Errore"):
             log.warning("device=%s dashboard %s not shown", self.device_id, name)
@@ -427,12 +432,13 @@ class Session:
         return await self.turn["forecast"]
 
     def _model_tools(self) -> list[dict]:
-        """The tools the model sees. Only the server fills `data` of show_dashboard, so the model does not see it."""
+        """The tools the model sees. Only the server fills `data` and `seconds` of show_dashboard, so the model does not see them."""
         tools = copy.deepcopy(self.mcp.tools) if self.mcp else []
         show = self.mcp.find("self.show_dashboard") if self.mcp else None
         for tool in tools:
             if tool["function"]["name"] == show:
                 tool["function"]["parameters"].get("properties", {}).pop("data", None)
+                tool["function"]["parameters"].get("properties", {}).pop("seconds", None)
         return [*tools, weather.TOOL]
 
     @staticmethod

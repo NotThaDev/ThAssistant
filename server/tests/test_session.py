@@ -623,6 +623,9 @@ async def test_local_weather_opens_the_meteo_dashboard(url, fakes, monkeypatch):
     assert name == SHOW and args["name"] == "meteo"
     data = json.loads(args["data"])
     assert (data["city"], data["icon"], data["temp"]) == ("Roma", "sun", 18)
+    assert args["seconds"] == 30
+    await say_and_wait_for_device(c, fakes, "mostrami il meteo", calls)
+    assert calls[-1][1]["name"] == "meteo" and "seconds" not in calls[-1][1]
     await c.ws.close()
 
 
@@ -636,7 +639,7 @@ async def test_tomorrow_weather_for_another_city_sends_that_city(url, fakes, mon
     c = await connect(url, mcp=True)
     await say_and_wait_for_device(c, fakes, "what's the weather in Milan tomorrow", calls)
     data = json.loads(calls[0][1]["data"])
-    assert data["city"] == "Milano" and data["day"] == "Tomorrow" and data["temp"] is None
+    assert data["city"] == "Milano" and data["day"].startswith("Tomorrow ") and data["temp"] is None
     await c.ws.close()
 
 
@@ -655,9 +658,13 @@ async def test_failing_local_weather_only_closes_the_dashboard(url, fakes, monke
 async def test_local_dashboard_commands(url, fakes):
     calls = []
     c = await connect(url, mcp=True)
-    for text, name in [("che ore sono", "orologio"), ("chiudi il meteo", "none"), ("mostra il timer", "timer")]:
+    for text, args in [
+        ("che ore sono", {"name": "orologio", "seconds": 30}),  # goes with the answer: closes by itself
+        ("mostrami l'ora", {"name": "orologio"}),  # asked for by name: stays open
+        ("chiudi il meteo", {"name": "none"}), ("mostra il timer", {"name": "timer"}),
+    ]:
         await say_and_wait_for_device(c, fakes, text, calls)
-        assert calls[-1] == (SHOW, {"name": name}), text
+        assert calls[-1] == (SHOW, args), text
     await c.ws.close()
 
 
@@ -697,7 +704,7 @@ async def test_get_weather_and_show_dashboard_in_one_turn_share_one_forecast(url
 
     async def run_turn(config, history, text, tools, call_tool, on_usage, language):
         await asyncio.gather(call_tool("get_weather", {}),
-                             call_tool("self_show_dashboard", {"name": "meteo", "data": "x"}))
+                             call_tool("self_show_dashboard", {"name": "meteo", "data": "x", "seconds": 5}))
         return [{"role": "user", "content": text}, {"role": "assistant", "content": "ok"}]
 
     monkeypatch.setattr(llm, "run_turn", run_turn)
@@ -708,6 +715,7 @@ async def test_get_weather_and_show_dashboard_in_one_turn_share_one_forecast(url
     meteo = [args for name, args in calls if name == SHOW and args.get("name") == "meteo"]
     assert len(meteo) == 2
     assert all(json.loads(args["data"])["city"] == "Roma" for args in meteo)
+    assert [args.get("seconds") for args in meteo] == [30, None]  # get_weather only goes with the answer
     await c.ws.close()
 
 
@@ -735,7 +743,7 @@ async def test_model_weather_failure_never_opens_the_meteo_dashboard(url, fakes,
 async def test_model_sees_show_dashboard_without_data(url, fakes, monkeypatch):
     show = {"name": SHOW, "inputSchema": {"type": "object", "required": ["name", "data"], "properties": {
         "name": {"type": "string", "enum": ["meteo", "orologio", "timer", "none"]},
-        "data": {"type": "string"}}}}
+        "data": {"type": "string"}, "seconds": {"type": "integer"}}}}
     seen = []
 
     async def run_turn(config, history, text, tools, call_tool, on_usage, language):
@@ -746,7 +754,7 @@ async def test_model_sees_show_dashboard_without_data(url, fakes, monkeypatch):
     c = await connect(url, mcp=True)
     await say_and_wait_for_device(c, fakes, "raccontami una storia", [], names=(show,))
     params = next(t["function"]["parameters"] for t in seen if t["function"]["name"] == "self_show_dashboard")
-    assert "data" not in params["properties"] and "name" in params["properties"]
+    assert list(params["properties"]) == ["name"]
     assert seen[-1] == weather.TOOL
     await c.ws.close()
 

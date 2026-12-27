@@ -141,17 +141,30 @@ def test_che_tempo_about_duration_goes_to_the_model(text):
     "fammi vedere il meteo per favore", "show the weather dashboard", "weather dashboard",
 ])
 def test_show_weather_dashboard(text):
-    assert intents.match(text) == intents.Intent("weather", day="today")
+    assert intents.match(text) == intents.Intent("weather", day="today", by_name=True)
 
 
-@pytest.mark.parametrize("text", ["mostra l'orologio", "dashboard dell'orologio", "show me the clock"])
+@pytest.mark.parametrize("text", [
+    "mostra l'orologio", "dashboard dell'orologio", "show me the clock", "mostrami l'ora", "Mostrami l'ora!",
+    "jarvis fammi vedere l'orario", "show me the time",
+])
 def test_show_clock_dashboard(text):
+    assert intents.match(text) == intents.Intent("time", by_name=True)
+
+
+@pytest.mark.parametrize("text", ["dimmi l'ora", "che ore sono", "tell me the time"])
+def test_time_question_is_not_a_dashboard_by_name(text):
     assert intents.match(text) == intents.Intent("time")
+
+
+@pytest.mark.parametrize("text", ["dimmi l'ora di Tokyo", "mostrami l'ora di Tokyo", "tell me the time in Tokyo"])
+def test_time_somewhere_else_goes_to_the_model(text):
+    assert intents.match(text) is None
 
 
 @pytest.mark.parametrize("text", ["mostra il timer", "timer dashboard", "open the timer"])
 def test_show_timer_dashboard(text):
-    assert intents.match(text) == intents.Intent("timer")
+    assert intents.match(text) == intents.Intent("timer", by_name=True)
 
 
 @pytest.mark.parametrize("text", [

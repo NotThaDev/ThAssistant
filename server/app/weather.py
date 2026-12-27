@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -151,12 +151,12 @@ async def saved_forecast() -> dict:
 
 def board_data(data: dict, language: str, tomorrow: bool = False) -> dict:
     """A forecast as the board's weather dashboard wants it: words in Tha's language."""
+    day = datetime.now(ZoneInfo("Europe/Rome")) + timedelta(days=tomorrow)
     return {
         "city": data["citta"],
-        "day": TEXTS[language]["day_tomorrow" if tomorrow else "day_today"],
+        "day": f"{TEXTS[language]['day_tomorrow' if tomorrow else 'day_today']} {day:%d/%m}",
         "text": data["condizione_en" if language == "en" else "condizione"],
         "icon": data["icona"],
         "temp": data["temperatura"],
         "max": data["massima"], "min": data["minima"], "rain": data["probabilita_pioggia"],
-        "read": f"{datetime.now(ZoneInfo('Europe/Rome')):%d/%m %H:%M}",
     }

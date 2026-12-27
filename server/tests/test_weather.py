@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import httpx
 import pytest
 
@@ -163,9 +166,9 @@ def test_board_data_english_today():
         "icona": "cloud", "massima": 16, "minima": 7, "probabilita_pioggia": 40,
     }
     result = weather.board_data(data, "en")
-    assert result.pop("read")
+    now = datetime.now(ZoneInfo("Europe/Rome"))
     assert result == {
-        "city": "Milano", "day": "Today", "text": "Overcast", "icon": "cloud",
+        "city": "Milano", "day": f"Today {now:%d/%m}", "text": "Overcast", "icon": "cloud",
         "temp": 12, "max": 16, "min": 7, "rain": 40,
     }
 
@@ -176,9 +179,9 @@ def test_board_data_italian_tomorrow_keeps_missing_values():
         "icona": "rain", "massima": 23, "minima": 9, "probabilita_pioggia": None,
     }
     result = weather.board_data(data, "it", tomorrow=True)
-    assert result.pop("read")
+    tomorrow = datetime.now(ZoneInfo("Europe/Rome")) + timedelta(days=1)
     assert result == {
-        "city": "Roma", "day": "Domani", "text": "Pioggia", "icon": "rain",
+        "city": "Roma", "day": f"Domani {tomorrow:%d/%m}", "text": "Pioggia", "icon": "rain",
         "temp": None, "max": 23, "min": 9, "rain": None,
     }
 

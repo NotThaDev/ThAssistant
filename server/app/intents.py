@@ -9,7 +9,7 @@ _PREFIX = r"(?:(?:jarvis|tha) )?"
 _NOT_PUNCT = re.compile(r"[^\w\s']")
 _MAX_EXTRA_WORDS = 6
 
-_TIME = re.compile(r"\b(?:what time is it|what'?s the time|what is the time|che ore sono|che ora [eè])\b")
+_TIME = re.compile(r"\b(?:what time is it|what'?s the time|what is the time|tell me the time|che ore sono|che ora [eè]|dimmi l'(?:ora|orario))\b")
 _TIME_PREPS = {"in", "a", "ad", "at", "per", "for", "di", "of", "da"}  # "what time is it in Tokyo" is not ours
 _SLEEP = re.compile(
     r"\b(?:go to sleep|go asleep|go to bed|time to sleep|goodnight|good night"
@@ -38,13 +38,14 @@ _TOMORROW = re.compile(r"\b(?:domani|tomorrow)\b")
 _DASHBOARD = r"dash ?board"
 _SHOW = re.compile(
     _PREFIX + r"(?:"
-    r"(?:show(?: me)?|open) (?:the )?(?P<en>weather|clock|timer)(?: " + _DASHBOARD + r")?"
+    r"(?:show(?: me)?|open) (?:the )?(?P<en>weather|clock|time|timer)(?: " + _DASHBOARD + r")?"
     r"|(?:the )?(?P<en2>weather|clock|timer) " + _DASHBOARD +
-    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:il |l')?(?P<it>meteo|orologio|timer)(?: " + _DASHBOARD + r")?"
+    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:il |l')?(?P<it>meteo|orologio|orario|ora|timer)(?: " + _DASHBOARD + r")?"
     r"|(?:(?:mostra(?:mi)?|apri|fammi vedere) )?(?:la )?" + _DASHBOARD + r" (?:del |dell'|di )?(?P<it2>meteo|orologio|timer)"
     r"|(?P<it3>meteo|orologio|timer) " + _DASHBOARD +
     r")(?: please| per favore)?")
-_SHOW_KIND = {"weather": "weather", "meteo": "weather", "clock": "time", "orologio": "time", "timer": "timer"}
+_SHOW_KIND = {"weather": "weather", "meteo": "weather", "clock": "time", "time": "time",
+              "orologio": "time", "orario": "time", "ora": "time", "timer": "timer"}
 # The timer is not here: "chiudi il timer" may mean cancel it, so the model answers.
 _CLOSE = re.compile(
     _PREFIX + r"(?:(?:close|hide) (?:the )?(?:weather|clock|" + _DASHBOARD + r"|screen)"
@@ -68,6 +69,7 @@ class Intent:
     city: str | None = None  # weather only: the city named in the sentence, None for the saved one
     day: str | None = None  # weather only: today | tomorrow | unsupported (any other day)
     emotion: str | None = None  # face only: one of the names show_face accepts
+    by_name: bool = False  # the dashboard was asked for by name: it stays open until the user closes it
 
 
 def normalize(text: str) -> str:
@@ -102,7 +104,7 @@ def match(text: str) -> Intent | None:
     m = _SHOW.fullmatch(sentence)
     if m:
         kind = _SHOW_KIND[next(g for g in m.groups() if g)]
-        return Intent(kind, day="today" if kind == "weather" else None)
+        return Intent(kind, day="today" if kind == "weather" else None, by_name=True)
 
     m = _find(_TIME, sentence)
     if m and not set(sentence[m.end():].split()) & _TIME_PREPS:

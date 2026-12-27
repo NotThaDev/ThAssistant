@@ -70,7 +70,7 @@ The server opens and closes the dashboards on the board with `self.show_dashboar
 | Thanks, bye, or nothing understood | no change |
 | Anything else, or a request to close it | `none`, which closes it. The model can then open another one |
 
-The weather data (city, day, condition, temperatures, chance of rain, time of reading) goes in the `data` argument, as JSON text in Tha's language. Only the server fills it: the model does not see this argument. If the model calls `get_weather` and `show_dashboard` together, Open-Meteo is asked once.
+The weather data (city, day and date, condition, temperatures, chance of rain) goes in the `data` argument, as JSON text in Tha's language. `seconds` closes the dashboard by itself: 30 when it only goes with an answer ("che ore sono", "che tempo fa"), nothing when the user asks for the dashboard by name ("mostrami l'ora", "meteo dashboard") or opens it from the web page. Then it stays until the user closes it or asks something else. Only the server fills these two arguments: the model does not see them. If the model calls `get_weather` and `show_dashboard` together, Open-Meteo is asked once.
 
 ## Board page
 
