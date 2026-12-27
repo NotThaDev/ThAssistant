@@ -1,9 +1,13 @@
 name: CI
 
+# Runs only when a file that the jobs below test has changed. A new job needs its paths in both lists.
+# Do not make these jobs required checks: a skipped workflow leaves them pending and blocks the merge.
 on:
   pull_request:
+    paths: ["server/**", ".github/workflows/ci.yml"]
   push:
     branches: [main]
+    paths: ["server/**", ".github/workflows/ci.yml"]
 
 permissions:
   contents: read
