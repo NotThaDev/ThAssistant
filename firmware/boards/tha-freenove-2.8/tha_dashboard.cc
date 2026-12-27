@@ -12,13 +12,14 @@ namespace {
 constexpr int kScreenW = 320;
 constexpr int kScreenH = 240;
 constexpr int kBarW = 272;
+constexpr int kBellX = 226;
 constexpr int kDigitW = 32;
 constexpr int kColonW = 16;
-constexpr int kTimeBaseline = 176;
+constexpr int kTimeBaseline = 172;
 constexpr int kMinYear = 2025 - 1900;  // earlier means SNTP and OTA have not set the clock
 constexpr float kPi = 3.14159265f;
 
-enum class Align { kStart, kMiddle, kEnd };
+enum class Align { kStart, kMiddle };
 
 int Round(float v) { return static_cast<int>(lroundf(v)); }
 
@@ -45,14 +46,9 @@ lv_obj_t* NewBox(lv_obj_t* parent, int x, int y, int w, int h) {
 // x and baseline are in the parent's coordinates; the baseline is the text's bottom line, as in the mock-up.
 void PlaceLabel(lv_obj_t* label, const lv_font_t* font, int x, int baseline, int width, Align align) {
     lv_obj_set_style_text_font(label, font, 0);
-    lv_obj_set_style_text_align(label,
-                                align == Align::kStart    ? LV_TEXT_ALIGN_LEFT
-                                : align == Align::kMiddle ? LV_TEXT_ALIGN_CENTER
-                                                          : LV_TEXT_ALIGN_RIGHT,
-                                0);
-    const int left = align == Align::kStart    ? x
-                     : align == Align::kMiddle ? x - width / 2
-                                               : x - width;
+    const bool middle = align == Align::kMiddle;
+    lv_obj_set_style_text_align(label, middle ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+    const int left = middle ? x - width / 2 : x;
     lv_obj_set_pos(label, left, TopOf(font, baseline));
     lv_obj_set_size(label, width, font->line_height);
 }
@@ -71,7 +67,6 @@ void SetHidden(lv_obj_t* obj, bool hidden) {
 }  // namespace
 
 void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
-    using ThaColors::kAmethyst;
     using ThaColors::kHalo;
     using ThaColors::kLilac;
     using ThaColors::kMist;
@@ -85,29 +80,23 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     // Weather. Coordinates are screen coordinates; icon_ and rain_box_ use their own.
     city_ = Label(weather_, text_font, kMist);
     day_ = Label(weather_, text_font, kLilac);
-    icon_ = NewBox(weather_, 116, 76, 80, 72);
+    icon_ = NewBox(weather_, 110, 76, 80, 72);
     temp_ = Label(weather_, &lv_font_montserrat_48, kMist);
     PlaceLabel(temp_, &lv_font_montserrat_48, 200, 130, 110, Align::kStart);
     text_ = Label(weather_, text_font, kMist);
 
-    const float rule[2][2] = {{16, 184}, {304, 184}};
-    SetLine(rule_, weather_, rule, 2, kAmethyst, 2);
-
     max_ = Label(weather_, text_font, kMist);
     min_ = Label(weather_, text_font, kMist);
-    const float up[4][2] = {{23, 196}, {29, 206}, {17, 206}, {23, 196}};
+    const float up[4][2] = {{23, 204}, {29, 214}, {17, 214}, {23, 204}};
     SetLine(max_mark_, weather_, up, 4, kHalo, 3);
-    const float down[4][2] = {{123, 208}, {129, 198}, {117, 198}, {123, 208}};
+    const float down[4][2] = {{123, 216}, {129, 206}, {117, 206}, {123, 216}};
     SetLine(min_mark_, weather_, down, 4, kLilac, 3);
 
-    rain_box_ = NewBox(weather_, 209, 190, 100, 28);
+    rain_box_ = NewBox(weather_, 209, 198, 100, 28);
     Rect(rain_box_, 14, 14, 10, 10, 5, kLilac);
     const float drop[4][2] = {{11.5f, 11}, {14, 6}, {16.5f, 11}, {11.5f, 11}};
     SetLine(drop_mark_, rain_box_, drop, 4, kLilac, 2.5f);
     rain_ = Label(rain_box_, text_font, kMist);
-
-    read_ = Label(weather_, &lv_font_montserrat_14, kLilac);
-    PlaceLabel(read_, &lv_font_montserrat_14, 304, 230, 120, Align::kEnd);
 
     // Clock
     clock_time_ = Label(clock_, &lv_font_montserrat_48, kMist);
@@ -123,7 +112,7 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     bar_ = Rect(timer_, 160, 200, kBarW, 10, 5, kLilac);
     lv_obj_add_flag(bar_, LV_OBJ_FLAG_HIDDEN);
 
-    bell_ = NewBox(timer_, 182, 42, 60, 60);  // local centre (30, 30) = screen (212, 72)
+    bell_ = NewBox(timer_, kBellX, 42, 60, 60);  // local centre (30, 30) = screen (256, 72)
     Rect(bell_, 30, 24, 26, 26, 13, kHalo);
     Rect(bell_, 30, 33, 26, 16, 2, kHalo);
     const float clapper[4][2] = {{17, 38}, {12, 43}, {48, 43}, {43, 38}};
@@ -136,13 +125,13 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
 }
 
 void ThaDashboard::SetTextFont(const lv_font_t* font) {
-    PlaceLabel(city_, font, 124, 50, 180, Align::kStart);
-    PlaceLabel(day_, font, 124, 70, 180, Align::kStart);
-    PlaceLabel(text_, font, 16, 170, 288, Align::kStart);
-    PlaceLabel(max_, font, 37, 208, 80, Align::kStart);
-    PlaceLabel(min_, font, 137, 208, 80, Align::kStart);
+    PlaceLabel(city_, font, 112, 44, 190, Align::kStart);
+    PlaceLabel(day_, font, 112, 64, 190, Align::kStart);
+    PlaceLabel(text_, font, 16, 174, 288, Align::kStart);
+    PlaceLabel(max_, font, 37, 216, 80, Align::kStart);
+    PlaceLabel(min_, font, 137, 216, 80, Align::kStart);
     PlaceLabel(rain_, font, 28, 18, 72, Align::kStart);  // local to rain_box_
-    PlaceLabel(clock_date_, font, 160, 208, 200, Align::kMiddle);
+    PlaceLabel(clock_date_, font, 160, 206, 200, Align::kMiddle);
 }
 
 void ThaDashboard::SetWeather(const ThaWeather& w) {
@@ -224,7 +213,7 @@ void ThaDashboard::UpdateTimer(int remaining, int total, bool bell, bool digits,
 
     SetHidden(bell_, !bell);
     if (bell) {
-        const int x = 182 + shake;
+        const int x = kBellX + shake;
         if (x != lv_obj_get_style_x(bell_, LV_PART_MAIN)) {
             lv_obj_set_x(bell_, x);
         }

@@ -31,8 +31,9 @@ public:
     // "go to sleep": Tha finishes speaking, the conversation closes, then the sleeping face shows.
     void Sleep();
     // Dashboard views; the timer view is also what shows when nothing else is requested.
-    void ShowWeather(const ThaWeather& weather);
-    void ShowClock();
+    // seconds: how long the view stays, 0 until something else closes it.
+    void ShowWeather(const ThaWeather& weather, int seconds = 0);
+    void ShowClock(int seconds = 0);
     void CloseDashboard();
     bool ShowTimer();  // false if no timer is running
     // 0 if started; otherwise the seconds left (at least 1).
@@ -95,14 +96,24 @@ private:
     LineSlot lines_[kLines];
     int rect_n_ = 0, arc_n_ = 0, line_n_ = 0;
     bool scale_ = true;  // false for the warning triangle: the face's scale does not apply to it
-    float face_k_ = 0, face_x_ = 0, face_y_ = 0;  // face placement this frame, set in Tick
 
     ThaDashboard dashboard_;
     bool dashboard_ready_ = false;  // Create() done: SetTextFont may run
     ThaDashboard::View requested_ = ThaDashboard::View::kNone;
     ThaTimer timer_;
-    float place_ = 0;  // 0: full face; 1: small face beside the dashboard
-    lv_obj_t* chip_label_ = nullptr;  // the time left, top centre, outside the timer view
+    int64_t close_at_ms_ = 0;  // when the requested view closes by itself, 0 for never
+    // Where the face is: screen point = (x, y) + k * face point.
+    struct Place {
+        float k, x, y;
+    };
+    static constexpr Place kFull = {0.85f, 24, 29.25f};
+    static constexpr Place kCorner = {0.4f, -14, 14};  // beside the weather
+    static constexpr Place kCentre = {0.5f, 80, 8};    // above the clock and the timer
+    Place face_ = kFull, face_from_ = kFull;
+    const Place* face_to_ = &kFull;
+    uint32_t move_start_ = 0;
+    lv_timer_t* tick_timer_ = nullptr;
+    lv_obj_t* chip_label_ = nullptr;  // the time left, at the top, outside the timer view
     std::string chip_text_;
     uint32_t ring_sound_ms_ = 0;
     bool ringing_ = false;  // was ringing in the last tick

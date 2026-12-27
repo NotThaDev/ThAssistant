@@ -7,12 +7,12 @@
 
 // What the server sends with show_dashboard("meteo"). The words are already in Tha's language.
 struct ThaWeather {
-    std::string city, day, text, icon, read;
+    std::string city, day, text, icon;
     bool has_temp = false, has_rain = false;
     int temp = 0, max = 0, min = 0, rain = 0;
 };
 
-// The weather, clock and timer views of docs/assets/dashboard-mockup.html, next to the small Tha.
+// The weather, clock and timer views of docs/assets/dashboard-mockup.html, around the small Tha.
 // Every call needs the display lock.
 class ThaDashboard {
 public:
@@ -56,9 +56,8 @@ private:
     lv_obj_t* min_ = nullptr;
     lv_obj_t* rain_box_ = nullptr;  // drop and label, hidden when there is no chance of rain
     lv_obj_t* rain_ = nullptr;
-    lv_obj_t* read_ = nullptr;
     Line icon_lines_[kIconLines];
-    Line rule_, max_mark_, min_mark_, drop_mark_, bell_line_;
+    Line max_mark_, min_mark_, drop_mark_, bell_line_;
 
     lv_obj_t* clock_time_ = nullptr;
     lv_obj_t* clock_date_ = nullptr;

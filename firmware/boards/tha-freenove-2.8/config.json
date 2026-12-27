@@ -6,7 +6,8 @@
             "name": "tha-freenove-2.8",
             "sdkconfig_append": [
                 "CONFIG_SEND_WAKE_WORD_DATA=n",
-                "CONFIG_LV_FONT_MONTSERRAT_48=y"
+                "CONFIG_LV_FONT_MONTSERRAT_48=y",
+                "CONFIG_LV_DEF_REFR_PERIOD=20"
             ]
         }
     ]

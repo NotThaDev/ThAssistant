@@ -67,16 +67,16 @@ Say "go to sleep" or "goodnight" (English or Italian), or end the conversation. 
 
 ### Dashboards and timer
 
-Tha moves to the top-left corner and the rest of the screen shows one view. What opens and closes each one: [Dashboards](voice-server.md#dashboards).
+Tha gets smaller and the rest of the screen shows one view: Tha is at the top left for the weather, in the center for the clock and the timer. A view that only goes with an answer ("what time is it") closes after 30 seconds; one asked for by name ("show me the clock"), or opened from the web page, stays open. What opens and closes each one: [Dashboards](voice-server.md#dashboards).
 
 | View | Shows |
 |---|---|
-| Weather | City and day, a drawing, temperature, condition, high and low, chance of rain, and when it was read. It does not refresh by itself |
+| Weather | City, day and date, a drawing, temperature, condition, high and low, and chance of rain. It does not refresh by itself |
 | Clock | Time and date |
 | Timer | Time left, with a bar that empties |
 
 - **One timer at a time**, from 1 second to 24 hours. Setting and cancelling one goes through the AI, so it needs a key. A running timer needs nothing: it also rings with the server off.
-- When another view is open, the time left is at the top center.
+- When another view is open, the time left is at the top.
 - When the time is over, Tha rings until BOOT or "Jarvis", for one minute at most. Then `00:00` stays on the screen until the next conversation. If Tha is speaking, it finishes first.
 - A restart of the board loses the timer.
 

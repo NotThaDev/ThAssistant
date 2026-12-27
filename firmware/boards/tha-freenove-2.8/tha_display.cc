@@ -9,6 +9,7 @@
 
 #include <esp_timer.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -23,11 +24,8 @@ constexpr uint32_t kFlipMs = 800;       // halo coin flip when speaking starts
 constexpr uint32_t kFrameMs = 40;
 constexpr uint32_t kBatteryMs = 10000; // battery read at most this often
 constexpr uint32_t kRingEveryMs = 2000; // the timer's sound while it rings
-// Face placement: the full face (drawn smaller around the screen's bottom edge), and the small
-// face beside the dashboard. Screen x = x0 + k * face x.
-constexpr float kFullK = 0.85f, kFullX = 24, kFullY = 29.25f;
-constexpr float kSmallK = 0.45f, kSmallX = -16, kSmallY = 24;
-constexpr float kMoveMs = 300;          // time for the face to move between the two placements
+constexpr uint32_t kMoveMs = 450;       // time for the face to move between two places
+constexpr uint32_t kMoveFrameMs = 20;   // more frames while it moves
 
 // Frame-local polyline, copied into a LineSlot by DrawLine.
 struct Pts {
@@ -77,10 +75,7 @@ void ThaDisplay::SetupUI() {
         lv_obj_add_flag(arc, LV_OBJ_FLAG_HIDDEN);
     }
     for (auto& slot : lines_) {
-        // Full-screen so the points are plain screen coordinates.
-        slot.obj = lv_line_create(screen);
-        lv_obj_set_pos(slot.obj, 0, 0);
-        lv_obj_set_size(slot.obj, width_, height_);
+        slot.obj = lv_line_create(screen);  // DrawLine sets place and size
         lv_obj_set_style_bg_opa(slot.obj, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(slot.obj, 0, 0);
         lv_obj_set_style_pad_all(slot.obj, 0, 0);
@@ -153,7 +148,7 @@ void ThaDisplay::SetupUI() {
     start_ms_ = lv_tick_get();
     flip_start_ = start_ms_ - kFlipMs;   // no flip at boot
     idle_since_ = start_ms_;
-    lv_timer_create(OnTimer, kFrameMs, this);
+    tick_timer_ = lv_timer_create(OnTimer, kFrameMs, this);
 }
 
 void ThaDisplay::SetTheme(Theme* theme) {
@@ -176,15 +171,17 @@ void ThaDisplay::ApplyFont() {
     text_valid_ = false;  // force UpdateText to re-lay out the labels on the next tick
 }
 
-void ThaDisplay::ShowWeather(const ThaWeather& weather) {
+void ThaDisplay::ShowWeather(const ThaWeather& weather, int seconds) {
     DisplayLockGuard lock(this);
     dashboard_.SetWeather(weather);
     requested_ = ThaDashboard::View::kWeather;
+    close_at_ms_ = seconds > 0 ? NowMs() + seconds * 1000LL : 0;
 }
 
-void ThaDisplay::ShowClock() {
+void ThaDisplay::ShowClock(int seconds) {
     DisplayLockGuard lock(this);
     requested_ = ThaDashboard::View::kClock;
+    close_at_ms_ = seconds > 0 ? NowMs() + seconds * 1000LL : 0;
 }
 
 void ThaDisplay::CloseDashboard() {
@@ -424,6 +421,10 @@ void ThaDisplay::Tick() {
     }
 
     // Which view: the timer when it is over, else the one asked for; disconnected and info texts need the full screen.
+    if (close_at_ms_ != 0 && now_ms >= close_at_ms_ && !speaking) {  // the answer is always heard with its view
+        close_at_ms_ = 0;
+        requested_ = ThaDashboard::View::kNone;
+    }
     ThaDashboard::View view = ThaDashboard::View::kNone;
     if (over) {
         view = ThaDashboard::View::kTimer;
@@ -434,12 +435,26 @@ void ThaDisplay::Tick() {
     }
     if (disconnected_ || !info_text_.empty()) view = ThaDashboard::View::kNone;
 
-    place_ = view != ThaDashboard::View::kNone ? fminf(place_ + kFrameMs / kMoveMs, 1.0f)
-                                               : fmaxf(place_ - kFrameMs / kMoveMs, 0.0f);
-    const ThaDashboard::View shown = place_ >= 1 ? view : ThaDashboard::View::kNone;
-    face_k_ = kFullK + (kSmallK - kFullK) * place_;
-    face_x_ = kFullX + (kSmallX - kFullX) * place_;
-    face_y_ = kFullY + (kSmallY - kFullY) * place_;
+    const Place* to = view == ThaDashboard::View::kNone      ? &kFull
+                      : view == ThaDashboard::View::kWeather ? &kCorner
+                                                             : &kCentre;
+    if (to != face_to_) {
+        face_from_ = face_;
+        face_to_ = to;
+        move_start_ = now;
+        lv_timer_set_period(tick_timer_, kMoveFrameMs);
+    }
+    // By the clock, not by frames: a slow frame does not slow the movement. Eased at both ends.
+    const float p = fminf(static_cast<float>(now - move_start_) / kMoveMs, 1.0f);
+    const float ease = p * p * (3 - 2 * p);
+    face_ = {face_from_.k + (to->k - face_from_.k) * ease, face_from_.x + (to->x - face_from_.x) * ease,
+             face_from_.y + (to->y - face_from_.y) * ease};
+    const bool arrived = p >= 1;
+    if (arrived) {
+        lv_timer_set_period(tick_timer_, kFrameMs);
+    }
+    const ThaDashboard::View shown = arrived ? view : ThaDashboard::View::kNone;
+    const bool full_face = arrived && view == ThaDashboard::View::kNone;
 
     if (shown == ThaDashboard::View::kClock) {
         dashboard_.UpdateClock();
@@ -452,21 +467,26 @@ void ThaDisplay::Tick() {
     }
     dashboard_.Show(shown);  // after the update, so stale content never shows
 
-    // The corner clock would repeat the clock view. Only the view's own visibility is changed here.
+    // The corner clock is only for the full face: a dashboard needs the room.
     const bool corner_hidden = lv_obj_has_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
-    if (shown == ThaDashboard::View::kClock && !corner_hidden) {
+    if (!full_face && !corner_hidden) {
         lv_obj_add_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
-    } else if (shown != ThaDashboard::View::kClock && corner_hidden && clock_min_ != -1) {
+    } else if (full_face && corner_hidden && clock_min_ != -1) {
         lv_obj_remove_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
     }
 
-    // The time left, top centre, while the timer view is not shown.
+    // The time left, while the timer view is not shown: top centre, or top left when Tha's halo is there.
     const bool chip_on = (ts == ThaTimer::State::kRunning || over) && shown != ThaDashboard::View::kTimer;
     if (chip_on) {
         const std::string chip = ThaDashboard::FormatTime(timer_.Remaining(now_ms));
         if (chip != chip_text_) {
             chip_text_ = chip;
             lv_label_set_text(chip_label_, chip.c_str());
+        }
+        const int chip_x = to == &kCentre ? 6 : 110;
+        if (chip_x != lv_obj_get_style_x(chip_label_, LV_PART_MAIN)) {
+            lv_obj_set_x(chip_label_, chip_x);
+            lv_obj_set_style_text_align(chip_label_, to == &kCentre ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0);
         }
     }
     const bool chip_hidden = lv_obj_has_flag(chip_label_, LV_OBJ_FLAG_HIDDEN);
@@ -479,7 +499,6 @@ void ThaDisplay::Tick() {
     Ring(ringing, now);
 
     // Face text and the warning triangle only with the full face.
-    const bool full_face = view == ThaDashboard::View::kNone && place_ <= 0;
     UpdateText(full_face ? text : std::string(), color, full_face && warn);  // first, so the warning triangle uses this tick's layout
     const float t = static_cast<float>(now - start_ms_) / 1000.0f;
     DrawFrame(t, pose, face, flip);
@@ -761,8 +780,8 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
 void ThaDisplay::DrawRect(float x, float y, float w, float h, float r, uint32_t color) {
     if (rect_n_ >= kRects) return;
     lv_obj_t* obj = rects_[rect_n_++];
-    const float k = scale_ ? face_k_ : 1.0f;
-    const float ox = scale_ ? face_x_ : 0, oy = scale_ ? face_y_ : 0;
+    const float k = scale_ ? face_.k : 1.0f;
+    const float ox = scale_ ? face_.x : 0, oy = scale_ ? face_.y : 0;
     const float sw = w * k, sh = h * k;
     lv_obj_set_pos(obj, lroundf(ox + k * x - sw / 2), lroundf(oy + k * y - sh / 2));
     lv_obj_set_size(obj, lroundf(fmaxf(sw, 1)), lroundf(fmaxf(sh, 1)));
@@ -775,8 +794,8 @@ void ThaDisplay::DrawArc(float cx, float cy, float r, float a0, float a1, uint32
     if (arc_n_ >= kArcs) return;
     lv_obj_t* obj = arcs_[arc_n_++];
     // lv_arc draws inward from the object edge, so the box is 2r + width: the stroke stays centred on r.
-    const float k = scale_ ? face_k_ : 1.0f;
-    const float ox = scale_ ? face_x_ : 0, oy = scale_ ? face_y_ : 0;
+    const float k = scale_ ? face_.k : 1.0f;
+    const float ox = scale_ ? face_.x : 0, oy = scale_ ? face_.y : 0;
     const int32_t d = lroundf((2 * r + width) * k);
     lv_obj_set_size(obj, d, d);
     lv_obj_set_pos(obj, lroundf(ox + k * cx - d / 2.0f), lroundf(oy + k * cy - d / 2.0f));
@@ -789,11 +808,25 @@ void ThaDisplay::DrawArc(float cx, float cy, float r, float a0, float a1, uint32
 void ThaDisplay::DrawLine(const ThaPoint* pts, int n, uint32_t color, float width) {
     if (line_n_ >= kLines) return;
     LineSlot& slot = lines_[line_n_++];
-    const float k = scale_ ? face_k_ : 1.0f;
-    const float ox = scale_ ? face_x_ : 0, oy = scale_ ? face_y_ : 0;
+    const float k = scale_ ? face_.k : 1.0f;
+    const float ox = scale_ ? face_.x : 0, oy = scale_ ? face_.y : 0;
+    int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
     for (int i = 0; i < n; i++) {
-        slot.pts[i] = {lroundf(ox + k * pts[i].x), lroundf(oy + k * pts[i].y)};
+        const int32_t x = lroundf(ox + k * pts[i].x), y = lroundf(oy + k * pts[i].y);
+        slot.pts[i] = {x, y};
+        x0 = std::min(x0, x);
+        y0 = std::min(y0, y);
+        x1 = std::max(x1, x);
+        y1 = std::max(y1, y);
     }
+    // Only as big as the line: LVGL redraws the whole object at every change.
+    const int32_t pad = lroundf(width * k / 2) + 1;
+    for (int i = 0; i < n; i++) {
+        slot.pts[i].x -= x0 - pad;
+        slot.pts[i].y -= y0 - pad;
+    }
+    lv_obj_set_pos(slot.obj, x0 - pad, y0 - pad);
+    lv_obj_set_size(slot.obj, x1 - x0 + 2 * pad + 1, y1 - y0 + 2 * pad + 1);
     lv_line_set_points(slot.obj, slot.pts, n);
     lv_obj_set_style_line_color(slot.obj, lv_color_hex(color), 0);
     lv_obj_set_style_line_width(slot.obj, lroundf(fmaxf(width * k, 1)), 0);

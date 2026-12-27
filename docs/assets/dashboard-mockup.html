@@ -16,7 +16,7 @@
   svg.sm { width: 160px; height: 160px; }
 </style>
 <h1>Tha's dashboards, 320×240</h1>
-<p>Tha is small at the top left; the dashboard fills the rest.</p>
+<p>Tha is small: at the top left for the weather, in the centre for the clock and the timer.</p>
 <label><input type="checkbox" id="anim" checked> animate</label>
 
 <h2>Demo: a question, the weather opens, Tha moves aside</h2>
@@ -172,19 +172,19 @@ function faceSvg(state, face = 'neutral', flip = null, t = 0) {
 
 // Demo: a question, the weather opens, Tha moves aside. Loop 16 s.
 const WX = {
-  rain:     { city: 'Forlì', day: 'Oggi', text: 'Pioggia leggera', icon: 'rain', temp: 12, max: 15, min: 8, rain: 70, read: '26/12 14:05' },
-  clear:    { city: 'London', day: 'Today', text: 'Clear', icon: 'moon', temp: 9, max: 11, min: 6, rain: 0, read: '26/12 22:10' },
-  tomorrow: { city: 'Forlì', day: 'Tomorrow', text: 'Partly cloudy', icon: 'partly', temp: null, max: 13, min: 5, rain: null, read: '26/12 14:05' },
-  storm:    { city: 'San Benedetto del Tronto', day: 'Today', text: 'Temporale con grandine forte', icon: 'storm', temp: 18, max: 19, min: 12, rain: 90, read: '26/12 16:40' },
+  rain:     { city: 'Forlì', day: 'Oggi 26/12', text: 'Pioggia leggera', icon: 'rain', temp: 12, max: 15, min: 8, rain: 70 },
+  clear:    { city: 'London', day: 'Today 26/12', text: 'Clear', icon: 'moon', temp: 9, max: 11, min: 6, rain: 0 },
+  tomorrow: { city: 'Forlì', day: 'Domani 27/12', text: 'Parzialmente nuvoloso', icon: 'partly', temp: null, max: 13, min: 5, rain: null },
+  storm:    { city: 'San Benedetto del Tronto', day: 'Today 26/12', text: 'Temporale con grandine forte', icon: 'storm', temp: 18, max: 19, min: 12, rain: 90 },
 };
 function demo(t) {
   const k = t % 16, data = WX.rain;
   if (k < 2) return { state: 'idle' };
   if (k < 4) return { state: 'listening' };
   if (k < 6) return { state: 'thinking' };
-  if (k < 10) return { state: 'speaking', face: 'neutral', place: Math.min((k - 6) / 0.3, 1), view: 'weather', data };
+  if (k < 10) return { state: 'speaking', face: 'neutral', place: Math.min((k - 6) / 0.45, 1), view: 'weather', data };
   if (k < 14) return { state: 'sleeping', place: 1, view: 'weather', data };
-  if (k < 14.3) return { state: 'idle', place: 1 - (k - 14) / 0.3, view: 'weather', data };
+  if (k < 14.45) return { state: 'idle', place: 1 - (k - 14) / 0.45, view: 'weather', data };
   return { state: 'idle' };
 }
 
@@ -232,20 +232,18 @@ function weatherView(d) {
   const M = C.mist, L = C.lilac;
   const city = d.city.length > 20 ? d.city.slice(0, 19) + '…' : d.city;
   const text = d.text.length > 36 ? d.text.slice(0, 35) + '…' : d.text;
-  let out = T(124, 50, 16, M, city) + T(124, 70, 14, L, d.day);
-  out += weatherIcon(d.icon, 156, 112);
+  let out = T(112, 44, 16, M, city) + T(112, 64, 16, L, d.day);
+  out += weatherIcon(d.icon, 150, 112);
   out += T(200, 130, 48, M, `${d.temp ?? d.max}°`, 'start', TN);
-  out += T(16, 170, 16, M, text);
-  out += line([[16, 184], [304, 184]], C.amethyst, 2);
+  out += T(16, 174, 16, M, text);
   const gx = [23, 123, 223];
-  out += triUp(gx[0], 202, C.halo) + T(gx[0] + 14, 208, 16, M, `${d.max}°`, 'start', TN);
-  out += triDown(gx[1], 202, L) + T(gx[1] + 14, 208, 16, M, `${d.min}°`, 'start', TN);
-  if (d.rain != null) out += drop(gx[2], 202, L) + T(gx[2] + 14, 208, 16, M, `${d.rain}%`, 'start', TN);
-  out += T(304, 230, 14, L, d.read, 'end');
+  out += triUp(gx[0], 210, C.halo) + T(gx[0] + 14, 216, 16, M, `${d.max}°`, 'start', TN);
+  out += triDown(gx[1], 210, L) + T(gx[1] + 14, 216, 16, M, `${d.min}°`, 'start', TN);
+  if (d.rain != null) out += drop(gx[2], 210, L) + T(gx[2] + 14, 216, 16, M, `${d.rain}%`, 'start', TN);
   return out;
 }
 
-const clockView = () => T(160, 176, 48, C.mist, '14:32', 'middle', TN) + T(160, 208, 16, C.lilac, '26/12/2026', 'middle');
+const clockView = () => T(160, 172, 48, C.mist, '14:32', 'middle', TN) + T(160, 206, 16, C.lilac, '26/12/2026', 'middle');
 
 // Timer: seconds to H:MM:SS / MM:SS
 const pad = n => String(n).padStart(2, '0');
@@ -267,10 +265,10 @@ function timerView(tm, t) {
   const on = tm.mode !== 'ringing' || (t % 1) < 0.6;          // ringing blinks: on 0.6 s, off 0.4 s
   const swing = tm.mode === 'ringing' ? Math.sin(t * 8) * 6 : 0;
   let out = '';
-  if (on) out += T(160, 176, 48, M, running ? fmt(rem) : '00:00', 'middle', TN);
+  if (on) out += T(160, 172, 48, M, running ? fmt(rem) : '00:00', 'middle', TN);
   out += rect(160, 200, 272, 10, 5, C.track);
   if (fill > 0) out += rect(24 + 136 * fill, 200, 272 * fill, 10, 5, C.lilac);
-  if (!running) out += `<g transform="translate(212 72) rotate(${swing.toFixed(2)})">${bell()}</g>`;
+  if (!running) out += `<g transform="translate(256 72) rotate(${swing.toFixed(2)})">${bell()}</g>`;
   return out;
 }
 
@@ -279,23 +277,27 @@ function timerView(tm, t) {
 function frame(cfg, t) {
   const s = cfg.demo ? demo(t) : cfg;
   const p = s.place ?? 0;
-  const K = 0.85 - 0.4 * p, TX = 24 - 40 * p, TY = 29.25 - 5.25 * p;   // full -> small, interpolated
+  const e = p * p * (3 - 2 * p);   // eased: starts and ends slowly
+  const to = s.view === 'weather' ? [0.4, -14, 14] : [0.5, 80, 8];   // corner, or centre for clock and timer
+  const [K, TX, TY] = [0.85, 24, 29.25].map((from, i) => from + (to[i] - from) * e);
   const M = C.mist;
   let out = `<rect width="320" height="240" fill="${C.ink}"/>`;
   out += `<g transform="translate(${TX.toFixed(2)} ${TY.toFixed(2)}) scale(${K.toFixed(3)})">${faceSvg(s.state, s.face, s.flip ?? null, t)}</g>`;
 
-  // Status items, never scaled: clock top-left (hidden in the clock view), battery top-right.
-  if (s.view !== 'clock') out += T(6, 18, 14, M, '14:32');
+  // Status items, never scaled: clock top-left (only with the full face), battery top-right.
+  if (!s.view || s.view === 'none' || p === 0) out += T(6, 18, 14, M, '14:32');
   out += `<rect x="272" y="5" width="28.8" height="16" fill="${C.amethyst}"/>`;
   out += `<rect x="271" y="4" width="38" height="18" rx="4" fill="none" stroke="${M}" stroke-width="2"/>`;
   out += `<rect x="311" y="9" width="3" height="8" rx="1" fill="${M}"/>`;
   out += T(290, 18, 14, M, '80%', 'middle');
 
+  // The time left: top centre, or top left in the clock view, where Tha is in the centre.
+  if (s.timer && s.timer.mode === 'running' && s.view !== 'timer') {
+    out += T(s.view === 'clock' ? 6 : 160, 18, 14, M, fmt(remaining(s.timer, t)), s.view === 'clock' ? 'start' : 'middle', TN);
+  }
   if (s.view === 'weather') out += weatherView(s.data);
   else if (s.view === 'clock') out += clockView();
   else if (s.view === 'timer') out += timerView(s.timer, t);
-  else if (s.timer && s.timer.mode === 'running') out += T(160, 18, 14, M, fmt(remaining(s.timer, t)), 'middle', TN);
-
   if (s.text) {
     const color = s.state === 'error' ? C.error : M;
     const warn = s.state === 'error' || s.state === 'disconnected';   // warning triangle: never color alone
@@ -330,6 +332,7 @@ for (const n of ['sun', 'moon', 'partly', 'cloud', 'fog', 'rain', 'snow', 'storm
 
 add('clock', 'Clock: 14:32, date 26/12/2026 below', t => frame({ state: 'idle', place: 1, view: 'clock' }, t));
 
+add('clock', 'Clock while a timer runs', t => frame({ state: 'sleeping', place: 1, view: 'clock', timer: { mode: 'running', total: 600, left: 540 } }, t));
 add('timer', 'Running, 10 min left of 10 min', t => frame({ state: 'idle', place: 1, view: 'timer', timer: { mode: 'running', total: 600, left: 540 } }, t));
 add('timer', 'Running, over an hour: H:MM:SS', t => frame({ state: 'idle', place: 1, view: 'timer', timer: { mode: 'running', total: 5400, left: 5000 } }, t));
 add('timer', 'Ringing: 00:00 blinks, bell swings, Tha happy', t => frame({ state: 'speaking', face: 'happy', place: 1, view: 'timer', timer: { mode: 'ringing' } }, t));

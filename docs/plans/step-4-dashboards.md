@@ -9,7 +9,7 @@ Chosen by the user:
 - **The server sends the weather data** together with the request to open the dashboard. Reason: one source, so the voice and the screen give the same numbers.
 - **A timer rings until BOOT or "Jarvis"**, and stops by itself after 1 minute.
 - **One timer at a time.** Asking for a second one gets an answer that says one is already running.
-- **The weather dashboard stays open** until the user asks to close it or asks another question.
+- **A dashboard asked for by name stays open** until the user asks to close it or asks another question. One that only goes with an answer ("che ore sono", "che tempo fa") closes after 30 seconds. Changed after the first test on the board: at first all of them stayed open.
 - **A dashboard also opens when the user asks for it by name**, for example "meteo dashboard" or "show the weather dashboard".
 
 Proposed here:
@@ -18,7 +18,7 @@ Proposed here:
 - **Only `show_dashboard("none")` or another dashboard closes one.** Tha falls asleep right after every conversation, so sleeping never closes it: the small Tha sleeps next to it. "Thanks" and "bye" leave it open too, because they are not questions. "Go to sleep" closes it: the server sends `none`.
 - **The server opens the weather by itself** each time it reads the weather, for local answers and for the model. Reason: local answers do not use the model, and a model can forget the second call.
 - **The board writes no words of its own on a dashboard**, only numbers and drawings. The words (city, day, condition) come from the server in Tha's language.
-- **The weather shows when it was read**, because it can stay open for hours and is not refreshed.
+- **The weather shows the day and the date next to the city** ("Domani 28/12"), so tomorrow is never taken for today.
 - **A running timer is always visible.** Its dashboard comes back when another one closes. When something else fills the screen, the remaining time is at the top center.
 - **Some problems win over dashboards**, because their text must be readable. Disconnected, the pairing code and the Wi-Fi setup always use the full screen. A missing key or a model error covers the timer view, but not the weather and the clock: these work without a key, and would never be visible. The covered view comes back afterwards.
 - **"Jarvis" stops the ring and also starts listening**, as it always does. BOOT and a touch only stop the ring.
@@ -27,17 +27,17 @@ Proposed here:
 
 ## Screens
 
-Display 320×240. The clock and the battery stay in the top corners.
+Display 320×240. The battery stays in the top corner; the small clock is only on the full face.
 
 | View | Tha | Rest of the screen |
 |---|---|---|
 | Face (`none`) | full size, as today | nothing |
-| Weather (`meteo`) | small, top left | city and day, drawing, temperature, condition, high and low, chance of rain, time of reading |
-| Clock (`orologio`) | small, top left | large `HH:MM` and the date as `DD/MM/YYYY`; the small clock in the corner is hidden |
-| Timer (`timer`) | small, top left | large countdown, `MM:SS` or `H:MM:SS`, and a bar that empties |
-| Timer ringing | small, top left, happy | `00:00` that blinks, and a bell |
+| Weather (`meteo`) | small, top left | city and day, drawing, temperature, condition, high and low, chance of rain |
+| Clock (`orologio`) | small, center | large `HH:MM` and the date as `DD/MM/YYYY` |
+| Timer (`timer`) | small, center | large countdown, `MM:SS` or `H:MM:SS`, and a bar that empties |
+| Timer ringing | small, center, happy | `00:00` that blinks, and a bell |
 
-- The small face is the same drawing with another scale and origin, so every state keeps working. It moves between the two places in about 300 ms.
+- The small face is the same drawing with another scale and origin, so every state keeps working. It moves between the two places in about 450 ms.
 - Weather drawings: sun, moon, sun with cloud, cloud, fog, rain, snow, storm. They are LVGL shapes, updated only when the data changes, so the 40 ms face timer does not redraw them.
 - For tomorrow there is no current temperature: the high takes its place.
 - Text uses the font already on the board, which has the accented letters of Italian. Large numbers need `CONFIG_LV_FONT_MONTSERRAT_48`, added in `config.json`. The app uses 2.7 MB of 3.9 MB.
@@ -75,8 +75,8 @@ xiaozhi runs each tool in the main task and returns the error text to the server
 `data` for the weather, at most 200 characters for each text; the board cuts longer lines with dots:
 
 ```json
-{"city": "Forlì", "day": "Oggi", "text": "Pioggia leggera", "icon": "rain",
- "temp": 12, "max": 15, "min": 8, "rain": 70, "read": "26/12 14:05"}
+{"city": "Forlì", "day": "Oggi 26/12", "text": "Pioggia leggera", "icon": "rain",
+ "temp": 12, "max": 15, "min": 8, "rain": 70}
 ```
 
 `temp` is `null` for tomorrow. `rain` is `null` if Open-Meteo has no value. An unknown `icon` draws nothing.
@@ -235,7 +235,7 @@ Two pull requests after this one, each on top of the previous.
 ## Risks
 
 - **"Jarvis" may not be heard while the timer rings**: the board has no echo cancelling. The pauses in the ring help; BOOT and touch always work.
-- **Smooth movement with more objects on the screen.** The dashboards change at most once a second. If the face slows down, remove the 300 ms movement first.
+- **Smooth movement with more objects on the screen.** The dashboards change at most once a second. If the face slows down, remove the movement first.
 - **Closing the conversation when a timer ends** can cut a question the user is asking at that moment.
 - **The model converts "ten minutes" to seconds** and can be wrong. The countdown on the screen shows the value at once.
 

@@ -439,7 +439,6 @@ private:
         const bool ok = cJSON_IsObject(root) &&
             ReadString(root, "city", out.city) && ReadString(root, "day", out.day) &&
             ReadString(root, "text", out.text) && ReadString(root, "icon", out.icon) &&
-            ReadString(root, "read", out.read) &&
             ReadInt(cJSON_GetObjectItem(root, "max"), out.max) &&
             ReadInt(cJSON_GetObjectItem(root, "min"), out.min) &&
             ReadOptionalInt(root, "temp", out.has_temp, out.temp) &&
@@ -449,18 +448,18 @@ private:
     }
 
     // For the tool and for the web page's command. Returns the error, empty if it worked.
-    std::string ShowDashboard(const std::string& name, const std::string& data) {
+    std::string ShowDashboard(const std::string& name, const std::string& data, int seconds = 0) {
         auto* display = static_cast<ThaDisplay*>(display_);
         if (name == "none") {
             display->CloseDashboard();
         } else if (name == "orologio") {
-            display->ShowClock();
+            display->ShowClock(seconds);
         } else if (name == "timer") {
             if (!display->ShowTimer()) return "No timer is running.";
         } else if (name == "meteo") {
             ThaWeather weather;
             if (!ParseWeather(data, weather)) return "Missing or invalid weather data.";
-            display->ShowWeather(weather);
+            display->ShowWeather(weather, seconds);
         } else {
             return "Unknown dashboard '" + name + "'. Use one of: meteo, orologio, timer, none.";
         }
@@ -493,10 +492,11 @@ private:
         McpServer::GetInstance().AddTool(
             "self.show_dashboard",
             "Show a dashboard on the screen: 'meteo' (weather), 'orologio' (clock), 'timer' (the running timer) or 'none' to close it and show only Tha's face.",
-            PropertyList({Property("name", kPropertyTypeString), Property("data", kPropertyTypeString, std::string(""))}),
+            PropertyList({Property("name", kPropertyTypeString), Property("data", kPropertyTypeString, std::string("")),
+                Property("seconds", kPropertyTypeInteger, 0, 0, 3600)}),
             [this](const PropertyList& properties) -> ToolResult {
                 const std::string error = ShowDashboard(properties["name"].value<std::string>(),
-                    properties["data"].value<std::string>());
+                    properties["data"].value<std::string>(), properties["seconds"].value<int>());
                 if (!error.empty()) return std::unexpected(error);
                 return true;
             });
