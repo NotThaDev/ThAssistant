@@ -1,11 +1,12 @@
 import asyncio
+import json
 import time
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from app import auth, boards, db, live
+from app import api, auth, boards, db, live
 from app.config import settings
 from app.main import app
 
@@ -231,6 +232,37 @@ async def test_boards_list_shows_live_data(page, device, test_db):
     await asyncio.sleep(0.02)
     assert (await page.get("/api/boards")).json()[0]["live"] == {**REPORT, "awake": False}
     await waiting
+
+
+async def test_dashboard_command_carries_the_weather(page, device, test_db, monkeypatch):
+    async def forecast():
+        return {"citta": "Forlì", "condizione": "Sereno", "condizione_en": "Clear", "icona": "sun",
+                "temperatura": 12, "massima": 15, "minima": 8, "probabilita_pioggia": None}
+
+    monkeypatch.setattr(api.weather, "saved_forecast", forecast)
+    token = await pair(device)
+    for name in ("orologio", "none", "meteo"):
+        waiting = asyncio.create_task(report(device, token))
+        while not live.online(DEVICE):
+            await asyncio.sleep(0)
+        assert (await page.post(f"/api/boards/{DEVICE}/command", json={"dashboard": name})).status_code == 204
+        sent = (await waiting).json()["commands"]["dashboard"]
+        assert sent["name"] == name
+        assert ("data" in sent) == (name == "meteo")
+    data = json.loads(sent["data"])
+    assert (data["city"], data["text"], data["icon"], data["rain"]) == ("Forlì", "Clear", "sun", None)
+
+
+async def test_dashboard_command_without_weather(page, device, test_db, monkeypatch):
+    async def forecast():
+        raise api.weather.WeatherUnavailable
+
+    monkeypatch.setattr(api.weather, "saved_forecast", forecast)
+    token = await pair(device)
+    await report(device, token)
+    r = await page.post(f"/api/boards/{DEVICE}/command", json={"dashboard": "meteo"})
+    assert (r.status_code, r.json()["error"]) == (503, "weather_unavailable")
+    assert live._devices[DEVICE].commands == {}
 
 
 async def test_command_reaches_the_waiting_board(page, device, test_db):

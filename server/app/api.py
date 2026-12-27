@@ -1,3 +1,4 @@
+import json
 import logging
 import math
 import re
@@ -68,6 +69,7 @@ class CommandIn(BaseModel):
     wake: Literal[True] | None = None
     sleep: Literal[True] | None = None
     stop_ringing: Literal[True] | None = None
+    dashboard: Literal["meteo", "orologio", "none"] | None = None
 
     @model_validator(mode="after")
     def _one_key(self):
@@ -312,7 +314,16 @@ async def _reachable(device_id: str) -> None:
 @router.post("/boards/{device_id}/command", status_code=204)
 async def board_command(device_id: str, body: CommandIn) -> Response:
     await _reachable(device_id)
-    live.queue(device_id, body.model_dump(exclude_none=True))
+    commands = body.model_dump(exclude_none=True)
+    if body.dashboard:
+        commands["dashboard"] = {"name": body.dashboard}
+    if body.dashboard == "meteo":
+        try:
+            data = weather.board_data(await weather.saved_forecast(), await get_language())
+        except weather.WeatherUnavailable:
+            raise ApiError(503, "weather_unavailable")
+        commands["dashboard"]["data"] = json.dumps(data, ensure_ascii=False)  # as in the board's show_dashboard tool
+    live.queue(device_id, commands)
     return Response(status_code=204)
 
 

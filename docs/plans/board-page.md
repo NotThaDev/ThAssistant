@@ -24,7 +24,7 @@ A new tab, "Board", between Status and Settings. With more than one paired board
 | Part | Content |
 |---|---|
 | State | connected or not, in a conversation or asleep, battery, Wi-Fi signal, firmware version, timer |
-| Controls | volume 0-100, brightness 10-100, "Wake up", "Sleep", "Stop ringing" |
+| Controls | volume 0-100, brightness 10-100, "Wake up", "Sleep", "Stop ringing", "Show weather", "Show clock", "Close dashboard" |
 | Write to Tha | text up to 500 characters, "Send", and the latest exchange below |
 
 - The page asks for new data every 2 seconds, only while the tab is open and visible.
@@ -48,7 +48,8 @@ A new tab, "Board", between Status and Settings. With more than one paired board
 {"llm": "ok", "commands": {"volume": 30, "wake": true}}
 ```
 
-- Keys of `commands`: `volume`, `brightness`, `wake`, `sleep`, `stop_ringing`. Two values for the same key: the last wins. `wake` and `sleep` remove each other.
+- `dashboard` opens a view without a spoken answer, also while Tha sleeps. The page sends only the name; the server adds the weather data of the saved city, or answers 503 `weather_unavailable`.
+- Keys of `commands`: `volume`, `brightness`, `wake`, `sleep`, `stop_ringing`, `dashboard`. Two values for the same key: the last wins. `wake` and `sleep` remove each other.
 - 8 seconds is less than the 10 that Docker gives the server to stop.
 - The board sends the next request half a second after each good answer, and 5 seconds after a failure or while it is not paired. Two failures in a row show the disconnected face, instead of one: requests are more frequent now, and one lost request must not close a conversation.
 - The board's HTTP timeout is 15 seconds.

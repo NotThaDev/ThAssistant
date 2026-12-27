@@ -74,7 +74,7 @@ The weather data (city, day, condition, temperatures, chance of rain, time of re
 
 ## Board page
 
-The **Board** tab of the web page shows the state of a paired board, changes its volume and brightness, wakes it, puts it to sleep, stops a ringing timer, and sends it written questions. A written question skips only the speech recognition.
+The **Board** tab of the web page shows the state of a paired board, changes its volume and brightness, opens the weather and the clock, wakes it, puts it to sleep, stops a ringing timer, and sends it written questions. A written question skips only the speech recognition.
 
 The WebSocket is open only during a conversation, so the page reaches the board in another way:
 
@@ -87,6 +87,7 @@ The WebSocket is open only during a conversation, so the page reaches the board 
 | `volume` | 0 to 100 |
 | `brightness` | 10 to 100 |
 | `wake`, `sleep`, `stop_ringing` | `true` |
+| `dashboard` | `name` (`meteo`, `orologio` or `none`) and, for the weather, `data`: the same as `show_dashboard`. Tha says nothing |
 
 A command or a text that the board does not pick up in 15 seconds is dropped. The page shows the board as not connected 25 seconds after its last request. All this is kept in memory, in `live.py`.
 

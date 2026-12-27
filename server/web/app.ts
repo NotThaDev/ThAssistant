@@ -81,7 +81,13 @@ interface Board {
   live: BoardLive | null; // null = not connected
 }
 
-type Command = { volume: number } | { brightness: number } | { wake: true } | { sleep: true } | { stop_ringing: true };
+type Command =
+  | { volume: number }
+  | { brightness: number }
+  | { wake: true }
+  | { sleep: true }
+  | { stop_ringing: true }
+  | { dashboard: 'meteo' | 'orologio' | 'none' };
 
 interface Turn {
   id: number;
@@ -125,6 +131,8 @@ interface Elements {
   'api-key': HTMLInputElement;
   'base-url': HTMLInputElement;
   'board-brightness': HTMLInputElement;
+  'board-clock': HTMLButtonElement;
+  'board-close': HTMLButtonElement;
   'board-open-settings': HTMLButtonElement;
   'board-select': HTMLSelectElement;
   'board-send': HTMLButtonElement;
@@ -133,6 +141,7 @@ interface Elements {
   'board-text': HTMLInputElement;
   'board-volume': HTMLInputElement;
   'board-wake': HTMLButtonElement;
+  'board-weather': HTMLButtonElement;
   'boards-heading': HTMLHeadingElement;
   'city-query': HTMLInputElement;
   'city-search': HTMLButtonElement;
@@ -165,6 +174,7 @@ const MESSAGES: Record<string, string> = {
   city_search_unavailable: 'City search is not available right now.',
   invalid_input: 'Some fields are not valid.',
   board_offline: 'The board is not connected. Check that it is on.',
+  weather_unavailable: 'The weather is not available right now.',
 };
 const CONNECTION_TEXT: Record<ConnectionResult['result'], string> = {
   ok: 'Connection works',
@@ -1069,6 +1079,9 @@ function renderBoard(board: Board) {
   $('board-brightness').disabled = off;
   $('board-wake').disabled = !live || live.awake;
   $('board-sleep').disabled = off;
+  $('board-weather').disabled = off;
+  $('board-clock').disabled = off;
+  $('board-close').disabled = off;
   $('board-stop').disabled = !live || !live.ringing;
   $('board-offline').hidden = !off;
   $('board-text').disabled = off;
@@ -1426,6 +1439,9 @@ window.addEventListener('pointercancel', releaseSliders);
 $('board-wake').addEventListener('click', () => sendCommand({ wake: true }));
 $('board-sleep').addEventListener('click', () => sendCommand({ sleep: true }));
 $('board-stop').addEventListener('click', () => sendCommand({ stop_ringing: true }));
+$('board-weather').addEventListener('click', () => sendCommand({ dashboard: 'meteo' }));
+$('board-clock').addEventListener('click', () => sendCommand({ dashboard: 'orologio' }));
+$('board-close').addEventListener('click', () => sendCommand({ dashboard: 'none' }));
 $('board-form').addEventListener('submit', sendMessage);
 // Back to the tab, or back to the page after it was hidden: polling restarts; hidden: it stops.
 document.addEventListener('visibilitychange', () => {
