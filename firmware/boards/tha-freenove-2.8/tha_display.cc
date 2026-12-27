@@ -20,7 +20,7 @@ constexpr float kPi = 3.14159265f;
 constexpr float kCx = 160, kCy = 124;   // centre of the face
 constexpr float kEyeY = kCy - 14, kDx = 40, kMouthY = kCy + 40;
 constexpr uint32_t kIdleMs = 120000;    // no interaction for this long -> sleeping
-constexpr uint32_t kFlipMs = 800;       // halo coin flip when speaking starts
+constexpr uint32_t kFlipMs = 800;       // halo coin flip when the voice starts
 constexpr uint32_t kFrameMs = 40;
 constexpr uint32_t kBatteryMs = 10000; // battery read at most this often
 constexpr uint32_t kRingEveryMs = 2000; // the timer's sound while it rings
@@ -341,8 +341,14 @@ void ThaDisplay::Tick() {
         thinking_ = false;
     }
     if (speaking && !was_speaking_) {
-        flip_start_ = now;
         disconnected_ = false;
+    }
+    // The server opens the answer before its voice is ready: Tha talks only from the first audio.
+    if (!speaking) {
+        voice_started_ = false;
+    } else if (!voice_started_ && !Application::GetInstance().GetAudioService().IsPlaybackIdle()) {
+        voice_started_ = true;
+        flip_start_ = now;
     }
     if (!idle && !(listening && was_listening_)) {
         idle_since_ = now;  // listening in silence is not an interaction, only its start is
@@ -377,9 +383,9 @@ void ThaDisplay::Tick() {
         pose = Pose::kError;
     } else if (listening) {
         pose = Pose::kListening;
-    } else if (speaking) {
+    } else if (voice_started_) {
         pose = Pose::kSpeaking;
-    } else if (thinking_) {
+    } else if (speaking || thinking_) {
         pose = Pose::kThinking;
     } else if (sleeping) {
         pose = Pose::kSleeping;
@@ -391,7 +397,7 @@ void ThaDisplay::Tick() {
 
     float flip = -1;
     const uint32_t since = now - flip_start_;
-    if (speaking && since < kFlipMs) {
+    if (voice_started_ && since < kFlipMs) {
         flip = since / static_cast<float>(kFlipMs);
     }
 

@@ -202,6 +202,26 @@ async def test_newlines_split_sentences_and_markup_only_pieces_are_skipped(url, 
     await c.ws.close()
 
 
+async def test_silence_is_cut_only_before_the_first_sentence(url, fakes, monkeypatch):
+    async def synthesize(sentence, language):
+        return np.concatenate([np.zeros(14400, np.int16), np.full(14400, 8000, np.int16)])  # 0.6 s each
+
+    monkeypatch.setattr(tts, "synthesize", synthesize)
+    fakes.answer = "Uno. Due."
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    frames = []
+    for _, m in c.log:
+        if isinstance(m, bytes):
+            frames[-1] += 1
+        elif m.get("state") == "sentence_start":
+            frames.append(0)
+    assert frames == [12, 20]  # 80 ms + 0.6 s, then the whole 1.2 s
+    await c.ws.close()
+
+
 async def mcp_reply(c, request):
     result = {"content": [{"type": "text", "text": "done"}]}
     if request["method"] == "tools/list":

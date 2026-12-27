@@ -54,7 +54,7 @@ Tha listens in the language set in the web page, English or Italian. It answers 
 | Face | When |
 |---|---|
 | Neutral, eyes open | Awake, waiting for "Jarvis" |
-| Listening / Thinking / Speaking | It hears you / answers / talks |
+| Listening / Thinking / Speaking | It hears you / prepares the answer / talks, from the first sound of the voice |
 | Happy, sad, surprised, angry | Shown by `show_face` or by the answer |
 | Error | No API key, a rejected key, the request limit reached, or the AI service not answering |
 | Disconnected | The server does not answer |
