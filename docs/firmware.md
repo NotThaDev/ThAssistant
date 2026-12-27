@@ -25,6 +25,7 @@ The script puts this computer's address in the firmware, builds it in the offici
 | `./install.sh` | Builds and flashes |
 | `./install.sh --build-only` | Builds, flashes nothing |
 | `./install.sh http://<computer-address>:8001/xiaozhi/ota/` | Uses this address instead of the detected one |
+| `./install.sh "http://$(scutil --get LocalHostName).local:8001/xiaozhi/ota/"` | On a Mac: uses its name, so the board still finds it when its IP address changes |
 
 Pass the address when the detected one is wrong (for example with a VPN on); it must start with `http://` and contain no spaces or quotes. With no board connected, the script builds and stops. With several serial ports, run it in a terminal to choose one.
 
@@ -84,9 +85,11 @@ The clock (top left) appears once the time is known; the battery (top right) tur
 
 ## Taking it to another network
 
-The computer's address is compiled into the firmware. If the computer gets another address (another Wi-Fi, a VPN, a router change), the board cannot find the server. Then:
+The computer's address is compiled into the firmware. With an IP address, which is the default, the board cannot find the server when the computer gets another one (another Wi-Fi, a VPN, a router change): run `./install.sh` again.
 
-Run `./install.sh` again on the new network (or pass the address, as above). The board asks for Wi-Fi again when it has no known network for about 60 seconds. It keeps up to 10 saved networks. Names ending in `.local` do not resolve on the board: use the computer's address.
+With the computer's `.local` name (command above) there is nothing to reinstall. Pass the name at every update, or the script goes back to the IP address. Some networks, such as guest ones, block these names: use the IP address there. If you rename the computer, install again.
+
+The board asks for Wi-Fi again when it has no known network for about 60 seconds. It keeps up to 10 saved networks.
 
 ## How it works
 
@@ -106,7 +109,7 @@ The board sends sound and shows what the server says; it reports its state to th
 
 | Problem | Check |
 |---|---|
-| Disconnected face, "Can't reach the server" | The server runs (`http://127.0.0.1:8000/health` answers on the computer); the firmware has this computer's current address; board and computer share the network |
+| Disconnected face, "Can't reach the server" | The server runs (`http://127.0.0.1:8000/health` answers on the computer); the firmware has this computer's current address or its `.local` name; board and computer share the network |
 | Error face, no voice | The server has no API key or the limit is reached. Check Settings on the web page. |
 | Board cannot reach the server, computer is the same | Mac firewall: allow incoming connections for the server on port 8001 (System Settings, Network, Firewall). |
 | Board does not answer over USB, `install.sh` cannot flash | Unplug and replug the cable. Use a cable that carries data, not only power. Then run again. |
