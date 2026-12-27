@@ -134,7 +134,7 @@ cd firmware
 ./install.sh
 ```
 
-Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The wake word is "Jarvis" for now; "Ehi Tha" is the next step.
+Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The wake word is "Jarvis" for now; "Thavis", said "Davis", is the next step.
 
 ## Roadmap
 
@@ -142,7 +142,7 @@ Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](
 - [x] **2. Web page**: login, provider and model, API key, chat history, usage
 - [x] **3. Firmware**: audio, connection and Tha's face
 - [x] **4. Tools and dashboards**: weather, clock and timer on the screen
-- [ ] **5. Wake word**: "Ehi Tha", replacing the built-in one
+- [ ] **5. Wake word**: "Thavis", said "Davis", replacing the built-in one
 
 What each step must deliver, and what is still open: [docs/roadmap.md](docs/roadmap.md).
 
