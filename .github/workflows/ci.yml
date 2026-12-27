@@ -1,9 +1,13 @@
 name: CI
 
+# Documentation alone does not start the CI. Do not make these jobs required checks:
+# a skipped workflow leaves them pending, and a docs PR could not be merged.
 on:
   pull_request:
+    paths-ignore: ["docs/**", "**.md"]
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
 
 permissions:
   contents: read
