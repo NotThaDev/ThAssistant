@@ -79,7 +79,10 @@ export function BoardPage() {
         }
         setPollError(null);
       } catch (err) {
-        if (current()) setPollError(['failed', errorText(err)]);
+        if (current()) {
+          setCommandError(null); // the newer problem is the one to show
+          setPollError(['failed', errorText(err)]);
+        }
       } finally {
         // Scheduled only after this request ended, so requests never pile up.
         if (current()) timer = window.setTimeout(poll, BOARD_POLL_MS);

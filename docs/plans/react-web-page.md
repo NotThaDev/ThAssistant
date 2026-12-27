@@ -37,6 +37,7 @@ Tried on 2026-12-27 in a throwaway project, with the same Content Security Polic
 | Addresses such as `/#usage` | `/usage`. Old bookmarks open Status |
 | Unsaved settings stay in the form when another tab is opened | A dialog asks before leaving Settings with unsaved changes; leaving loses them |
 | The chosen device in History and board in Board are kept when changing tab | They go back to the first one |
+| A board message not sent yet stays in its field when changing tab | It is lost when leaving Board |
 | Unsaved settings survive an expired session, except the key | They are lost with the session |
 
 Texts, checks and error messages stay the same.

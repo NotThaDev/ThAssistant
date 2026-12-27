@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Outlet, useOutletContext } from 'react-router';
+import { Outlet, useLocation, useOutletContext } from 'react-router';
 import { Nav } from '@/components/nav';
 import { Live, MessageText } from '@/components/message';
 import { Snackbar, useSnackbar } from '@/components/snackbar';
@@ -38,6 +38,7 @@ export function App() {
   const [signingOut, setSigningOut] = useState(false);
   const { text: snackText, snack } = useSnackbar();
   const viewRef = useRef(view);
+  const { pathname } = useLocation();
   const ticket = useRef(0);
 
   useEffect(() => {
@@ -51,6 +52,10 @@ export function App() {
       setView('login');
     });
   }, []);
+
+  useEffect(() => {
+    setAlert(null); // a failed sign-out is old news on another page
+  }, [pathname]);
 
   const start = useCallback(() => {
     const current = ++ticket.current;

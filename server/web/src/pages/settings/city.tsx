@@ -5,12 +5,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { errorText } from '@/lib/api';
 import type { Message } from '@/lib/message';
-import { searchCities, type City, type WeatherCity } from '@/lib/settings';
+import { searchCities, type City, type Settings, type WeatherCity } from '@/lib/settings';
 
 export type CityHandle = { focusSearch: () => void }; // Save uses it to send the user to the results
 
 type Props = {
   ref?: Ref<CityHandle>;
+  saved: Settings | null;
   query: string;
   error?: string;
   onQuery: (text: string) => void;
@@ -19,9 +20,9 @@ type Props = {
 
 const ids = (...xs: Array<string | false | null | undefined>) => xs.filter(Boolean).join(' ') || undefined;
 
-export function CityField({ ref, query, error, onQuery, onPick }: Props) {
+export function CityField({ ref, saved, query, error, onQuery, onPick }: Props) {
   const [results, setResults] = useState<City[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<City | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0); // only the newest search may write
@@ -33,6 +34,15 @@ export function CityField({ ref, query, error, onQuery, onPick }: Props) {
     },
     [],
   );
+
+  // An answer from the server starts the field again, without a remount that would drop the focus.
+  useEffect(() => {
+    seq.current++;
+    setBusy(false);
+    setResults([]);
+    setSelected(null);
+    setMessage(null);
+  }, [saved]);
 
   async function search() {
     const q = query.trim();
@@ -73,7 +83,7 @@ export function CityField({ ref, query, error, onQuery, onPick }: Props) {
   }
 
   function choose(c: City, label: string) {
-    setSelected(label);
+    setSelected(c);
     setMessage(['info', 'Selected: ' + label + '. Save to apply.']);
     onPick({ city: c.name, lat: c.lat, lon: c.lon });
   }
@@ -122,7 +132,7 @@ export function CityField({ ref, query, error, onQuery, onPick }: Props) {
                   type="button"
                   variant="outline"
                   className="h-auto w-full justify-start py-2 text-left whitespace-normal"
-                  aria-pressed={selected === label}
+                  aria-pressed={selected === c}
                   onClick={() => choose(c, label)}
                 >
                   {label}

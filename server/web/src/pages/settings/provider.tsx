@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Info } from '@/components/info';
 import { Live } from '@/components/message';
 import { Button } from '@/components/ui/button';
@@ -35,7 +35,6 @@ type Props = {
 
 const ids = (...xs: Array<string | false | null | undefined>) => xs.filter(Boolean).join(' ') || undefined;
 
-// Remounted by the page after each answer from the server, so the local state below starts again.
 export function ProviderFields({ saved, form, fieldErrors, listing, removing, onEdit, onLoadModels, onRemoveKey }: Props) {
   const { snack } = useApp();
   const presets = saved?.presets ?? [];
@@ -45,6 +44,14 @@ export function ProviderFields({ saved, form, fieldErrors, listing, removing, on
   const [connection, setConnection] = useState<Message | null>(null);
   const lastUrl = useRef(normalizeUrl(form.base_url)); // address of the last model list, so blur loads only a change
   const lastKey = useRef(''); // same for the typed key
+
+  // Each answer from the server starts the form again. Not a remount: that would drop the focus after a save with Enter.
+  useEffect(() => {
+    setCustomPick(false);
+    setOther(false);
+    lastUrl.current = normalizeUrl(saved?.llm.base_url ?? '');
+    lastKey.current = '';
+  }, [saved]);
 
   const shown = customPick ? 'custom' : providerFor(form.base_url, presets);
   const preset = presets.find((p) => p.id === shown) ?? null;

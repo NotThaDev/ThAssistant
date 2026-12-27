@@ -29,9 +29,9 @@ export function SettingsPage() {
   const [removing, setRemoving] = useState(false);
   const [dialog, setDialog] = useState<'delete-key' | 'remove-key' | null>(null);
   const [listing, setListing] = useState<Listing>(NO_LIST);
-  const [epoch, setEpoch] = useState(0); // bumped by each answer from the server: fields remount with fresh state
   const loadSeq = useRef(0);
   const modelSeq = useRef(0);
+  const listedUrl = useRef(''); // address the list belongs to: the list stays while it is loaded again
   const cityRef = useRef<CityHandle>(null);
 
   const loadModels = useCallback(
@@ -39,10 +39,13 @@ export function SettingsPage() {
       const mine = ++modelSeq.current; // the newest request wins
       const base = normalizeUrl(url);
       if (!base) {
-        setListing({ models: [], loading: false, message: null, fact: '' });
+        listedUrl.current = '';
+        setListing(NO_LIST);
         return;
       }
-      setListing({ models: [], loading: true, message: ['info', 'Loading models…'], fact: '' });
+      const same = base === listedUrl.current;
+      listedUrl.current = base;
+      setListing((l) => ({ models: same ? l.models : [], loading: true, message: ['info', 'Loading models…'], fact: '' }));
       try {
         const r = await listModels(apiKey ? { base_url: base, api_key: apiKey } : { base_url: base });
         if (mine !== modelSeq.current) return;
@@ -74,7 +77,6 @@ export function SettingsPage() {
       setPicked(null);
       setFieldErrors({});
       setSaveMessage(null);
-      setEpoch((n) => n + 1);
       void loadModels(data.llm.base_url);
     },
     [loadModels],
@@ -217,7 +219,6 @@ export function SettingsPage() {
           <CardContent className="space-y-4">
             <h2 className="text-base font-semibold">Language model</h2>
             <ProviderFields
-              key={epoch}
               saved={saved}
               form={form}
               fieldErrors={fe}
@@ -234,8 +235,8 @@ export function SettingsPage() {
           <CardContent className="space-y-4">
             <h2 className="text-base font-semibold">Weather city</h2>
             <CityField
-              key={epoch}
               ref={cityRef}
+              saved={saved}
               query={form.city}
               error={fe.weather ?? fe['weather.city']}
               onQuery={typeCity}
