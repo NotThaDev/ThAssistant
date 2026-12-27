@@ -22,6 +22,6 @@ processes:
         condition: process_completed_successfully
 
   web:
-    # Writes app.js next to index.html, where the server reads the page.
+    # The page with live reload, on http://localhost:5173. Port 8000 has no page here: only Docker builds it.
     working_dir: web
-    command: npm ci && npx tsc --watch --preserveWatchOutput --outDir .
+    command: npm ci && npm run dev

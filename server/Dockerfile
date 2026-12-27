@@ -6,7 +6,7 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci
 
 COPY web .
-RUN npm run build && cp index.html style.css logo.svg dist/
+RUN npm test && npm run build
 
 FROM python:3.13-slim
 

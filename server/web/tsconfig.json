@@ -1,12 +1,8 @@
 {
-  "compilerOptions": {
-    "target": "ES2022",
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noEmitOnError": true,
-    "moduleDetection": "force",
-    "outDir": "dist"
-  },
-  "files": ["app.ts"]
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ],
+  "compilerOptions": { "paths": { "@/*": ["./src/*"] } }
 }

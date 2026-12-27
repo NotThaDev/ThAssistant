@@ -9,5 +9,4 @@ samples/
 *.m4a
 node_modules/
 server/web/dist/
-server/web/app.js
 firmware/.build/
