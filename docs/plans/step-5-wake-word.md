@@ -7,12 +7,12 @@ Goal: "Ehi MaryJay" wakes the board instead of "Jarvis", reliably and without wa
 Chosen by the user:
 
 - **The wake word is "Ehi MaryJay"**, not "Ehi Tha". It is fixed, not configurable. Reason: "Ehi Tha" has two short syllables, easy to miss and to confuse with normal speech; "Ehi MaryJay" has four, with sounds that exist in English.
+- **The assistant is still called Tha.** Only the phrase that wakes it changes.
 - **Done means:** at least 18 wake-ups out of 20 at 2 metres in a quiet room, and at most 1 false wake-up in a day of normal use.
 - **If the trial fails, stop and decide with the numbers.** No second way is chosen in advance.
 
 Proposed here:
 
-- **The assistant is still called Tha.** Only the phrase that wakes it changes. To confirm.
 - **MultiNet first**, with the English model `mn7_en`. MultiNet is Espressif's engine for spoken commands: it takes the phrase as text, so nothing has to be trained. The model is already in the sources we build (ESP-SR 2.4.7), xiaozhi can use it as a wake word, and its sound goes through the same cleaning as today's.
 - **Several spellings in the trial.** The English model expects "hey" with an H, which Italians do not say. The trial listens for more than one spelling at once and shows which one is recognised.
 
