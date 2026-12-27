@@ -28,6 +28,7 @@ interface WeatherCity {
 
 interface Settings {
   language: string;
+  speech_language: string;
   llm: { base_url: string; model: string; key: { source: KeySource; last4: string | null } };
   weather: WeatherCity;
   presets: Preset[];
@@ -35,6 +36,7 @@ interface Settings {
 
 interface SettingsUpdate {
   language?: string;
+  speech_language?: string;
   llm?: { base_url: string; model: string; api_key?: string | null }; // null removes the saved key
   weather?: WeatherCity;
 }
@@ -148,6 +150,7 @@ interface Elements {
   device: HTMLSelectElement;
   'history-more': HTMLButtonElement;
   language: HTMLSelectElement;
+  'speech-language': HTMLSelectElement;
   'login-password': HTMLInputElement;
   'login-submit': HTMLButtonElement;
   model: HTMLSelectElement;
@@ -192,6 +195,7 @@ const KEY_TEXT: Record<KeySource, Message> = {
 // Form field -> input id, error id, and the text shown for a 422 on that field.
 const FIELDS: Record<string, { input: string | null; err: string; text: string }> = {
   language: { input: 'language', err: 'err-language', text: 'Choose English or Italian.' },
+  speech_language: { input: 'speech-language', err: 'err-speech-language', text: 'Choose Automatic, Italian or English.' },
   'llm.base_url': { input: 'base-url', err: 'err-base-url', text: 'Enter an http or https address, without user name, query or fragment.' },
   'llm.model': { input: 'model', err: 'err-model', text: 'Enter a model name of 1 to 200 characters.' },
   'llm.api_key': { input: 'api-key', err: 'err-api-key', text: 'Keys are printable ASCII without spaces, up to 500 characters.' },
@@ -203,6 +207,7 @@ const OTHER = '__other__'; // select value for "Other…": the name is typed by 
 
 interface Baseline {
   language: string;
+  speech_language: string;
   base_url: string;
   model: string;
   city: string;
@@ -502,6 +507,7 @@ function renderBanners() {
 function readForm() {
   return {
     language: $('language').value,
+    speech_language: $('speech-language').value,
     base_url: $('base-url').value,
     model: getModel(),
     api_key: $('api-key').value.trim(),
@@ -513,6 +519,7 @@ function isDirty() {
   const f = readForm();
   return (
     f.language !== state.baseline.language ||
+    f.speech_language !== state.baseline.speech_language ||
     normalizeUrl(f.base_url) !== normalizeUrl(state.baseline.base_url) ||
     f.model.trim() !== state.baseline.model.trim() ||
     f.api_key !== '' ||
@@ -647,10 +654,11 @@ function applySettings(data: Settings) {
   const baseUrl = data.llm.base_url || '';
   buildProviders();
   $('language').value = data.language;
+  $('speech-language').value = data.speech_language;
   $('base-url').value = baseUrl;
   state.models = [];
   $('api-key').value = '';
-  state.baseline = { language: data.language, base_url: baseUrl, model: data.llm.model || '', city: data.weather.city };
+  state.baseline = { language: data.language, speech_language: data.speech_language, base_url: baseUrl, model: data.llm.model || '', city: data.weather.city };
   $('city-query').value = data.weather.city;
   $('provider').value = providerFor(baseUrl);
   $('model-custom').value = '';
@@ -799,6 +807,7 @@ async function saveSettings(ev: SubmitEvent) {
   const model = f.model.trim();
   const body: SettingsUpdate = {};
   if (f.language !== state.baseline.language) body.language = f.language;
+  if (f.speech_language !== state.baseline.speech_language) body.speech_language = f.speech_language;
   const urlChanged = url !== normalizeUrl(state.baseline.base_url);
   if (urlChanged || model !== state.baseline.model.trim() || f.api_key) {
     body.llm = { base_url: url, model };

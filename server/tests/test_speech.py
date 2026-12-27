@@ -68,6 +68,12 @@ async def test_kokoro_speech_is_detected_and_transcribed(language, sentence, wor
         assert word in text, text
 
 
+async def test_a_fixed_language_is_not_guessed(monkeypatch):
+    monkeypatch.setattr(stt, "_detect_language", lambda audio: pytest.fail("guessed the language"))
+    text = (await stt.transcribe(await _speech(ITALIAN, "it"), "it")).lower()
+    assert "che tempo fa" in text, text
+
+
 async def test_transcribe_silence_returns_empty_string():
     assert await stt.transcribe(np.zeros(3 * 16000, dtype=np.float32)) == ""
 
