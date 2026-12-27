@@ -134,7 +134,7 @@ cd firmware
 ./install.sh
 ```
 
-Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The wake word is "Jarvis" for now; "Thavis", said "Davis", is the next step.
+Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The wake word is "Thavis", said like "Davis".
 
 ## Roadmap
 
