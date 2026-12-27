@@ -104,9 +104,10 @@ private:
         bool wake = false;
         bool sleep = false;
         bool stop_ringing = false;
+        std::string dashboard, dashboard_data;  // as in self.show_dashboard
 
         bool any() const {
-            return volume || brightness || wake || sleep || stop_ringing;
+            return volume || brightness || wake || sleep || stop_ringing || !dashboard.empty();
         }
     };
 
@@ -180,6 +181,11 @@ private:
             commands.wake = cJSON_IsTrue(cJSON_GetObjectItem(cmds, "wake"));
             commands.sleep = cJSON_IsTrue(cJSON_GetObjectItem(cmds, "sleep"));
             commands.stop_ringing = cJSON_IsTrue(cJSON_GetObjectItem(cmds, "stop_ringing"));
+            cJSON* dashboard = cJSON_GetObjectItem(cmds, "dashboard");
+            cJSON* name = cJSON_GetObjectItem(dashboard, "name");
+            cJSON* data = cJSON_GetObjectItem(dashboard, "data");
+            if (cJSON_IsString(name)) commands.dashboard = name->valuestring;
+            if (cJSON_IsString(data)) commands.dashboard_data = data->valuestring;
         }
         cJSON_Delete(root);
         return result;
@@ -241,6 +247,10 @@ private:
                             self->GetBacklight()->SetBrightness(static_cast<uint8_t>(*commands.brightness), true);
                         }
                         if (commands.stop_ringing) self->StopRinging();
+                        if (!commands.dashboard.empty()) {
+                            const std::string error = self->ShowDashboard(commands.dashboard, commands.dashboard_data);
+                            if (!error.empty()) ESP_LOGW(TAG, "%s", error.c_str());
+                        }
                         if (commands.sleep) {
                             static_cast<ThaDisplay*>(self->display_)->CloseDashboard();
                             static_cast<ThaDisplay*>(self->display_)->Sleep();
@@ -438,6 +448,25 @@ private:
         return ok;
     }
 
+    // For the tool and for the web page's command. Returns the error, empty if it worked.
+    std::string ShowDashboard(const std::string& name, const std::string& data) {
+        auto* display = static_cast<ThaDisplay*>(display_);
+        if (name == "none") {
+            display->CloseDashboard();
+        } else if (name == "orologio") {
+            display->ShowClock();
+        } else if (name == "timer") {
+            if (!display->ShowTimer()) return "No timer is running.";
+        } else if (name == "meteo") {
+            ThaWeather weather;
+            if (!ParseWeather(data, weather)) return "Missing or invalid weather data.";
+            display->ShowWeather(weather);
+        } else {
+            return "Unknown dashboard '" + name + "'. Use one of: meteo, orologio, timer, none.";
+        }
+        return "";
+    }
+
     void InitializeTools() {
         McpServer::GetInstance().AddTool(
             "self.show_face",
@@ -466,30 +495,10 @@ private:
             "Show a dashboard on the screen: 'meteo' (weather), 'orologio' (clock), 'timer' (the running timer) or 'none' to close it and show only Tha's face.",
             PropertyList({Property("name", kPropertyTypeString), Property("data", kPropertyTypeString, std::string(""))}),
             [this](const PropertyList& properties) -> ToolResult {
-                std::string name = properties["name"].value<std::string>();
-                auto* display = static_cast<ThaDisplay*>(display_);
-                if (name == "none") {
-                    display->CloseDashboard();
-                    return true;
-                }
-                if (name == "orologio") {
-                    display->ShowClock();
-                    return true;
-                }
-                if (name == "timer") {
-                    if (!display->ShowTimer()) return std::unexpected(std::string("No timer is running."));
-                    return true;
-                }
-                if (name == "meteo") {
-                    ThaWeather weather;
-                    if (!ParseWeather(properties["data"].value<std::string>(), weather)) {
-                        return std::unexpected(std::string("Missing or invalid weather data."));
-                    }
-                    display->ShowWeather(weather);
-                    return true;
-                }
-                return std::unexpected(std::string("Unknown dashboard '") + name +
-                    "'. Use one of: meteo, orologio, timer, none.");
+                const std::string error = ShowDashboard(properties["name"].value<std::string>(),
+                    properties["data"].value<std::string>());
+                if (!error.empty()) return std::unexpected(error);
+                return true;
             });
         McpServer::GetInstance().AddTool(
             "self.set_timer",
