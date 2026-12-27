@@ -411,6 +411,25 @@ async def test_idle_closes_the_socket(url, monkeypatch):
         await c.recv()
 
 
+async def test_idle_session_is_gone_while_the_board_does_not_answer_the_close(fakes, monkeypatch):
+    monkeypatch.setattr(session, "IDLE_SECONDS", 0)
+    monkeypatch.setattr(session, "IDLE_POLL", 0.01)
+    closing = asyncio.Event()
+
+    class SilentBoard:
+        async def close(self):
+            closing.set()
+            await asyncio.Event().wait()
+
+    s = session.Session(SilentBoard(), "silent")
+    live.register("silent", s)
+    s.listen()
+    task = asyncio.create_task(s._watch_idle())
+    await asyncio.wait_for(closing.wait(), 2)
+    assert live.session_of("silent") is None
+    task.cancel()
+
+
 async def test_noise_does_not_keep_the_conversation_open(url, fakes, monkeypatch):
     monkeypatch.setattr(session, "IDLE_SECONDS", 1.0)
     monkeypatch.setattr(session, "IDLE_POLL", 0.05)

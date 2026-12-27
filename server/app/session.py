@@ -159,6 +159,8 @@ class Session:
             if (self.listening and not busy and not self.eou.speech_started
                     and time.monotonic() - self.listen_since > IDLE_SECONDS):
                 log.info("device=%s idle, closing", self.device_id)
+                # The board never answers the close, which then takes 20 s: a new text must not reach this session.
+                live.unregister(self.device_id, self)
                 await self.ws.close()
                 return
 
