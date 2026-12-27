@@ -6,6 +6,7 @@
 #include "wifi_board.h"
 #include "codecs/es8311_audio_codec.h"
 #include "display/lcd_display.h"
+#include "tha_dashboard.h"
 #include "tha_display.h"
 #include "application.h"
 #include "button.h"
@@ -15,11 +16,17 @@
 #include "settings.h"
 #include "system_info.h"
 #include "device_state.h"
+#include <wifi_manager.h>
 #include <cJSON.h>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <expected>
+#include <optional>
+#include <string>
 
 #include <esp_log.h>
+#include <esp_app_desc.h>
 #include <driver/i2c_master.h>
 #include <driver/spi_common.h>
 #include <freertos/FreeRTOS.h>
@@ -90,14 +97,65 @@ private:
         return scheme + "://" + host + "/xiaozhi/status";
     }
 
-    // One GET /xiaozhi/status. Any failure (no answer, non-200, bad body) is kUnreachable.
-    static ThaDisplay::ServerState CheckServer(const std::string& url, std::string token) {
+    // Commands from the server's answer; a missing key means no command.
+    struct ServerCommands {
+        std::optional<int> volume;
+        std::optional<int> brightness;
+        bool wake = false;
+        bool sleep = false;
+        bool stop_ringing = false;
+        std::string dashboard, dashboard_data;  // as in self.show_dashboard
+
+        bool any() const {
+            return volume || brightness || wake || sleep || stop_ringing || !dashboard.empty();
+        }
+    };
+
+    // The board's state for the server: what the server shows and what it needs to decide.
+    static std::string BuildReport(ThaDisplay* display) {
+        auto& board = Board::GetInstance();
+        Settings settings("display");
+        cJSON* root = cJSON_CreateObject();
+        cJSON_AddNumberToObject(root, "volume", board.GetAudioCodec()->output_volume());
+        cJSON_AddNumberToObject(root, "brightness", settings.GetInt("brightness", 100));
+        int level = 0;
+        bool charging = false, discharging = false;
+        if (board.GetBatteryLevel(level, charging, discharging)) {
+            cJSON_AddNumberToObject(root, "battery", level);
+        } else {
+            cJSON_AddNullToObject(root, "battery");
+        }
+        int rssi = WifiManager::GetInstance().GetRssi();
+        cJSON_AddNumberToObject(root, "rssi", std::clamp(rssi, -127, 0));
+        std::string firmware = esp_app_get_description()->version;
+        if (firmware.size() > 32) firmware.resize(32);
+        cJSON_AddStringToObject(root, "firmware", firmware.c_str());
+        const auto timer = display->GetTimerStatus();
+        if (timer.active) {
+            cJSON_AddNumberToObject(root, "timer", timer.left);
+        } else {
+            cJSON_AddNullToObject(root, "timer");
+        }
+        cJSON_AddBoolToObject(root, "ringing", timer.ringing);
+        char* text = cJSON_PrintUnformatted(root);
+        std::string body = text ? text : "{}";
+        cJSON_free(text);
+        cJSON_Delete(root);
+        return body;
+    }
+
+    // One POST /xiaozhi/status with the report. Any failure (no answer, non-200, bad body) is kUnreachable.
+    static ThaDisplay::ServerState CheckServer(const std::string& url, std::string token,
+                                               ThaDisplay* display, ServerCommands& commands) {
         if (token.find(' ') == std::string::npos) token = "Bearer " + token;
         auto http = Board::GetInstance().GetNetwork()->CreateHttp(0);
-        http->SetTimeout(5000);
+        // The server holds the request up to 8 seconds before it answers.
+        http->SetTimeout(15000);
         http->SetHeader("Authorization", token);
         http->SetHeader("Device-Id", SystemInfo::GetMacAddress());
-        if (!http->Open("GET", url)) return ThaDisplay::ServerState::kUnreachable;
+        http->SetHeader("Content-Type", "application/json");
+        http->SetContent(BuildReport(display));
+        if (!http->Open("POST", url)) return ThaDisplay::ServerState::kUnreachable;
         auto status = http->GetStatusCode();
         if (!status || *status != 200) {
             http->Close();
@@ -113,6 +171,22 @@ private:
             if (strcmp(llm->valuestring, "ok") == 0) result = ThaDisplay::ServerState::kOk;
             else if (strcmp(llm->valuestring, "missing_key") == 0) result = ThaDisplay::ServerState::kMissingKey;
         }
+        // Only a valid answer can carry commands.
+        cJSON* cmds = result != ThaDisplay::ServerState::kUnreachable ? cJSON_GetObjectItem(root, "commands") : nullptr;
+        if (cJSON_IsObject(cmds)) {
+            cJSON* volume = cJSON_GetObjectItem(cmds, "volume");
+            if (cJSON_IsNumber(volume)) commands.volume = std::clamp(static_cast<int>(std::lround(volume->valuedouble)), 0, 100);
+            cJSON* brightness = cJSON_GetObjectItem(cmds, "brightness");
+            if (cJSON_IsNumber(brightness)) commands.brightness = std::clamp(static_cast<int>(std::lround(brightness->valuedouble)), 10, 100);
+            commands.wake = cJSON_IsTrue(cJSON_GetObjectItem(cmds, "wake"));
+            commands.sleep = cJSON_IsTrue(cJSON_GetObjectItem(cmds, "sleep"));
+            commands.stop_ringing = cJSON_IsTrue(cJSON_GetObjectItem(cmds, "stop_ringing"));
+            cJSON* dashboard = cJSON_GetObjectItem(cmds, "dashboard");
+            cJSON* name = cJSON_GetObjectItem(dashboard, "name");
+            cJSON* data = cJSON_GetObjectItem(dashboard, "data");
+            if (cJSON_IsString(name)) commands.dashboard = name->valuestring;
+            if (cJSON_IsString(data)) commands.dashboard_data = data->valuestring;
+        }
         cJSON_Delete(root);
         return result;
     }
@@ -122,9 +196,13 @@ private:
         auto *display = static_cast<ThaDisplay*>(self->display_);
         auto &app = Application::GetInstance();
         bool was_reachable = false;
+        int failures = 0;
+        bool stack_logged = false;
+        int delay_ms = 5000;
 
         while (true) {
-            vTaskDelay(pdMS_TO_TICKS(30000));
+            vTaskDelay(pdMS_TO_TICKS(delay_ms));
+            delay_ms = 5000;
 
             DeviceState state = app.GetDeviceState();
             // First Wi-Fi setup: nothing to check yet.
@@ -139,22 +217,64 @@ private:
             std::string status_url = StatusUrlFromWs(ws_url);
             if (status_url.empty()) continue;
 
-            auto result = CheckServer(status_url, token);
-            display->SetServerState(result);
+            ServerCommands commands;
+            auto result = CheckServer(status_url, token, display, commands);
+            // The request can last several seconds: read the state again.
+            state = app.GetDeviceState();
 
             if (result == ThaDisplay::ServerState::kUnreachable) {
+                // One lost request must not close a conversation or show the disconnected face.
+                if (++failures < 2) continue;
+                display->SetServerState(result);
                 if (was_reachable || state != kDeviceStateIdle) {
                     app.CloseConversation();
                 }
                 was_reachable = false;
             } else {
+                failures = 0;
+                display->SetServerState(result);
                 was_reachable = true;
+                delay_ms = 500;  // the next report comes soon after a good answer
+                if (!stack_logged) {
+                    ESP_LOGI(TAG, "server_check stack free: %u bytes", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+                    stack_logged = true;
+                }
+                if (commands.any()) {
+                    // Applied in the main task, in one step.
+                    app.Schedule([self, commands]() {
+                        if (commands.volume) self->GetAudioCodec()->SetOutputVolume(*commands.volume);
+                        if (commands.brightness) {
+                            self->GetBacklight()->SetBrightness(static_cast<uint8_t>(*commands.brightness), true);
+                        }
+                        if (commands.stop_ringing) self->StopRinging();
+                        if (!commands.dashboard.empty()) {
+                            const std::string error = self->ShowDashboard(commands.dashboard, commands.dashboard_data);
+                            if (!error.empty()) ESP_LOGW(TAG, "%s", error.c_str());
+                        }
+                        if (commands.sleep) {
+                            static_cast<ThaDisplay*>(self->display_)->CloseDashboard();
+                            static_cast<ThaDisplay*>(self->display_)->Sleep();
+                        }
+                        auto &app = Application::GetInstance();
+                        if (commands.wake && app.GetDeviceState() == kDeviceStateIdle) {
+                            self->StopRinging();
+                            app.ToggleChatState();
+                        }
+                    });
+                }
             }
         }
     }
 
     void InitializeServerCheck() {
         xTaskCreatePinnedToCore(ServerCheckTask, "server_check", 6144, this, 3, nullptr, 0);
+    }
+
+    // Silences a ringing timer. Also drops the sound already queued, so it stops at once.
+    bool StopRinging() {
+        if (!static_cast<ThaDisplay*>(display_)->StopRinging()) return false;
+        Application::GetInstance().GetAudioService().ResetDecoder();
+        return true;
     }
 
     static void TouchTask(void *arg) {
@@ -182,20 +302,24 @@ private:
             if (!t && down) {
                 down = false;
 
-                uint32_t press = now - down_start;
-
-                // long tap
-                if (press > 3000) {
-                    self->EnterWifiConfigMode();
+                if (self->StopRinging()) {
+                    last_tap = 0;  // this touch only stops the ring
                 } else {
-                    // double tap
-                    if (now - last_tap < 250) {
-                        app.StartListening();
-                        last_tap = 0;
+                    uint32_t press = now - down_start;
+
+                    // long tap
+                    if (press > 3000) {
+                        self->EnterWifiConfigMode();
                     } else {
-                        // single tap
-                        app.ToggleChatState();
-                        last_tap = now;
+                        // double tap
+                        if (now - last_tap < 250) {
+                            app.StartListening();
+                            last_tap = 0;
+                        } else {
+                            // single tap
+                            app.ToggleChatState();
+                            last_tap = now;
+                        }
                     }
                 }
             }
@@ -238,6 +362,7 @@ private:
 
     void InitializeButtons() {
         boot_button_.OnClick([this]() {
+            if (StopRinging()) return;
             auto &app = Application::GetInstance();
             if (app.GetDeviceState() == kDeviceStateStarting) {
                 EnterWifiConfigMode();
@@ -281,6 +406,66 @@ private:
             DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 
+    // Weather JSON from the server. Strings are cut to 200 bytes, never inside a UTF-8 character.
+    static bool ReadString(cJSON* root, const char* key, std::string& out) {
+        cJSON* item = cJSON_GetObjectItem(root, key);
+        if (!cJSON_IsString(item) || item->valuestring == nullptr) return false;
+        out = item->valuestring;
+        if (out.size() > 200) {
+            size_t cut = 200;
+            while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) cut--;  // continuation byte
+            out.resize(cut);
+        }
+        return true;
+    }
+
+    static bool ReadInt(cJSON* item, int& out) {
+        if (!cJSON_IsNumber(item)) return false;
+        const double v = item->valuedouble;
+        if (!std::isfinite(v) || v < -999 || v > 999) return false;
+        out = static_cast<int>(std::lround(v));
+        return true;
+    }
+
+    // A missing key or null means no value.
+    static bool ReadOptionalInt(cJSON* root, const char* key, bool& has, int& out) {
+        cJSON* item = cJSON_GetObjectItem(root, key);
+        has = item != nullptr && !cJSON_IsNull(item);
+        return !has || ReadInt(item, out);
+    }
+
+    static bool ParseWeather(const std::string& data, ThaWeather& out) {
+        cJSON* root = cJSON_Parse(data.c_str());
+        const bool ok = cJSON_IsObject(root) &&
+            ReadString(root, "city", out.city) && ReadString(root, "day", out.day) &&
+            ReadString(root, "text", out.text) && ReadString(root, "icon", out.icon) &&
+            ReadInt(cJSON_GetObjectItem(root, "max"), out.max) &&
+            ReadInt(cJSON_GetObjectItem(root, "min"), out.min) &&
+            ReadOptionalInt(root, "temp", out.has_temp, out.temp) &&
+            ReadOptionalInt(root, "rain", out.has_rain, out.rain);
+        cJSON_Delete(root);
+        return ok;
+    }
+
+    // For the tool and for the web page's command. Returns the error, empty if it worked.
+    std::string ShowDashboard(const std::string& name, const std::string& data, int seconds = 0) {
+        auto* display = static_cast<ThaDisplay*>(display_);
+        if (name == "none") {
+            display->CloseDashboard();
+        } else if (name == "orologio") {
+            display->ShowClock(seconds);
+        } else if (name == "timer") {
+            if (!display->ShowTimer()) return "No timer is running.";
+        } else if (name == "meteo") {
+            ThaWeather weather;
+            if (!ParseWeather(data, weather)) return "Missing or invalid weather data.";
+            display->ShowWeather(weather, seconds);
+        } else {
+            return "Unknown dashboard '" + name + "'. Use one of: meteo, orologio, timer, none.";
+        }
+        return "";
+    }
+
     void InitializeTools() {
         McpServer::GetInstance().AddTool(
             "self.show_face",
@@ -304,6 +489,39 @@ private:
                 static_cast<ThaDisplay*>(display_)->Sleep();
                 return true;
             });
+        McpServer::GetInstance().AddTool(
+            "self.show_dashboard",
+            "Show a dashboard on the screen: 'meteo' (weather), 'orologio' (clock), 'timer' (the running timer) or 'none' to close it and show only Tha's face.",
+            PropertyList({Property("name", kPropertyTypeString), Property("data", kPropertyTypeString, std::string("")),
+                Property("seconds", kPropertyTypeInteger, 0, 0, 3600)}),
+            [this](const PropertyList& properties) -> ToolResult {
+                const std::string error = ShowDashboard(properties["name"].value<std::string>(),
+                    properties["data"].value<std::string>(), properties["seconds"].value<int>());
+                if (!error.empty()) return std::unexpected(error);
+                return true;
+            });
+        McpServer::GetInstance().AddTool(
+            "self.set_timer",
+            "Start a countdown timer that rings when it ends. Only one timer can run at a time.",
+            PropertyList({Property("seconds", kPropertyTypeInteger, 1, 86400)}),
+            [this](const PropertyList& properties) -> ToolResult {
+                const int left = static_cast<ThaDisplay*>(display_)->SetTimer(properties["seconds"].value<int>());
+                if (left > 0) {
+                    return std::unexpected(std::string("A timer is already running: ") + std::to_string(left) +
+                        " seconds left.");
+                }
+                return true;
+            });
+        McpServer::GetInstance().AddTool(
+            "self.cancel_timer",
+            "Cancel the running timer.",
+            PropertyList(),
+            [this](const PropertyList& properties) -> ToolResult {
+                if (!static_cast<ThaDisplay*>(display_)->CancelTimer()) {
+                    return std::unexpected(std::string("No timer is running."));
+                }
+                return true;
+            });
     }
 
 public:
@@ -317,7 +535,8 @@ public:
         InitializeButtons();
         InitializeTools();
         InitializeServerCheck();
-        GetBacklight()->SetBrightness(100);
+        Settings display_settings("display");
+        GetBacklight()->SetBrightness(std::clamp<int>(display_settings.GetInt("brightness", 100), 10, 100));
     }
 
     virtual Led *GetLed() override {

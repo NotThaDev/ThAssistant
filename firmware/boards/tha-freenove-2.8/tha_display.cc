@@ -5,7 +5,11 @@
 #include "device_state.h"
 #include "display/lvgl_display/lvgl_theme.h"
 #include "tha_colors.h"
+#include "assets/lang_config.h"
 
+#include <esp_timer.h>
+
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -19,17 +23,16 @@ constexpr uint32_t kIdleMs = 60000;     // idle this long -> sleeping
 constexpr uint32_t kFlipMs = 800;       // halo coin flip when speaking starts
 constexpr uint32_t kFrameMs = 40;
 constexpr uint32_t kBatteryMs = 10000; // battery read at most this often
-constexpr float kFaceScale = 0.85f;     // the face is drawn smaller around the screen's bottom edge
-constexpr float kFaceOx = 160, kFaceOy = 195;
+constexpr uint32_t kRingEveryMs = 2000; // the timer's sound while it rings
+constexpr uint32_t kMoveMs = 450;       // time for the face to move between two places
+constexpr uint32_t kMoveFrameMs = 20;   // more frames while it moves
 
 // Frame-local polyline, copied into a LineSlot by DrawLine.
 struct Pts {
     ThaPoint p[49];
 };
 
-// Maps a face coordinate to the screen: only the face is scaled, status items and text are not.
-inline float MapX(float x, float k) { return kFaceOx + (x - kFaceOx) * k; }
-inline float MapY(float y, float k) { return kFaceOy + (y - kFaceOy) * k; }
+int64_t NowMs() { return esp_timer_get_time() / 1000; }
 }  // namespace
 
 ThaDisplay::ThaDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_t panel, int width,
@@ -72,10 +75,7 @@ void ThaDisplay::SetupUI() {
         lv_obj_add_flag(arc, LV_OBJ_FLAG_HIDDEN);
     }
     for (auto& slot : lines_) {
-        // Full-screen so the points are plain screen coordinates.
-        slot.obj = lv_line_create(screen);
-        lv_obj_set_pos(slot.obj, 0, 0);
-        lv_obj_set_size(slot.obj, width_, height_);
+        slot.obj = lv_line_create(screen);  // DrawLine sets place and size
         lv_obj_set_style_bg_opa(slot.obj, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(slot.obj, 0, 0);
         lv_obj_set_style_pad_all(slot.obj, 0, 0);
@@ -95,6 +95,8 @@ void ThaDisplay::SetupUI() {
         lv_label_set_text(label, "");
     }
     ApplyFont();
+    dashboard_.Create(screen, font_);
+    dashboard_ready_ = true;
 
     // Status items: clock top-left, battery top-right. Hidden until a valid time / battery reading.
     clock_label_ = lv_label_create(screen);
@@ -102,6 +104,14 @@ void ThaDisplay::SetupUI() {
     lv_obj_set_style_text_color(clock_label_, lv_color_hex(ThaColors::kMist), 0);
     lv_obj_set_pos(clock_label_, 6, 4);
     lv_obj_add_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
+
+    chip_label_ = lv_label_create(screen);  // the timer's time left, top centre
+    lv_obj_set_style_text_font(chip_label_, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(chip_label_, lv_color_hex(ThaColors::kMist), 0);
+    lv_obj_set_width(chip_label_, 100);
+    lv_obj_set_style_text_align(chip_label_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(chip_label_, 110, 4);
+    lv_obj_add_flag(chip_label_, LV_OBJ_FLAG_HIDDEN);
 
     batt_label_ = lv_label_create(screen);
     lv_obj_set_style_text_font(batt_label_, &lv_font_montserrat_14, 0);
@@ -138,7 +148,7 @@ void ThaDisplay::SetupUI() {
     start_ms_ = lv_tick_get();
     flip_start_ = start_ms_ - kFlipMs;   // no flip at boot
     idle_since_ = start_ms_;
-    lv_timer_create(OnTimer, kFrameMs, this);
+    tick_timer_ = lv_timer_create(OnTimer, kFrameMs, this);
 }
 
 void ThaDisplay::SetTheme(Theme* theme) {
@@ -155,7 +165,63 @@ void ThaDisplay::ApplyFont() {
     for (lv_obj_t* label : {text_first_, text_rest_}) {
         lv_obj_set_style_text_font(label, font_, 0);
     }
+    if (dashboard_ready_) {  // SetupUI applies the font before the dashboard exists
+        dashboard_.SetTextFont(font_);
+    }
     text_valid_ = false;  // force UpdateText to re-lay out the labels on the next tick
+}
+
+void ThaDisplay::ShowWeather(const ThaWeather& weather, int seconds) {
+    DisplayLockGuard lock(this);
+    dashboard_.SetWeather(weather);
+    requested_ = ThaDashboard::View::kWeather;
+    close_at_ms_ = seconds > 0 ? NowMs() + seconds * 1000LL : 0;
+}
+
+void ThaDisplay::ShowClock(int seconds) {
+    DisplayLockGuard lock(this);
+    requested_ = ThaDashboard::View::kClock;
+    close_at_ms_ = seconds > 0 ? NowMs() + seconds * 1000LL : 0;
+}
+
+void ThaDisplay::CloseDashboard() {
+    DisplayLockGuard lock(this);
+    requested_ = ThaDashboard::View::kNone;
+}
+
+bool ThaDisplay::ShowTimer() {
+    DisplayLockGuard lock(this);
+    if (timer_.state() == ThaTimer::State::kOff) return false;
+    requested_ = ThaDashboard::View::kNone;  // the timer view shows by itself
+    return true;
+}
+
+int ThaDisplay::SetTimer(int seconds) {
+    DisplayLockGuard lock(this);
+    const int64_t now_ms = NowMs();
+    if (timer_.Set(seconds, now_ms)) {
+        requested_ = ThaDashboard::View::kNone;
+        return 0;
+    }
+    const int left = timer_.Remaining(now_ms);
+    return left > 0 ? left : 1;  // 0 left: the time is over, but the board has not rung yet
+}
+
+bool ThaDisplay::CancelTimer() {
+    DisplayLockGuard lock(this);
+    return timer_.Cancel();
+}
+
+bool ThaDisplay::StopRinging() {
+    DisplayLockGuard lock(this);
+    return timer_.StopRinging();
+}
+
+ThaDisplay::TimerStatus ThaDisplay::GetTimerStatus() {
+    DisplayLockGuard lock(this);
+    const ThaTimer::State ts = timer_.state();
+    if (ts == ThaTimer::State::kOff) return {false, 0, false};
+    return {true, timer_.Remaining(NowMs()), ts == ThaTimer::State::kRinging};
 }
 
 void ThaDisplay::SetServerState(ServerState state) {
@@ -191,7 +257,6 @@ void ThaDisplay::SetExpression(const std::string& expression) {
 void ThaDisplay::Sleep() {
     DisplayLockGuard lock(this);
     sleep_requested_ = true;
-    sleep_close_sent_ = false;
     sleep_reached_idle_ = false;
 }
 
@@ -262,6 +327,11 @@ void ThaDisplay::Tick() {
     const bool listening = device == kDeviceStateListening;
     const bool speaking = device == kDeviceStateSpeaking;
     const bool idle = device == kDeviceStateIdle;
+    const int64_t now_ms = NowMs();
+    timer_.Update(now_ms, idle);
+    const ThaTimer::State ts = timer_.state();
+    const bool ringing = ts == ThaTimer::State::kRinging;
+    const bool over = ts == ThaTimer::State::kDue || ringing || ts == ThaTimer::State::kMissed;
 
     if (listening && !was_listening_) {
         // A new turn: alert errors, the last expression and thinking end here.
@@ -281,24 +351,26 @@ void ThaDisplay::Tick() {
         idle_since_ = now - kIdleMs;  // a conversation just ended: sleep at once, not after a minute
     }
     if (sleep_requested_) {
-        // Tha finishes speaking; once listening, close the conversation (CloseConversation only schedules it).
-        if (listening && !sleep_close_sent_) {
-            sleep_close_sent_ = true;
-            Application::GetInstance().CloseConversation();
-        }
         if (idle) {
             sleep_reached_idle_ = true;
         } else if (sleep_reached_idle_) {
             // A conversation started after idle (wake word or button): the normal faces come back.
             sleep_requested_ = false;
-            sleep_close_sent_ = false;
             sleep_reached_idle_ = false;
         }
+    }
+    // Once per listening period: a sleep request, or the timer is due and Tha is not answering.
+    // CloseConversation only schedules the close.
+    if (!listening) {
+        close_sent_ = false;
+    } else if (!close_sent_ && (sleep_requested_ || (ts == ThaTimer::State::kDue && !thinking_))) {
+        close_sent_ = true;
+        Application::GetInstance().CloseConversation();
     }
     was_listening_ = listening;
     was_speaking_ = speaking;
 
-    const bool sleeping = idle && !thinking_ &&
+    const bool sleeping = idle && !thinking_ && !over &&
         (sleep_reached_idle_ || static_cast<uint32_t>(now - idle_since_) >= kIdleMs);
     const bool error = alert_error_ || missing_key_;
     Pose pose = Pose::kIdle;
@@ -315,6 +387,10 @@ void ThaDisplay::Tick() {
     } else if (sleeping) {
         pose = Pose::kSleeping;
     }
+    // The timer rings with Tha awake and grinning.
+    const bool ring_face = ringing && (pose == Pose::kIdle || pose == Pose::kSleeping);
+    if (ring_face) pose = Pose::kSpeaking;
+    const Face face = ring_face ? Face::kHappy : (pose == Pose::kSpeaking ? expression_ : Face::kNeutral);
 
     float flip = -1;
     const uint32_t since = now - flip_start_;
@@ -344,9 +420,108 @@ void ThaDisplay::Tick() {
         UpdateBattery();
     }
 
-    UpdateText(text, color, warn);  // first, so the warning triangle uses this tick's layout
+    // Which view: the timer when it is over, else the one asked for; disconnected and info texts need the full screen.
+    if (close_at_ms_ != 0 && now_ms >= close_at_ms_ && !speaking) {  // the answer is always heard with its view
+        close_at_ms_ = 0;
+        requested_ = ThaDashboard::View::kNone;
+    }
+    ThaDashboard::View view = ThaDashboard::View::kNone;
+    if (over) {
+        view = ThaDashboard::View::kTimer;
+    } else if (requested_ != ThaDashboard::View::kNone) {
+        view = requested_;
+    } else if (ts == ThaTimer::State::kRunning && !error) {
+        view = ThaDashboard::View::kTimer;
+    }
+    if (disconnected_ || !info_text_.empty()) view = ThaDashboard::View::kNone;
+
+    const Place* to = view == ThaDashboard::View::kNone      ? &kFull
+                      : view == ThaDashboard::View::kWeather ? &kCorner
+                                                             : &kCentre;
+    if (to != face_to_) {
+        face_from_ = face_;
+        face_to_ = to;
+        move_start_ = now;
+        lv_timer_set_period(tick_timer_, kMoveFrameMs);
+    }
+    // By the clock, not by frames: a slow frame does not slow the movement. Eased at both ends.
+    const float p = fminf(static_cast<float>(now - move_start_) / kMoveMs, 1.0f);
+    const float ease = p * p * (3 - 2 * p);
+    face_ = {face_from_.k + (to->k - face_from_.k) * ease, face_from_.x + (to->x - face_from_.x) * ease,
+             face_from_.y + (to->y - face_from_.y) * ease};
+    const bool arrived = p >= 1;
+    if (arrived) {
+        lv_timer_set_period(tick_timer_, kFrameMs);
+    }
+    const ThaDashboard::View shown = arrived ? view : ThaDashboard::View::kNone;
+    const bool full_face = arrived && view == ThaDashboard::View::kNone;
+
+    if (shown == ThaDashboard::View::kClock) {
+        dashboard_.UpdateClock();
+    } else if (shown == ThaDashboard::View::kTimer) {
+        // Blink 00:00 and shake the bell while it rings.
+        const float t = static_cast<float>(now - start_ms_) / 1000.0f;
+        const bool digits = !ringing || now_ms % 1000 < 600;
+        const int shake = ringing ? lroundf(sinf(t * 8 * 3) * 3) : 0;
+        dashboard_.UpdateTimer(timer_.Remaining(now_ms), timer_.total(), over, digits, shake);
+    }
+    dashboard_.Show(shown);  // after the update, so stale content never shows
+
+    // The corner clock is only for the full face: a dashboard needs the room.
+    const bool corner_hidden = lv_obj_has_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
+    if (!full_face && !corner_hidden) {
+        lv_obj_add_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
+    } else if (full_face && corner_hidden && clock_min_ != -1) {
+        lv_obj_remove_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    // The time left, while the timer view is not shown: top centre, or top left when Tha's halo is there.
+    const bool chip_on = (ts == ThaTimer::State::kRunning || over) && shown != ThaDashboard::View::kTimer;
+    if (chip_on) {
+        const std::string chip = ThaDashboard::FormatTime(timer_.Remaining(now_ms));
+        if (chip != chip_text_) {
+            chip_text_ = chip;
+            lv_label_set_text(chip_label_, chip.c_str());
+        }
+        const int chip_x = to == &kCentre ? 6 : 110;
+        if (chip_x != lv_obj_get_style_x(chip_label_, LV_PART_MAIN)) {
+            lv_obj_set_x(chip_label_, chip_x);
+            lv_obj_set_style_text_align(chip_label_, to == &kCentre ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0);
+        }
+    }
+    const bool chip_hidden = lv_obj_has_flag(chip_label_, LV_OBJ_FLAG_HIDDEN);
+    if (chip_on && chip_hidden) {
+        lv_obj_remove_flag(chip_label_, LV_OBJ_FLAG_HIDDEN);
+    } else if (!chip_on && !chip_hidden) {
+        lv_obj_add_flag(chip_label_, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    Ring(ringing, now);
+
+    // Face text and the warning triangle only with the full face.
+    UpdateText(full_face ? text : std::string(), color, full_face && warn);  // first, so the warning triangle uses this tick's layout
     const float t = static_cast<float>(now - start_ms_) / 1000.0f;
-    DrawFrame(t, pose, pose == Pose::kSpeaking ? expression_ : Face::kNeutral, flip);
+    DrawFrame(t, pose, face, flip);
+}
+
+void ThaDisplay::Ring(bool ringing, uint32_t now) {
+    const bool just_started = ringing && !ringing_;
+    ringing_ = ringing;
+    if (!ringing || (!just_started && now - ring_sound_ms_ < kRingEveryMs)) return;
+    ring_sound_ms_ = now;
+    // Plays on the main task, without the display lock. The microphone would send the ring to the
+    // server if the board left idle meanwhile, so the state is checked again there.
+    Application::GetInstance().Schedule([this]() {
+        bool still_ringing;
+        {
+            DisplayLockGuard lock(this);
+            still_ringing = timer_.state() == ThaTimer::State::kRinging;
+        }
+        auto& app = Application::GetInstance();
+        if (still_ringing && app.GetDeviceState() == kDeviceStateIdle) {
+            app.PlaySound(Lang::Sounds::OGG_SUCCESS);
+        }
+    });
 }
 
 void ThaDisplay::UpdateText(const std::string& text, uint32_t color, bool warn) {
@@ -605,9 +780,10 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
 void ThaDisplay::DrawRect(float x, float y, float w, float h, float r, uint32_t color) {
     if (rect_n_ >= kRects) return;
     lv_obj_t* obj = rects_[rect_n_++];
-    const float k = scale_ ? kFaceScale : 1.0f;
+    const float k = scale_ ? face_.k : 1.0f;
+    const float ox = scale_ ? face_.x : 0, oy = scale_ ? face_.y : 0;
     const float sw = w * k, sh = h * k;
-    lv_obj_set_pos(obj, lroundf(MapX(x, k) - sw / 2), lroundf(MapY(y, k) - sh / 2));
+    lv_obj_set_pos(obj, lroundf(ox + k * x - sw / 2), lroundf(oy + k * y - sh / 2));
     lv_obj_set_size(obj, lroundf(fmaxf(sw, 1)), lroundf(fmaxf(sh, 1)));
     lv_obj_set_style_radius(obj, lroundf(fminf(r * k, fminf(sw / 2, sh / 2))), 0);
     lv_obj_set_style_bg_color(obj, lv_color_hex(color), 0);
@@ -618,10 +794,11 @@ void ThaDisplay::DrawArc(float cx, float cy, float r, float a0, float a1, uint32
     if (arc_n_ >= kArcs) return;
     lv_obj_t* obj = arcs_[arc_n_++];
     // lv_arc draws inward from the object edge, so the box is 2r + width: the stroke stays centred on r.
-    const float k = scale_ ? kFaceScale : 1.0f;
+    const float k = scale_ ? face_.k : 1.0f;
+    const float ox = scale_ ? face_.x : 0, oy = scale_ ? face_.y : 0;
     const int32_t d = lroundf((2 * r + width) * k);
     lv_obj_set_size(obj, d, d);
-    lv_obj_set_pos(obj, lroundf(MapX(cx, k) - d / 2.0f), lroundf(MapY(cy, k) - d / 2.0f));
+    lv_obj_set_pos(obj, lroundf(ox + k * cx - d / 2.0f), lroundf(oy + k * cy - d / 2.0f));
     lv_obj_set_style_arc_width(obj, lroundf(fmaxf(width * k, 1)), LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(obj, lv_color_hex(color), LV_PART_INDICATOR);
     lv_arc_set_angles(obj, lroundf(a0), lroundf(a1));
@@ -631,10 +808,25 @@ void ThaDisplay::DrawArc(float cx, float cy, float r, float a0, float a1, uint32
 void ThaDisplay::DrawLine(const ThaPoint* pts, int n, uint32_t color, float width) {
     if (line_n_ >= kLines) return;
     LineSlot& slot = lines_[line_n_++];
-    const float k = scale_ ? kFaceScale : 1.0f;
+    const float k = scale_ ? face_.k : 1.0f;
+    const float ox = scale_ ? face_.x : 0, oy = scale_ ? face_.y : 0;
+    int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
     for (int i = 0; i < n; i++) {
-        slot.pts[i] = {lroundf(MapX(pts[i].x, k)), lroundf(MapY(pts[i].y, k))};
+        const int32_t x = lroundf(ox + k * pts[i].x), y = lroundf(oy + k * pts[i].y);
+        slot.pts[i] = {x, y};
+        x0 = std::min(x0, x);
+        y0 = std::min(y0, y);
+        x1 = std::max(x1, x);
+        y1 = std::max(y1, y);
     }
+    // Only as big as the line: LVGL redraws the whole object at every change.
+    const int32_t pad = lroundf(width * k / 2) + 1;
+    for (int i = 0; i < n; i++) {
+        slot.pts[i].x -= x0 - pad;
+        slot.pts[i].y -= y0 - pad;
+    }
+    lv_obj_set_pos(slot.obj, x0 - pad, y0 - pad);
+    lv_obj_set_size(slot.obj, x1 - x0 + 2 * pad + 1, y1 - y0 + 2 * pad + 1);
     lv_line_set_points(slot.obj, slot.pts, n);
     lv_obj_set_style_line_color(slot.obj, lv_color_hex(color), 0);
     lv_obj_set_style_line_width(slot.obj, lroundf(fmaxf(width * k, 1)), 0);

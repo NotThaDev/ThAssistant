@@ -25,6 +25,7 @@ The script puts this computer's address in the firmware, builds it in the offici
 | `./install.sh` | Builds and flashes |
 | `./install.sh --build-only` | Builds, flashes nothing |
 | `./install.sh http://<computer-address>:8001/xiaozhi/ota/` | Uses this address instead of the detected one |
+| `./install.sh "http://$(scutil --get LocalHostName).local:8001/xiaozhi/ota/"` | On a Mac: uses its name, so the board still finds it when its IP address changes |
 
 Pass the address when the detected one is wrong (for example with a VPN on); it must start with `http://` and contain no spaces or quotes. With no board connected, the script builds and stops. With several serial ports, run it in a terminal to choose one.
 
@@ -41,8 +42,10 @@ The code lasts 10 minutes. To pair again, see [Pairing a board](voice-server.md#
 
 | Action | Result |
 |---|---|
-| Press **BOOT** (the button on the board) | Starts listening; press again to stop |
-| Say **"Jarvis"** | Starts listening (wake word) |
+| Press **BOOT** (the button on the board) | Starts listening; press again to stop. While a timer rings, only stops the ring |
+| Say **"Jarvis"** | Starts listening (wake word); also stops a ringing timer |
+
+The **Board** tab of the web page does the same without the voice: wake Tha, put it to sleep, stop a ringing timer, write a question, change volume and brightness. Volume and brightness are saved on the board, but a volume of 0 becomes 10 after a restart.
 
 Tha listens in the language set in the web page, English or Italian. It answers with voice and shows its state on the face.
 
@@ -63,13 +66,30 @@ Tha shows a face when you ask ("make a happy face") or when a reply calls for it
 
 Say "go to sleep" or "goodnight" (English or Italian), or end the conversation. Tha closes the conversation and shows the sleeping face. BOOT or "Jarvis" wakes it. Some simple commands are answered by the server without the AI, see [How the voice server works](voice-server.md#one-question-step-by-step).
 
+### Dashboards and timer
+
+Tha gets smaller and the rest of the screen shows one view: Tha is at the top left for the weather, in the center for the clock and the timer. A view that only goes with an answer ("what time is it") closes after 30 seconds; one asked for by name ("show me the clock"), or opened from the web page, stays open. What opens and closes each one: [Dashboards](voice-server.md#dashboards).
+
+| View | Shows |
+|---|---|
+| Weather | City, day and date, a drawing, temperature, condition, high and low, and chance of rain. It does not refresh by itself |
+| Clock | Time and date |
+| Timer | Time left, with a bar that empties |
+
+- **One timer at a time**, from 1 second to 24 hours. Simple requests ("set a timer for ten minutes", "stop the timer") work without an AI key. A running timer also rings with the server off.
+- When another view is open, the time left is at the top.
+- When the time is over, Tha rings until BOOT or "Jarvis", for one minute at most. Then `00:00` stays on the screen until the next conversation. If Tha is speaking, it finishes first.
+- A restart of the board loses the timer.
+
 The clock (top left) appears once the time is known; the battery (top right) turns red at 15% or less when not charging.
 
 ## Taking it to another network
 
-The computer's address is compiled into the firmware. If the computer gets another address (another Wi-Fi, a VPN, a router change), the board cannot find the server. Then:
+The computer's address is compiled into the firmware. With an IP address, which is the default, the board cannot find the server when the computer gets another one (another Wi-Fi, a VPN, a router change): run `./install.sh` again.
 
-Run `./install.sh` again on the new network (or pass the address, as above). The board asks for Wi-Fi again when it has no known network for about 60 seconds. It keeps up to 10 saved networks. Names ending in `.local` do not resolve on the board: use the computer's address.
+With the computer's `.local` name (command above) there is nothing to reinstall. Pass the name at every update, or the script goes back to the IP address. Some networks, such as guest ones, block these names: use the IP address there. If you rename the computer, install again.
+
+The board asks for Wi-Fi again when it has no known network for about 60 seconds. It keeps up to 10 saved networks.
 
 ## How it works
 
@@ -83,13 +103,13 @@ flowchart TB
     S -- "questions" --> L
 ```
 
-The board sends sound and shows what the server says; it checks the server every 30 seconds. `show_face` and `go_to_sleep` are tools the board registers, and the server calls them through MCP.
+The board sends sound and shows what the server says; it reports its state to the server all the time, and gets back the commands of the web page: see [Board page](voice-server.md#board-page). `show_face`, `go_to_sleep`, `show_dashboard`, `set_timer` and `cancel_timer` are tools the board registers, and the server calls them through MCP.
 
 ## Troubleshooting
 
 | Problem | Check |
 |---|---|
-| Disconnected face, "Can't reach the server" | The server runs (`http://127.0.0.1:8000/health` answers on the computer); the firmware has this computer's current address; board and computer share the network |
+| Disconnected face, "Can't reach the server" | The server runs (`http://127.0.0.1:8000/health` answers on the computer); the firmware has this computer's current address or its `.local` name; board and computer share the network |
 | Error face, no voice | The server has no API key or the limit is reached. Check Settings on the web page. |
 | Board cannot reach the server, computer is the same | Mac firewall: allow incoming connections for the server on port 8001 (System Settings, Network, Firewall). |
 | Board does not answer over USB, `install.sh` cannot flash | Unplug and replug the cable. Use a cable that carries data, not only power. Then run again. |
@@ -102,6 +122,7 @@ Tried on the real board: pairing, questions by wake word, interrupting Tha with 
 
 Not tried yet:
 
+- Dashboards, timer and the Board tab of the web page.
 - The key removed from the server and added again.
 - The board removed from the page and paired again.
 - The server stopped while the board starts, and Wi-Fi switched off.

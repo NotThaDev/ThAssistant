@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tha's dashboards, 320×240</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1c1c1f; color: #eee; font: 14px system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 24px 0 12px; }
+  p { margin: 0 0 12px; color: #bbb; }
+  label { margin-right: 16px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  figure { margin: 0; }
+  figcaption { margin-top: 6px; color: #bbb; max-width: 320px; }
+  svg { display: block; width: 320px; height: 240px; border: 1px solid #000; }
+  svg.sm { width: 160px; height: 160px; }
+</style>
+<h1>Tha's dashboards, 320×240</h1>
+<p>Tha is small: at the top left for the weather, in the centre for the clock and the timer.</p>
+<label><input type="checkbox" id="anim" checked> animate</label>
+
+<h2>Demo: a question, the weather opens, Tha moves aside</h2>
+<div class="grid" id="demo"></div>
+<h2>Weather</h2>
+<div class="grid" id="weather"></div>
+<h2>Weather drawings</h2>
+<div class="grid" id="icons"></div>
+<h2>Clock</h2>
+<div class="grid" id="clock"></div>
+<h2>Timer</h2>
+<div class="grid" id="timer"></div>
+<h2>Small Tha</h2>
+<div class="grid" id="small"></div>
+
+<script>
+const C = { amethyst: '#7C3AED', lilac: '#C4B5FD', mist: '#F5F0FF', ink: '#1E1038', halo: '#F0AE00',
+            error: '#FDA29B', off: '#8B8499', track: '#4A4060' };
+
+// The drawing primitives, one per LVGL object type.
+const rect = (x, y, w, h, r, fill) =>
+  `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${Math.min(r, w / 2, h / 2)}" fill="${fill}"/>`;
+const line = (pts, color, width) =>
+  `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+// Circular arc (lv_arc), angles in degrees, clockwise from 3 o'clock.
+const arc = (cx, cy, r, a0, a1, color, width) => {
+  const p = a => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+  return `<path d="M${p(a0)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${p(a1)}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;
+};
+// The halo is a polyline: LVGL has no elliptic arc.
+function halo(cx, cy, rx, ry, width, color, tilt = 0) {
+  const t = tilt * Math.PI / 180, pts = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = i / 48 * 2 * Math.PI, x = rx * Math.cos(a), y = ry * Math.sin(a);
+    pts.push([(cx + x * Math.cos(t) - y * Math.sin(t)).toFixed(1), (cy + x * Math.sin(t) + y * Math.cos(t)).toFixed(1)]);
+  }
+  return line(pts, color, width);
+}
+// Two tapered horns: three lines of decreasing width.
+function horns(cx, t) {
+  const grow = Math.min((t % 6) * 3, 1), wig = Math.sin(t * 14) * 1.5;
+  return [-1, 1].map(s => {
+    const p = [[cx + s * 58, 56], [cx + s * 78, 42], [cx + s * 84, 24], [cx + s * (76 + wig), 8]]
+      .map(([x, y]) => [x, 56 - (56 - y) * grow]);
+    return line(p.slice(0, 2), C.error, 20) + line(p.slice(1, 3), C.error, 13) + line(p.slice(2), C.error, 7);
+  }).join('');
+}
+
+// Text. Only sizes 14, 16, 28, 48 exist on the board.
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const T = (x, y, size, color, body, anchor = 'start', extra = '') =>
+  `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" text-anchor="${anchor}" font-family="system-ui, sans-serif" ${extra}>${esc(body)}</text>`;
+const TN = 'style="font-variant-numeric: tabular-nums"';
+
+// Tha's face only (logo, halo, eyes, mouth). Drawn in face coordinates; frame() places it.
+function faceSvg(state, face = 'neutral', flip = null, t = 0) {
+  let out = '';
+  const cx = 160, cy = 124;
+  const eyeY = cy - 14, dx = 40, mouthY = cy + 40;
+  const M = C.mist;
+  const sleeping = state === 'sleeping';
+  const talk = Math.abs(Math.sin(t * 9) * Math.sin(t * 3.7));   // fake voice level
+  const blink = (t % 4) > 3.85 ? 0.12 : 1;
+  const eyes = (w, h, ox = 0, oy = 0) =>
+    [-1, 1].forEach(s => out += rect(cx + s * dx + ox, eyeY + oy, w, h, w / 2, M));
+  const smile = (w = 0) => out += arc(cx, mouthY - 22, 30 + w, 55, 125, M, 10);
+
+  out += rect(cx, cy, 196, 142, 38, C.amethyst);   // the logo behind the face
+
+  // Halo (or horns): each state has its own move
+  if (state === 'disconnected') out += halo(cx + 8, 32, 54, 15, 11, C.off, 14);
+  else if (face === 'angry') out += horns(cx, t);
+  else {
+    let y = 28, rx = 54, ry = 15, w = 11, tilt = 0;
+    if (state === 'idle') { y += Math.sin(t * 1.6) * 3; tilt = Math.sin(t * 0.8) * 3; }
+    if (sleeping) { y = 40 + Math.sin(t * 1.2) * 3; tilt = -12; }             // slips down and breathes
+    if (state === 'listening') {                                             // rings spread out
+      const k = (t * 1.1) % 1;
+      if (k < 0.7) out += halo(cx, 28, 54 + k * 46, 15 + k * 12, 6 * (1 - k), C.lilac);
+      w = 12 + Math.sin(t * 7) * 2;
+    }
+    if (flip !== null) {                                                     // coin flip: the answer is ready
+      y -= Math.sin(flip * Math.PI) * 10;
+      ry = 15 * Math.cos(flip * Math.PI * 4);
+    } else if (state === 'speaking') {
+      if (face === 'neutral') y += talk * 4;
+      if (face === 'happy') { y -= Math.abs(Math.sin(t * 6)) * 9; tilt = Math.sin(t * 6) * 9; }
+      if (face === 'sad') { y = 42; rx = 48; tilt = -16; }
+      if (face === 'surprised') { const k = Math.min((t % 2.5) * 4, 1); y -= Math.sin(k * Math.PI) * 14; rx += Math.sin(k * Math.PI) * 8; }
+    }
+    out += halo(cx, y, rx, ry, w, C.halo, tilt);
+    if (state === 'thinking') {                                              // a spark runs around the ring
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const a = t * 5 + i * 0.13;
+        pts.push([cx + rx * Math.cos(a), y + ry * Math.sin(a)]);
+      }
+      out += line(pts, C.mist, 7);
+    }
+  }
+
+  if (state === 'idle') { eyes(28, 52 * blink); smile(); }
+  else if (state === 'listening') { eyes(34, 62); out += arc(cx, mouthY - 14, 20, 55, 125, M, 9); }
+  else if (state === 'thinking') {
+    eyes(26, 40, Math.sin(t * 2.2) * 12, -12);
+    out += rect(cx, mouthY, 30, 9, 5, M);
+  } else if (sleeping) {
+    [-1, 1].forEach(s => out += arc(cx + s * dx, eyeY - 8, 18, 40, 140, M, 9));
+    const d = 12 + (Math.sin(t * 1.2) + 1) * 3;
+    out += rect(cx, mouthY, d, d, d / 2, M);
+    [0, 1, 2].forEach(i => {                                  // z z z drifting up
+      const k = (t * 0.35 + i / 3) % 1, z = 5 + k * 7, x = 262 + k * 26, y = 100 - k * 66;
+      out += line([[x - z, y - z], [x + z, y - z], [x - z, y + z], [x + z, y + z]], C.lilac, 4);
+    });
+  } else if (state === 'error') {
+    [-1, 1].forEach(s => {
+      const x = cx + s * dx;
+      out += line([[x - 13, eyeY - 13], [x + 13, eyeY + 13]], M, 10) + line([[x - 13, eyeY + 13], [x + 13, eyeY - 13]], M, 10);
+    });
+    const w = [];
+    for (let i = 0; i <= 24; i++) w.push([cx - 36 + i * 3, mouthY + Math.sin(i / 24 * 4 * Math.PI) * 6]);
+    out += line(w, M, 8);
+  } else if (state === 'disconnected') {
+    [-1, 1].forEach(s => out += line([[cx + s * dx - 15, eyeY + 4], [cx + s * dx + 15, eyeY + 4]], M, 9));
+    out += rect(cx, mouthY, 40, 9, 5, M);
+  } else if (state === 'speaking') {
+    if (face === 'angry') {
+      eyes(28, 32, 0, 6);
+      [-1, 1].forEach(s => out += line([[cx + s * 16, eyeY - 8], [cx + s * 62, eyeY - 30]], M, 10));
+      const h = 12 + talk * 18;                               // gritted teeth
+      out += rect(cx, mouthY, 66, h, 8, M);
+      for (const x of [-16, 0, 16]) out += line([[cx + x, mouthY - h / 2], [cx + x, mouthY + h / 2]], C.amethyst, 3);
+    }
+    if (face === 'neutral') { eyes(28, 52 * blink); out += rect(cx, mouthY, 48 - talk * 8, 10 + talk * 24, 17, M); }
+    if (face === 'happy') {
+      [-1, 1].forEach(s => out += arc(cx + s * dx, eyeY + 10, 20, 215, 325, M, 12));
+      out += arc(cx, mouthY - 24, 34, 45, 135, M, 11 + talk * 17);   // a grin that opens
+    }
+    if (face === 'sad') {
+      eyes(28, 36, 0, 8);
+      [-1, 1].forEach(s => out += line([[cx + s * 22, eyeY - 30], [cx + s * 56, eyeY - 18]], M, 7));
+      if (talk < 0.25) out += arc(cx, mouthY + 30, 30, 240, 300, M, 10);
+      else out += rect(cx, mouthY + 4, 30, 8 + talk * 16, 12, M);
+    }
+    if (face === 'surprised') {
+      eyes(40, 40 + 16 * blink);
+      const d = 28 + talk * 10;
+      out += rect(cx, mouthY + 2, d, d, d / 2, M);
+    }
+  }
+  return out;
+}
+
+// Demo: a question, the weather opens, Tha moves aside. Loop 16 s.
+const WX = {
+  rain:     { city: 'Forlì', day: 'Oggi 26/12', text: 'Pioggia leggera', icon: 'rain', temp: 12, max: 15, min: 8, rain: 70 },
+  clear:    { city: 'London', day: 'Today 26/12', text: 'Clear', icon: 'moon', temp: 9, max: 11, min: 6, rain: 0 },
+  tomorrow: { city: 'Forlì', day: 'Domani 27/12', text: 'Parzialmente nuvoloso', icon: 'partly', temp: null, max: 13, min: 5, rain: null },
+  storm:    { city: 'San Benedetto del Tronto', day: 'Today 26/12', text: 'Temporale con grandine forte', icon: 'storm', temp: 18, max: 19, min: 12, rain: 90 },
+};
+function demo(t) {
+  const k = t % 16, data = WX.rain;
+  if (k < 2) return { state: 'idle' };
+  if (k < 4) return { state: 'listening' };
+  if (k < 6) return { state: 'thinking' };
+  if (k < 10) return { state: 'speaking', face: 'neutral', place: Math.min((k - 6) / 0.45, 1), view: 'weather', data };
+  if (k < 14) return { state: 'sleeping', place: 1, view: 'weather', data };
+  if (k < 14.45) return { state: 'idle', place: 1 - (k - 14) / 0.45, view: 'weather', data };
+  return { state: 'idle' };
+}
+
+// Weather drawings: rect/line/arc primitives and filled circles (rect with r = half size).
+const cloud = (x, y, s, color) =>
+  rect(x, y + 8 * s, 50 * s, 18 * s, 9 * s, color) +
+  rect(x - 12 * s, y + 2 * s, 16 * s, 16 * s, 8 * s, color) +
+  rect(x, y - 6 * s, 24 * s, 24 * s, 12 * s, color) +
+  rect(x + 12 * s, y + 2 * s, 18 * s, 18 * s, 9 * s, color);
+const sun = (x, y, s) => {
+  let o = rect(x, y, 22 * s, 22 * s, 11 * s, C.halo);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, r0 = 16 * s, r1 = 24 * s;
+    o += line([[x + r0 * Math.cos(a), y + r0 * Math.sin(a)], [x + r1 * Math.cos(a), y + r1 * Math.sin(a)]], C.halo, 3 * s);
+  }
+  return o;
+};
+const cross = (x, y, r) => line([[x - r, y], [x + r, y]], C.lilac, 2.5) + line([[x, y - r], [x, y + r]], C.lilac, 2.5);
+function weatherIcon(name, cx, cy) {
+  const M = C.mist, L = C.lilac, H = C.halo;
+  switch (name) {
+    case 'sun': return sun(cx, cy, 1);
+    case 'moon': return rect(cx, cy, 36, 36, 18, M) + rect(cx + 10, cy - 6, 30, 30, 15, C.ink);
+    case 'partly': return sun(cx - 12, cy - 12, 0.7) + cloud(cx + 6, cy + 6, 0.85, M);
+    case 'cloud': return cloud(cx, cy, 1, M);
+    case 'fog': return cloud(cx, cy - 12, 0.7, M) +
+      line([[cx - 22, cy + 8], [cx + 22, cy + 8]], L, 4) +
+      line([[cx - 14, cy + 16], [cx + 18, cy + 16]], L, 4) +
+      line([[cx - 20, cy + 24], [cx + 10, cy + 24]], L, 4);
+    case 'rain': return cloud(cx, cy - 10, 0.8, M) +
+      [-12, 0, 12].map(dx => line([[cx + dx + 2, cy + 12], [cx + dx - 3, cy + 24]], L, 3)).join('');
+    case 'snow': return cloud(cx, cy - 10, 0.8, M) +
+      cross(cx - 12, cy + 16, 4) + cross(cx, cy + 22, 4) + cross(cx + 12, cy + 16, 4);
+    case 'storm': return cloud(cx, cy - 10, 0.8, M) +
+      line([[cx + 3, cy + 6], [cx - 4, cy + 14], [cx + 4, cy + 14], [cx - 3, cy + 26]], H, 3.5);
+    default: return '';
+  }
+}
+
+const triUp = (x, y, color) => line([[x, y - 6], [x + 6, y + 4], [x - 6, y + 4], [x, y - 6]], color, 3);
+const triDown = (x, y, color) => line([[x, y + 6], [x + 6, y - 4], [x - 6, y - 4], [x, y + 6]], color, 3);
+const drop = (x, y, color) => rect(x, y + 2, 10, 10, 5, color) + line([[x - 2.5, y - 1], [x, y - 6], [x + 2.5, y - 1], [x - 2.5, y - 1]], color, 2.5);
+
+function weatherView(d) {
+  const M = C.mist, L = C.lilac;
+  const city = d.city.length > 20 ? d.city.slice(0, 19) + '…' : d.city;
+  const text = d.text.length > 36 ? d.text.slice(0, 35) + '…' : d.text;
+  let out = T(112, 44, 16, M, city) + T(112, 64, 16, L, d.day);
+  out += weatherIcon(d.icon, 150, 112);
+  out += T(200, 130, 48, M, `${d.temp ?? d.max}°`, 'start', TN);
+  out += T(16, 174, 16, M, text);
+  const gx = [23, 123, 223];
+  out += triUp(gx[0], 210, C.halo) + T(gx[0] + 14, 216, 16, M, `${d.max}°`, 'start', TN);
+  out += triDown(gx[1], 210, L) + T(gx[1] + 14, 216, 16, M, `${d.min}°`, 'start', TN);
+  if (d.rain != null) out += drop(gx[2], 210, L) + T(gx[2] + 14, 216, 16, M, `${d.rain}%`, 'start', TN);
+  return out;
+}
+
+const clockView = () => T(160, 172, 48, C.mist, '14:32', 'middle', TN) + T(160, 206, 16, C.lilac, '26/12/2026', 'middle');
+
+// Timer: seconds to H:MM:SS / MM:SS
+const pad = n => String(n).padStart(2, '0');
+function fmt(sec) {
+  sec = Math.max(0, Math.ceil(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+// The countdown restarts at 'left' when it reaches 0 (demo loop).
+const remaining = (tm, t) => tm.left - (t % tm.left);
+const bell = () => rect(0, -6, 26, 26, 13, C.halo) + rect(0, 3, 26, 16, 2, C.halo) +
+  line([[-13, 8], [-18, 13], [18, 13], [13, 8]], C.halo, 5) + rect(0, 20, 9, 7, 3.5, C.halo) + rect(0, -20, 6, 7, 3, C.halo);
+
+function timerView(tm, t) {
+  const M = C.mist;
+  const running = tm.mode === 'running';
+  const rem = running ? remaining(tm, t) : 0;
+  const fill = running ? rem / tm.total : 0;
+  const on = tm.mode !== 'ringing' || (t % 1) < 0.6;          // ringing blinks: on 0.6 s, off 0.4 s
+  const swing = tm.mode === 'ringing' ? Math.sin(t * 8) * 6 : 0;
+  let out = '';
+  if (on) out += T(160, 172, 48, M, running ? fmt(rem) : '00:00', 'middle', TN);
+  out += rect(160, 200, 272, 10, 5, C.track);
+  if (fill > 0) out += rect(24 + 136 * fill, 200, 272 * fill, 10, 5, C.lilac);
+  if (!running) out += `<g transform="translate(256 72) rotate(${swing.toFixed(2)})">${bell()}</g>`;
+  return out;
+}
+
+// cfg: { demo } or { state, face, flip, place (0 full, 1 small), view ('none'|'weather'|'clock'|'timer'),
+//        data, timer: {mode, total, left}, text }
+function frame(cfg, t) {
+  const s = cfg.demo ? demo(t) : cfg;
+  const p = s.place ?? 0;
+  const e = p * p * (3 - 2 * p);   // eased: starts and ends slowly
+  const to = s.view === 'weather' ? [0.4, -14, 14] : [0.5, 80, 8];   // corner, or centre for clock and timer
+  const [K, TX, TY] = [0.85, 24, 29.25].map((from, i) => from + (to[i] - from) * e);
+  const M = C.mist;
+  let out = `<rect width="320" height="240" fill="${C.ink}"/>`;
+  out += `<g transform="translate(${TX.toFixed(2)} ${TY.toFixed(2)}) scale(${K.toFixed(3)})">${faceSvg(s.state, s.face, s.flip ?? null, t)}</g>`;
+
+  // Status items, never scaled: clock top-left (only with the full face), battery top-right.
+  if (!s.view || s.view === 'none' || p === 0) out += T(6, 18, 14, M, '14:32');
+  out += `<rect x="272" y="5" width="28.8" height="16" fill="${C.amethyst}"/>`;
+  out += `<rect x="271" y="4" width="38" height="18" rx="4" fill="none" stroke="${M}" stroke-width="2"/>`;
+  out += `<rect x="311" y="9" width="3" height="8" rx="1" fill="${M}"/>`;
+  out += T(290, 18, 14, M, '80%', 'middle');
+
+  // The time left: top centre, or top left in the clock view, where Tha is in the centre.
+  if (s.timer && s.timer.mode === 'running' && s.view !== 'timer') {
+    out += T(s.view === 'clock' ? 6 : 160, 18, 14, M, fmt(remaining(s.timer, t)), s.view === 'clock' ? 'start' : 'middle', TN);
+  }
+  if (s.view === 'weather') out += weatherView(s.data);
+  else if (s.view === 'clock') out += clockView();
+  else if (s.view === 'timer') out += timerView(s.timer, t);
+  if (s.text) {
+    const color = s.state === 'error' ? C.error : M;
+    const warn = s.state === 'error' || s.state === 'disconnected';   // warning triangle: never color alone
+    const lines = s.text.split('\n');
+    lines.forEach((l, i) => out += T(warn && i === 0 ? 170 : 160, (lines.length > 1 ? 213 : 224) + i * 19, 16, color, l, 'middle'));
+    if (warn) {
+      const tw = lines[0].length * 7.6, x = 170 - tw / 2 - 16, y = lines.length > 1 ? 207 : 218;
+      out += line([[x, y - 8], [x + 9, y + 7], [x - 9, y + 7], [x, y - 8]], color, 2) +
+        line([[x, y - 2], [x, y + 1]], color, 2) + line([[x, y + 4], [x, y + 4]], color, 2);
+    }
+  }
+  return out;
+}
+
+// Panels: [svg, render(t) -> markup]
+const panels = [];
+function add(id, caption, render, vb = '0 0 320 240', cls = '') {
+  const fig = document.createElement('figure');
+  fig.innerHTML = `<svg viewBox="${vb}" class="${cls}" role="img" aria-label="${caption}"></svg><figcaption>${caption}</figcaption>`;
+  document.getElementById(id).append(fig);
+  panels.push([fig.firstChild, render]);
+}
+add('demo', 'Loop of 16 s: idle, listening, thinking, weather opens, speaking, sleeping, closes', t => frame({ demo: true }, t));
+
+add('weather', 'Rain today, Italian: 12°, max 15, min 8, rain 70%', () => frame({ state: 'idle', place: 1, view: 'weather', data: WX.rain }, 0));
+add('weather', 'Clear night, English: moon, 9°', () => frame({ state: 'idle', place: 1, view: 'weather', data: WX.clear }, 0));
+add('weather', 'Tomorrow, temp null: max shown as the big number, no rain', () => frame({ state: 'idle', place: 1, view: 'weather', data: WX.tomorrow }, 0));
+add('weather', 'Storm, long city name cut with …, long text', () => frame({ state: 'idle', place: 1, view: 'weather', data: WX.storm }, 0));
+
+for (const n of ['sun', 'moon', 'partly', 'cloud', 'fog', 'rain', 'snow', 'storm'])
+  add('icons', n, () => `<rect width="120" height="120" fill="${C.ink}"/>` + weatherIcon(n, 60, 60), '0 0 120 120', 'sm');
+
+add('clock', 'Clock: 14:32, date 26/12/2026 below', t => frame({ state: 'idle', place: 1, view: 'clock' }, t));
+
+add('clock', 'Clock while a timer runs', t => frame({ state: 'sleeping', place: 1, view: 'clock', timer: { mode: 'running', total: 600, left: 540 } }, t));
+add('timer', 'Running, 10 min left of 10 min', t => frame({ state: 'idle', place: 1, view: 'timer', timer: { mode: 'running', total: 600, left: 540 } }, t));
+add('timer', 'Running, over an hour: H:MM:SS', t => frame({ state: 'idle', place: 1, view: 'timer', timer: { mode: 'running', total: 5400, left: 5000 } }, t));
+add('timer', 'Ringing: 00:00 blinks, bell swings, Tha happy', t => frame({ state: 'speaking', face: 'happy', place: 1, view: 'timer', timer: { mode: 'ringing' } }, t));
+add('timer', 'Missed: 00:00 steady, bell still, Tha idle', t => frame({ state: 'idle', place: 1, view: 'timer', timer: { mode: 'missed' } }, t));
+add('timer', 'Full face, disconnected, running timer on top', t => frame({ state: 'disconnected', place: 0, view: 'none', timer: { mode: 'running', total: 600, left: 540 }, text: "Can't reach the server" }, t));
+
+add('small', 'Listening, clock view', t => frame({ state: 'listening', place: 1, view: 'clock' }, t));
+add('small', 'Thinking, clock view', t => frame({ state: 'thinking', place: 1, view: 'clock' }, t));
+add('small', 'Speaking, clock view', t => frame({ state: 'speaking', face: 'neutral', place: 1, view: 'clock' }, t));
+add('small', 'Error, clock view', t => frame({ state: 'error', place: 1, view: 'clock' }, t));
+add('small', 'Sleeping, clock view', t => frame({ state: 'sleeping', place: 1, view: 'clock' }, t));
+
+const anim = document.getElementById('anim');
+anim.checked = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t = 0, last = 0;
+function tick(now) {
+  if (anim.checked) t += Math.min(now - last, 100) / 1000;
+  last = now;
+  for (const [svg, render] of panels) svg.innerHTML = render(t);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</html>
