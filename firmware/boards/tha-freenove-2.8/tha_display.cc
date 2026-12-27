@@ -883,15 +883,17 @@ void ThaDisplay::DrawLine(const ThaPoint* pts, int n, uint32_t color, float widt
 
 void ThaDisplay::DrawHalo(float cx, float cy, float rx, float ry, float width, uint32_t color,
                           float tilt_deg) {
-    // The halo is a 49-point polyline: LVGL has no elliptic arc.
+    // The halo is a polyline: LVGL has no elliptic arc. It is the most expensive shape to draw,
+    // so it has half the segments while it moves.
+    const int n = moving_ ? 24 : 48;
     const float tilt = tilt_deg * kPi / 180;
     Pts halo;
-    for (int i = 0; i <= 48; i++) {
-        const float a = i / 48.0f * 2 * kPi;
+    for (int i = 0; i <= n; i++) {
+        const float a = i * 2 * kPi / n;
         const float x = rx * cosf(a), y = ry * sinf(a);
         halo.p[i] = {cx + x * cosf(tilt) - y * sinf(tilt), cy + x * sinf(tilt) + y * cosf(tilt)};
     }
-    DrawLine(halo.p, 49, color, width);
+    DrawLine(halo.p, n + 1, color, width);
 }
 
 void ThaDisplay::DrawHorns(float t) {
