@@ -8,7 +8,7 @@ XIAOZHI_VERSION=v2.6.1
 IDF_IMAGE="espressif/idf@sha256:fa1b85b314e104e8b27db06c51ba232fce83146118b7c22858fb71d668d66d39"
 ESPTOOL_VERSION=5.7.0
 BOARD=tha-freenove-2.8
-WAKE_WORD=wn9_jarvis_tts
+WAKE_WORD=custom  # the phrases are in the board's config.json
 
 die() { echo "error: $*" >&2; exit 1; }
 

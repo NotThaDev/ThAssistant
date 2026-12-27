@@ -134,3 +134,36 @@ index 8f0d812..7a7f2fd 100644
      void Reboot();
      void WakeWordInvoke(const std::string& wake_word);
      bool UpgradeFirmware(const std::string& url, const std::string& version = "");
+diff --git a/scripts/build.py b/scripts/build.py
+index 85a1d36..35f2e90 100755
+--- a/scripts/build.py
++++ b/scripts/build.py
+@@ -353,6 +353,11 @@ def _wake_word_sdkconfig_options(
+         options.append("CONFIG_WAKE_WORD_DISABLED=y")
+         return normalized, options, ["CONFIG_WAKE_WORD_DISABLED"]
+ 
++    # The board's config.json gives the phrases, the threshold and the MultiNet model.
++    if normalized == "custom":
++        options.append("CONFIG_USE_CUSTOM_WAKE_WORD=y")
++        return normalized, options, ["CONFIG_USE_CUSTOM_WAKE_WORD"]
++
+     if target not in _ESP_WAKE_WORD_TARGETS | _AFE_WAKE_WORD_TARGETS:
+         raise ValueError(f"Wake-word selection is not supported for target {target}")
+     if not _WAKE_WORD_MODEL_PATTERN.fullmatch(normalized):
+diff --git a/scripts/build_default_assets.py b/scripts/build_default_assets.py
+index ad9a54a..edf394a 100755
+--- a/scripts/build_default_assets.py
++++ b/scripts/build_default_assets.py
+@@ -1074,10 +1074,11 @@ def main():
+             "threshold": custom_wake_word_config['threshold'],
+             "commands": [
+                 {
+-                    "command": custom_wake_word_config['wake_word'],
++                    "command": phrase.strip(),
+                     "text": custom_wake_word_config['display'],
+                     "action": "wake"
+                 }
++                for phrase in custom_wake_word_config['wake_word'].split(";")
+             ]
+         }
+         print(f"  custom wake word: {custom_wake_word_config['wake_word']} ({custom_wake_word_config['display']})")
