@@ -1,13 +1,13 @@
 name: CI
 
-# Documentation alone does not start the CI. Do not make these jobs required checks:
-# a skipped workflow leaves them pending, and a docs PR could not be merged.
+# Runs only when a file that the jobs below test has changed. A new job needs its paths in both lists.
+# Do not make these jobs required checks: a skipped workflow leaves them pending and blocks the merge.
 on:
   pull_request:
-    paths-ignore: ["docs/**", "**.md"]
+    paths: ["server/**", ".github/workflows/ci.yml"]
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md"]
+    paths: ["server/**", ".github/workflows/ci.yml"]
 
 permissions:
   contents: read
