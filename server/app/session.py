@@ -1,5 +1,6 @@
 """One WebSocket connection from a board: a single reader loop plus a cancellable pipeline task."""
 import asyncio
+import copy
 import json
 import logging
 import time
@@ -241,6 +242,8 @@ class Session:
             log.exception("pipeline failed")
             await self._fail(llm.GenericError())
         finally:
+            if task := self.turn.get("forecast"):
+                task.cancel()
             first = self.turn.get("first_audio")
             log.info("device=%s stt=%.2fs llm=%.2fs first_audio=%s", self.device_id,
                      self.turn.get("stt", 0), self.turn.get("llm", 0),
@@ -275,20 +278,26 @@ class Session:
             await self.send_json({"type": "stt", "text": text})
             await self._answer_locally(text, intent)
             return
+        await self._show("none")  # another question closes the dashboard
         config = await get_llm_config()
         if not config.api_key:
             raise llm.MissingKey()
         await self.send_json({"type": "stt", "text": text})
-
-        if self.mcp_task:
-            await asyncio.wait([self.mcp_task])  # wait() never cancels the awaited task
-        tools = [*(self.mcp.tools if self.mcp else []), weather.TOOL]
+        tools = self._model_tools()
 
         async def call_tool(name: str, args: dict) -> str:
-            if name == "get_weather":
-                return await weather.get_weather()
+            is_show = self.mcp is not None and name == self.mcp.find("self.show_dashboard")
+            if name == "get_weather" or (is_show and args.get("name") == "meteo"):
+                try:
+                    data = await self._forecast()
+                except weather.WeatherUnavailable:
+                    return "Errore: meteo non disponibile"
+                shown = await self._show("meteo", weather.board_data(data, self.language))
+                return shown if is_show else json.dumps(data, ensure_ascii=False)
             if self.mcp is None:
                 return "Errore: strumento sconosciuto"
+            if is_show:
+                args.pop("data", None)
             return await self.mcp.call(name, args)
 
         async def on_usage(usage: llm.Usage) -> None:
@@ -308,6 +317,7 @@ class Session:
 
     async def _weather_reply(self, intent: intents.Intent) -> str:
         if intent.day == "unsupported":
+            await self._show("none")
             return self._text("weather_days")
         try:
             saved = await weather.location()
@@ -316,19 +326,22 @@ class Session:
             else:
                 found = await weather.geocode(intent.city)
                 if found is None:
+                    await self._show("none")
                     return self._text("weather_city").format(city=intent.city)
             city, lat, lon = found
             data = await weather.forecast(city, lat, lon, tomorrow=intent.day == "tomorrow")
         except Exception:  # network, bad body: the same local sentence for any of them
             log.warning("weather lookup failed", exc_info=True)
+            await self._show("none")
             return self._text("weather_error")
+        await self._show("meteo", weather.board_data(data, self.language, tomorrow=intent.day == "tomorrow"))
         values = dict(
             city=data["citta"], cond=data["condizione_en" if self.language == "en" else "condizione"],
-            max=round(data["massima"]), min=round(data["minima"]), rain=data["probabilita_pioggia"],
+            max=data["massima"], min=data["minima"], rain=data["probabilita_pioggia"],
         )
         if intent.day == "tomorrow":
             return self._text("weather_tomorrow").format(**values)
-        return self._text("weather").format(temp=round(data["temperatura"]), **values)
+        return self._text("weather").format(temp=data["temperatura"], **values)
 
     async def _answer_locally(self, text: str, intent: intents.Intent) -> None:
         reply = await self._local_reply(intent)
@@ -341,9 +354,18 @@ class Session:
 
     async def _local_reply(self, intent: intents.Intent) -> str:
         if intent.kind == "time":
+            await self._show("orologio")
             return self._text("time").format(time=f"{datetime.now(ZoneInfo('Europe/Rome')):%H:%M}")
         if intent.kind == "weather":
             return await self._weather_reply(intent)
+        if intent.kind == "timer":
+            out = await self._show("timer")
+            return self._text("no_timer" if out.startswith("Errore") else "timer_shown")
+        if intent.kind == "close":
+            await self._show("none")
+            return self._text("closed")
+        if intent.kind in ("sleep", "face"):
+            await self._show("none")
         if self.mcp_task:
             await asyncio.wait([self.mcp_task])
         name = "self.go_to_sleep" if intent.kind in ("sleep", "thanks") else "self.show_face"
@@ -355,6 +377,36 @@ class Session:
         if out.startswith("Errore"):
             return self._text("generic_error")
         return self._text(self._farewell(intent.kind))
+
+    async def _show(self, name: str, data: dict | None = None) -> str:
+        """Open a dashboard on the board, "none" closes it. The spoken answer never depends on the result."""
+        if self.mcp_task:
+            await asyncio.wait([self.mcp_task])  # wait() never cancels the awaited task
+        tool = self.mcp.find("self.show_dashboard") if self.mcp else None
+        if tool is None:
+            return "Errore: strumento sconosciuto"
+        args = {"name": name}
+        if data is not None:
+            args["data"] = json.dumps(data, ensure_ascii=False)
+        out = await self.mcp.call(tool, args)
+        if out.startswith("Errore"):
+            log.warning("device=%s dashboard %s not shown", self.device_id, name)
+        return out
+
+    async def _forecast(self) -> dict:
+        # One request for each turn: the model can call get_weather and show_dashboard together.
+        if "forecast" not in self.turn:
+            self.turn["forecast"] = asyncio.create_task(weather.saved_forecast())
+        return await self.turn["forecast"]
+
+    def _model_tools(self) -> list[dict]:
+        """The tools the model sees. Only the server fills `data` of show_dashboard, so the model does not see it."""
+        tools = copy.deepcopy(self.mcp.tools) if self.mcp else []
+        show = self.mcp.find("self.show_dashboard") if self.mcp else None
+        for tool in tools:
+            if tool["function"]["name"] == show:
+                tool["function"]["parameters"].get("properties", {}).pop("data", None)
+        return [*tools, weather.TOOL]
 
     @staticmethod
     def _farewell(kind: str) -> str:

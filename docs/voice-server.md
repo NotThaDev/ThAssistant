@@ -18,9 +18,9 @@ sequenceDiagram
     S->>D: emotion "thinking"
     Note over S: Whisper: audio to text
     S->>L: question, recent messages, tools
-    L-->>S: call show_dashboard and get_weather
-    S->>D: show_dashboard("meteo")
-    S->>L: tool results
+    L-->>S: call get_weather
+    S->>D: show_dashboard("meteo", data)
+    S->>L: tool result
     L-->>S: answer
     Note over S: Kokoro: text to audio
     S->>D: tts start, audio, tts stop
@@ -28,7 +28,7 @@ sequenceDiagram
 
 1. **Listening.** Audio arrives as Opus packets. A voice detector (Silero) notices when the user starts and stops speaking. The limit is 30 seconds per question.
 2. **Speech to text.** Whisper gets only the parts with speech, because on silence it invents sentences. It understands English and Italian.
-3. **Thinking.** Simple commands are answered without the model. Weather: any question about the weather, in Italian or English (e.g. "che tempo fa", "meteo", "piove", "will it rain", "quanti gradi ci sono"), for today or tomorrow, in any city (the city after "a", "in", "per", "for"; without one, the saved city). Time and sleep ("go to sleep", "vai a dormire", "buonanotte") match inside a sentence of up to 6 extra words, so "senti, che ore sono?" works, but "go to sleep and wake me at seven" goes to the model. Faces ("make a happy face" / "fai la faccia felice": happy, sad, surprised, angry, neutral) must be the whole sentence. An optional "jarvis" or "tha" can come first. Anything else goes to the model: it receives the question, up to 6 recent messages and the list of tools. It can call tools, then answers. At most three requests per question, 10 seconds each, no retries.
+3. **Thinking.** Simple commands are answered without the model. Weather: any question about the weather, in Italian or English (e.g. "che tempo fa", "meteo", "piove", "will it rain", "quanti gradi ci sono"), for today or tomorrow, in any city (the city after "a", "in", "per", "for"; without one, the saved city). Time and sleep ("go to sleep", "vai a dormire", "buonanotte") match inside a sentence of up to 6 extra words, so "senti, che ore sono?" works, but "go to sleep and wake me at seven" goes to the model. Faces ("make a happy face" / "fai la faccia felice": happy, sad, surprised, angry, neutral) must be the whole sentence. An optional "jarvis" or "tha" can come first. A dashboard asked for by name ("meteo dashboard", "mostra l'orologio", "show me the timer") or closed ("chiudi il meteo", "close the dashboard") must be the whole sentence too. Anything else goes to the model: it receives the question, up to 6 recent messages and the list of tools. It can call tools, then answers. At most three requests per question, 10 seconds each, no retries.
 4. **Speaking.** The answer is spoken one sentence at a time, so the first words play while the rest is being prepared. Packets are sent in real time, because the board can queue only 20.
 
 If the user interrupts, the board sends `abort`: the server drops the answer and always replies `tts stop`, otherwise the board would stay in the speaking state.
@@ -55,7 +55,21 @@ The web page is in `server/web/`: HTML, CSS and TypeScript, without a framework.
 
 ## Tools
 
-The board tells the server which tools it has when it connects, so a new tool in the firmware needs no change here. This uses MCP, a standard way to describe and call tools. Until the firmware exists, the test client provides the four tools and prints each call.
+The board tells the server which tools it has when it connects, so a new tool in the firmware needs no change here. This uses MCP, a standard way to describe and call tools. The test client provides four tools with the names of the board, and prints each call.
+
+## Dashboards
+
+The server opens and closes the dashboards on the board with `self.show_dashboard`. If the board has no such tool or does not answer, the spoken answer arrives anyway.
+
+| Question | Dashboard |
+|---|---|
+| Weather | `meteo`, with the same data as the spoken answer; closed if there is no data |
+| Time | `orologio` |
+| "Mostra il timer", "show the timer" | `timer`; if none is running, Tha says so |
+| Thanks, bye, or nothing understood | no change |
+| Anything else, or a request to close it | `none`, which closes it. The model can then open another one |
+
+The weather data (city, day, condition, temperatures, chance of rain, time of reading) goes in the `data` argument, as JSON text in Tha's language. Only the server fills it: the model does not see this argument. If the model calls `get_weather` and `show_dashboard` together, Open-Meteo is asked once.
 
 ## What is stored
 

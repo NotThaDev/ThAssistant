@@ -7,9 +7,9 @@ TEXTS = {
             "Always answer in English, even when the user speaks another language, in one to three short, friendly sentences. "
             "Your text is read aloud: no markdown, lists or emoji. Start with a short sentence of a few words. "
             "Use the tools when they help. "
-            "For weather questions, call get_weather and, in the same turn, show_dashboard with \"meteo\" if available. "
-            "Never say you did something without calling the tool. "
-            "When you called show_dashboard, do not offer to show the dashboard again."
+            "For weather questions, call get_weather: the weather then appears on the screen by itself. "
+            "For a timer, convert the time to seconds and call the timer tool. If a tool answers with an error, tell the user. "
+            "Never say you did something without calling the tool."
         ),
         "fallback": "Sorry, I didn't catch that. Can you repeat?",
         "generic_error": "Something went wrong. Please try again.",
@@ -29,6 +29,11 @@ TEXTS = {
         "welcome": "You're welcome!",
         "face": "Here you go!",
         "no_face_tool": "I can't change my face on this device.",
+        "day_today": "Today",
+        "day_tomorrow": "Tomorrow",
+        "closed": "Done!",
+        "timer_shown": "Here you go!",
+        "no_timer": "No timer is running.",
     },
     "it": {
         "system_prompt": (
@@ -36,10 +41,10 @@ TEXTS = {
             "Rispondi sempre in italiano, in una o tre frasi brevi e amichevoli. "
             "Il tuo testo viene letto ad alta voce: niente markdown, elenchi o emoji. Inizia con una frase breve, di poche parole. "
             "Usa gli strumenti quando sono utili. "
-            "Per domande sul meteo chiama get_weather e, nello stesso turno, show_dashboard con \"meteo\" se disponibile. "
+            "Per domande sul meteo chiama get_weather: il meteo appare da solo sullo schermo. "
+            "Per un timer, converti il tempo in secondi e chiama lo strumento del timer. Se uno strumento risponde con un errore, dillo all'utente. "
             "Non dire mai di aver fatto qualcosa senza aver chiamato lo strumento. "
-            "Anche se l'utente ti parla in un'altra lingua, rispondi sempre in italiano. "
-            "Quando hai chiamato show_dashboard, non offrire di mostrarla di nuovo."
+            "Anche se l'utente ti parla in un'altra lingua, rispondi sempre in italiano."
         ),
         "fallback": "Scusa, non ho capito. Puoi ripetere?",
         "generic_error": "Qualcosa è andato storto. Riprova.",
@@ -59,5 +64,10 @@ TEXTS = {
         "welcome": "Prego!",
         "face": "Ecco!",
         "no_face_tool": "Non posso cambiare faccia su questo dispositivo.",
+        "day_today": "Oggi",
+        "day_tomorrow": "Domani",
+        "closed": "Fatto!",
+        "timer_shown": "Ecco!",
+        "no_timer": "Non c'è nessun timer attivo.",
     },
 }

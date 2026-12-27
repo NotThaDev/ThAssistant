@@ -134,3 +134,37 @@ def test_che_tempo_with_any_verb(text, day, city):
 @pytest.mark.parametrize("text", ["che tempo ci vuole per cuocere la pasta", "che tempo di cottura ha il riso"])
 def test_che_tempo_about_duration_goes_to_the_model(text):
     assert intents.match(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "meteo dashboard", "Meteo Dashboard!", "dashboard meteo", "mostra la dashboard del meteo", "mostrami il meteo",
+    "fammi vedere il meteo per favore", "show the weather dashboard", "weather dashboard",
+])
+def test_show_weather_dashboard(text):
+    assert intents.match(text) == intents.Intent("weather", day="today")
+
+
+@pytest.mark.parametrize("text", ["mostra l'orologio", "dashboard dell'orologio", "show me the clock"])
+def test_show_clock_dashboard(text):
+    assert intents.match(text) == intents.Intent("time")
+
+
+@pytest.mark.parametrize("text", ["mostra il timer", "timer dashboard", "open the timer"])
+def test_show_timer_dashboard(text):
+    assert intents.match(text) == intents.Intent("timer")
+
+
+@pytest.mark.parametrize("text", [
+    "chiudi il meteo", "nascondi l'orologio", "chiudi la dashboard", "jarvis close the weather", "hide the screen",
+])
+def test_close_dashboard(text):
+    assert intents.match(text) == intents.Intent("close")
+
+
+@pytest.mark.parametrize("text", ["chiudi il timer", "close the timer", "metti un timer di dieci minuti"])
+def test_timer_commands_go_to_the_model(text):
+    assert intents.match(text) is None
+
+
+def test_weather_in_a_city_is_still_a_question():
+    assert intents.match("show me the weather in Milan") == intents.Intent("weather", city="milan", day="today")

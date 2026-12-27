@@ -28,16 +28,17 @@ SPEECH_LEVEL = 500  # int16 amplitude below this counts as silence when timing t
 
 
 def _tool(name: str, description: str, /, **props) -> dict:
-    schema = {"type": "object", "properties": props, "required": list(props)}
+    schema = {"type": "object", "properties": props, "required": [p for p in props if p != "data"]}
     return {"name": name, "description": description, "inputSchema": schema}
 
 
 TOOLS = [
-    _tool("show_face", "Show an emotion on the face.", emotion={"type": "string"}),
-    _tool("show_dashboard", "Show a dashboard on the screen.",
-          name={"type": "string", "enum": ["meteo", "orologio", "timer"]}),
-    _tool("set_timer", "Start a countdown timer.", seconds={"type": "integer"}),
-    _tool("cancel_timer", "Cancel the running timer."),
+    _tool("self.show_face", "Show an emotion on the face.", emotion={"type": "string"}),
+    _tool("self.show_dashboard", "Show a dashboard on the screen.",
+          name={"type": "string", "enum": ["meteo", "orologio", "timer", "none"]},
+          data={"type": "string", "description": "Filled by the server."}),
+    _tool("self.set_timer", "Start a countdown timer.", seconds={"type": "integer"}),
+    _tool("self.cancel_timer", "Cancel the running timer."),
 ]
 
 
