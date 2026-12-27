@@ -1118,11 +1118,12 @@ async function sendMessage(ev: SubmitEvent) {
   boardSending = true;
   busy(btn, true);
   say($('board-send-error'), '', '');
+  input.value = ''; // before the request: what is typed meanwhile belongs to the next message
+  input.focus();
   try {
     await api('POST', '/api/boards/' + encodeURIComponent(id) + '/message', { text });
-    input.value = '';
-    input.focus();
   } catch (err) {
+    if (!input.value) input.value = text;
     if (id === boardSelected) say($('board-send-error'), 'failed', errorText(err));
   } finally {
     boardSending = false;
