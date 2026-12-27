@@ -4,14 +4,14 @@ What we want to build, and what each step must deliver. Read this first when you
 
 ## The goal
 
-A small friendly robot face on the desk, called Tha. You say "Ehi MaryJay", ask something, and it answers by voice. It shows how it feels with its face, and shows weather, clock and timers on its screen. The software that listens and speaks runs at home; only the text of the conversation goes to the language model you choose.
+A small friendly robot face on the desk, called Tha. You say "Ehi Tha Bot", ask something, and it answers by voice. It shows how it feels with its face, and shows weather, clock and timers on its screen. The software that listens and speaks runs at home; only the text of the conversation goes to the language model you choose.
 
 A normal day, when everything is done:
 
 1. Tha waits on the desk with its eyes open.
-2. You say "Ehi MaryJay, che tempo fa?". The eyes show that it is listening, then thinking.
+2. You say "Ehi Tha Bot, che tempo fa?". The eyes show that it is listening, then thinking.
 3. Tha moves to the top-left corner, the weather fills the rest of the screen, and the voice tells you the forecast.
-4. You say "Ehi MaryJay, metti un timer di dieci minuti". The countdown appears, and Tha calls you when it ends.
+4. You say "Ehi NotTha, metti un timer di dieci minuti". The countdown appears, and Tha calls you when it ends.
 5. If the API key is missing or the server is off, the face shows it, so you know what to fix.
 6. From a web page you change language, model or key, and read past conversations.
 
@@ -33,7 +33,7 @@ flowchart TB
 | 2. Web page | Configure Tha from the browser | 1 | Done |
 | 3. Firmware | Talk to the real board and see the face | 1, the board | Done |
 | 4. Tools and dashboards | Weather, clock and timer on the screen | 3 | Done |
-| 5. Wake word | "Ehi MaryJay" instead of the built-in one | 3 | Planned |
+| 5. Wake word | "Ehi Tha Bot" and "Ehi NotTha" instead of the built-in one | 3 | Planned |
 
 ### 1. Voice server
 
@@ -53,9 +53,9 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 
 ### 5. Wake word
 
-- **Result:** "Ehi MaryJay" wakes the board. It is fixed, not configurable. The first idea was "Ehi Tha", probably too short to be recognised reliably (not measured).
+- **Result:** "Ehi Tha Bot" and "Ehi NotTha" wake the board. They are fixed, not configurable. The first idea was "Ehi Tha", probably too short to be recognised reliably (not measured).
 - **Plan:** [step-5-wake-word.md](plans/step-5-wake-word.md). A trial on the board comes first, and the step goes on only if it passes.
-- **Done when:** at least 18 wake-ups out of 20 at 2 metres in a quiet room, and at most 1 false wake-up in a day of normal use.
+- **Done when:** for each phrase, at least 18 wake-ups out of 20 at 2 metres in a quiet room, and at most 1 false wake-up in a day of normal use.
 
 ## After the steps
 
