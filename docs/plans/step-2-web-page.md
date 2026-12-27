@@ -1,5 +1,7 @@
 # Step 2: web page
 
+> The page was later rebuilt with React. For the framework, the files, the navigation and the warnings, [react-web-page.md](react-web-page.md) replaces this plan. The API and the rules of each form are still the ones below.
+
 Goal: configure Tha from the browser and see history, usage and warnings. Builds on step 1.
 
 ## Decisions

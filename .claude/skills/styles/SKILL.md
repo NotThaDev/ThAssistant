@@ -50,6 +50,10 @@ Gold on white is too weak for text or for an icon that carries meaning.
 
 All pairs reach at least 4.5:1 on white, `mist` and `ink`. Always add an icon and text, never color alone. Do not use `halo` as the warning color: it belongs to Tha, and a warning in the same gold would look like decoration.
 
+### Web page shades
+
+The web page adds lighter and darker purples for surfaces, borders and secondary text. They are defined once, in `server/web/src/index.css`: use its tokens, such as `bg-card` or `text-muted-foreground`, never a hex value. In the light theme, `warning` is `#A34704` there, because `#B54708` on the darkest surface is only 4.3:1.
+
 ### Not decided yet
 
 The font. Ask the user before choosing one, then add the answer here. Until then the web page uses the system font stack.
@@ -86,6 +90,6 @@ Error and disconnected must look different: they are different problems with dif
 ## Screens
 
 - **Board**: 320×240, no touch. Tha fills the screen, or sits small at the top left with a dashboard in the rest. The display uses 16-bit color, so check colors on the real board and avoid subtle gradients.
-- **Web page**: light and dark theme following the system setting, with no switch. Flat surfaces and plenty of space, with amethyst for the main action only. If everything is purple, nothing stands out.
+- **Web page**: light and dark theme following the system setting, with no switch. Flat surfaces and plenty of space, with amethyst for the main action only. If everything is purple, nothing stands out. Buttons, inputs and links in the navigation are at least 44 px high.
 - The web page is in English. On the board, text follows the language Tha speaks.
 - Keep keyboard focus visible, and respect `prefers-reduced-motion` in web animations.

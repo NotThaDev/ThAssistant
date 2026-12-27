@@ -49,7 +49,7 @@ Done. How to install and use it: [firmware.md](firmware.md). Plan: [step-3-firmw
 
 ### 4. Tools and dashboards
 
-Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-timer). Plan: [step-4-dashboards.md](plans/step-4-dashboards.md). The Board tab of the web page came with it: [board-page.md](plans/board-page.md).
+Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-timer). Plan: [step-4-dashboards.md](plans/step-4-dashboards.md). The Board page of the web app came with it: [board-page.md](plans/board-page.md).
 
 ### 5. Wake word
 
@@ -63,7 +63,7 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 - **A better voice.** The current one is temporary. No local voice tried so far was good enough, and an online one could be used.
 - **Usage dashboard on the board.** A view on Tha's screen, next to the weather and the clock, with what the language model used today and this month: requests, tokens and cost. Builds on step 4; the charts in the web page are a separate item below.
   - **Plan:** [usage-dashboard.md](plans/usage-dashboard.md).
-  - **Done when:** asked by voice, the view opens on the board with the same numbers as the Usage tab.
+  - **Done when:** asked by voice, the view opens on the board with the same numbers as the Usage page.
 - **Board status dashboard.** A view on Tha's screen with brightness, battery and estimated power consumption of the board, and the brightness changed by voice. Builds on step 4.
   - **Plan:** [board-status-dashboard.md](plans/board-status-dashboard.md).
   - **Done when:** the view shows the real brightness and battery level, and the consumption was compared with a USB power meter.
@@ -96,16 +96,13 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **To decide first:** who can register (anyone on the network, or only with an invitation), whether settings, history and API key are shared or separate for each user, which user a board belongs to, and how to recover a password.
   - **Already known:** it needs a users table with hashed passwords, and the sign-in limit, now shared by everyone, must count each user separately.
   - **Done when:** two users can sign in, and each sees only what was decided.
-- **Move the web page to a structured UI library**, such as React or Vue. Today it is TypeScript without a framework, and every update of the page is written by hand.
-  - **To decide first:** which library. FastAPI stays the backend, so the page only needs to build to static files.
-  - **Already known:** the API and its types in `server/web/app.ts` can stay, and the Docker build already has a Node stage. Doing this before the charts avoids writing them twice.
-  - **Done when:** the page does everything it does today, checked in the browser.
-- **Charts in the Usage tab**, like the ones in the Groq console, next to today's tables:
+- **Web page in React.** Done. Plan: [react-web-page.md](plans/react-web-page.md).
+- **Charts in the Usage page**, like the ones in the Groq console, next to today's tables:
   - requests over time, with the provider's limit as a dashed line
   - tokens over time, split into cached input, uncached input and output
   - cost per day of the current month, with the total
 
-  Requests, tokens and time are already stored for each request. Cached tokens and the provider's limits are not, so they must be saved first and will only cover requests made from then on.
+  Requests, tokens and time are already stored for each request. Cached tokens and the provider's limits are not, so they must be saved first and will only cover requests made from then on. The `chart` component of shadcn adds a `<style>` tag, which the page blocks: its colors must come from `index.css`.
 - **Two AI levels.** Today every request that the fixed commands do not cover goes to one model. The goal is to spend fewer tokens: a small local model handles simple requests, and the configured provider gets only what the local one should not answer.
 
   ```mermaid
