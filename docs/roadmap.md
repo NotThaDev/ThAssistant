@@ -108,6 +108,29 @@ Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-serv
   - cost per day of the current month, with the total
 
   Requests, tokens and time are already stored for each request. Cached tokens and the provider's limits are not, so they must be saved first and will only cover requests made from then on.
+- **Two AI levels.** Today every request that the fixed commands do not cover goes to one model. The goal is to spend fewer tokens: a small local model handles simple requests, and the configured provider gets only what the local one should not answer.
+
+  ```mermaid
+  flowchart TB
+      U["What the user said"] --> R{"Fixed command?"}
+      R -->|"yes: time, weather, sleep, face"| A["Answer"]
+      R -->|no| F{"Level 1: fast model, optional"}
+      F -->|"tool or small talk"| A
+      F -->|"hard, unsure or unreachable"| S["Level 2: smart model"]
+      S --> A
+  ```
+
+  - **Result:** the web page has two AI levels, each with its own address, model and key. Both are external services with an OpenAI-compatible API, so the server does not care where they run: the local model can be on another computer with a GPU. Level 2 is the model configured today. Without level 1, Tha works as it does now.
+  - **To build:** the settings for level 1, its form and connection test in the web page, and the step that chooses the level. Level 1 does not judge whether it knows the answer, because small models often invent one. It only picks a known tool, small talk, or "ask the smart model", which is also the choice when in doubt.
+  - **To decide first:** which local model and on which computer, whether level 1 may answer small talk or only call tools, and what Tha does when level 2 is unreachable.
+  - **Already known:**
+    - [Ollama](https://docs.ollama.com/api/openai-compatibility) has an OpenAI-compatible API, and the web page already has a preset for it, not tested yet
+    - the key is optional only for the address of that preset, so a model on another computer is reported as "missing key" today
+    - a model request can wait up to 10 seconds; level 1 needs a much shorter limit, or Tha looks stuck when that computer is off
+    - Ollama has no password of its own, so its port must be open only to the server
+    - usage is already stored for each model and address, so the two levels can be compared
+  - **Before building:** try two local models on real questions, and measure how often they choose the right level and how long they take. Go on only if level 1 clearly reduces the requests to level 2 without making answers noticeably slower. Agree on the numbers in the plan.
+  - **Done when:** simple requests are answered with no call to level 2, hard ones reach it, and Tha still answers with level 1 switched off, all tried by voice.
 - **Move to the home server.** The server runs in Docker on a PC today. When it moves, measure the answer time again.
 
 ## Rules that apply to every step
