@@ -139,6 +139,16 @@ async def test_unknown_api_path_gives_json_error(client):
     assert (r.status_code, r.json()) == (404, {"error": "not_found"})
 
 
+async def test_page_address_gives_the_page_and_missing_files_stay_404(client):
+    r = await client.get("/board")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/html")
+    assert r.text == (await client.get("/")).text
+    assert (await client.get("/missing.js")).status_code == 404
+    r = await client.get("/api/nope")
+    assert (r.status_code, r.json()) == (404, {"error": "not_found"})
+
+
 async def test_422_names_fields_and_never_echoes_values(client):
     await login(client)
     r = await client.put("/api/settings", json={"llm": {"base_url": "ftp://secret-value.example", "model": "m"}},
