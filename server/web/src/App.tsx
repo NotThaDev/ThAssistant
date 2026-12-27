@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Outlet, useOutletContext } from 'react-router';
+import { Outlet, useOutletContext } from 'react-router';
 import { Nav } from '@/components/nav';
 import { Live, MessageText } from '@/components/message';
 import { Snackbar, useSnackbar } from '@/components/snackbar';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { ApiFailure, errorText, onSessionExpired } from '@/lib/api';
 import { signOut } from '@/lib/auth';
-import type { Kind, Message } from '@/lib/message';
+import type { Message } from '@/lib/message';
 import { getStatus, type Status } from '@/lib/status';
-import { cn } from '@/lib/utils';
 import { LoginPage } from '@/pages/login';
 
 export type AppContext = {
@@ -22,26 +21,12 @@ export function useApp() {
 }
 
 type View = 'loading' | 'error' | 'login' | 'app';
-type Banner = { kind: Kind; text: string; action: boolean };
 
 let loadedAt = 0;
 
 // The status page skips its own request right after the app loaded the status.
 export function statusIsFresh() {
   return Date.now() - loadedAt < 1000;
-}
-
-function bannersFor(status: Status | null): Banner[] {
-  const items: Banner[] = [];
-  if (status) {
-    if (status.key_source === 'none') {
-      items.push({ kind: 'warning', text: 'No API key. Tha cannot answer until you add one.', action: true });
-    } else if (status.key_source === 'unreadable') {
-      items.push({ kind: 'failed', text: 'The saved API key cannot be read, because SECRET_KEY changed. Enter the key again.', action: true });
-    }
-    if (status.db === 'error') items.push({ kind: 'failed', text: 'The database is not reachable.', action: false });
-  }
-  return items;
 }
 
 export function App() {
@@ -133,18 +118,6 @@ export function App() {
       <Nav onSignOut={onSignOut} signingOut={signingOut} />
       <main className="min-h-dvh pt-14 md:pt-0 md:pl-56">
         <div className="mx-auto max-w-3xl space-y-4 p-4 pb-28 md:p-8">
-          <div role="region" aria-label="Warnings" className="space-y-2">
-            {bannersFor(status).map((b) => (
-              <div key={b.text} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3 text-sm">
-                <MessageText kind={b.kind}>{b.text}</MessageText>
-                {b.action && (
-                  <Link to="/settings" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
-                    Open settings
-                  </Link>
-                )}
-              </div>
-            ))}
-          </div>
           <Live message={alert} role="alert" />
           <Outlet context={context} />
         </div>

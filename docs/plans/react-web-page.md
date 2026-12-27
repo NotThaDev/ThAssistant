@@ -30,6 +30,7 @@ Tried on 2026-12-27 in a throwaway project, with the same Content Security Polic
 | Today | After |
 |---|---|
 | Tabs at the top | Sidebar, or bottom bar on a phone |
+| Warnings about the key and the database at the top of every tab | Only in Status, next to what they are about |
 | The browser's own confirm window | A dialog in the page, for the same three questions |
 | Sign out at the top right | At the bottom of the sidebar; on a phone, in the top bar next to the logo |
 | Clicking the open tab loads it again | Nothing happens; Status has its Refresh button, and every page loads again when it is opened |
@@ -101,7 +102,7 @@ All in `server/web/`. `app.ts` and `style.css` are deleted and `index.html` is r
 | `components.json` | shadcn configuration, style `base-nova` |
 | `src/index.css` | theme, defined once |
 | `src/main.tsx` | starts the page, with the list of addresses |
-| `src/App.tsx` | loading, sign-in or app; status and banners; navigation around the open page (`<Outlet />`) |
+| `src/App.tsx` | loading, sign-in or app; navigation around the open page (`<Outlet />`) |
 | `src/lib/api.ts` | the client only: `api.get()`, `api.post()`, `api.put()`, `api.del()`, `ApiFailure`, `errorText()` and its texts |
 | `src/lib/auth.ts` | `signIn`, `signOut` |
 | `src/lib/status.ts` | type `Status`; `getStatus` |
@@ -127,7 +128,7 @@ Also: `server/Dockerfile`, `server/process-compose.yml`, `README.md`, `docs/voic
 flowchart TB
     A["App: asks for the status"] -->|401| L["Sign-in"]
     A -->|error| R["Message and Try again"]
-    A -->|ok| N["Navigation and banners"]
+    A -->|ok| N["Navigation"]
     L -->|password ok| A
     N -->|"address"| P["Open page, loads its data"]
     P -->|"401 from any call"| L
@@ -145,9 +146,9 @@ flowchart TB
 
 Each line is a check to do in the browser, against today's page.
 
-**Status and banners**
-1. The missing or unreadable key and the database error show a banner on every page; the key ones have "Open settings".
-2. After saving or removing a key, the banners update without a reload.
+**Status**
+1. A missing or unreadable key is explained in the "API key" box, with a button that opens Settings. The other pages show no warning about it.
+2. After saving or removing a key, Status shows the new state when it is opened, without a reload.
 3. Status shows database, key and latest answer, with "Unknown" when the database is down. Refresh loads them again.
 
 **Board**
@@ -240,7 +241,7 @@ Work in one worktree, on `feat/react-web-page` from `main`. Each task ends with 
    - Tests use `node:test`, with no new dependency. Files in `src/lib/` import each other with a relative path and the `.ts` extension, not `@`.
    - `ApiFailure` declares its fields in the class body: Node cannot run `readonly` parameters in the constructor.
    - Done when: every function above, `costText`, `timerText` and `wifiText` have a test.
-3. **Frame.** Routes, `http_error` in `main.py` with its test, `App`, `nav`, `login`, `status`, banners, snackbar, confirm dialog. The other pages are created empty, so tasks 4 to 6 do not edit `App`.
+3. **Frame.** Routes, `http_error` in `main.py` with its test, `App`, `nav`, `login`, `status`, snackbar, confirm dialog. The other pages are created empty, so tasks 4 to 6 do not edit `App`.
    - Done when: sign-in, sign-out, navigation, back button, expired session and an address opened directly work. The server test covers `/board` (the page), `/api/nope` and `/missing.js` (404).
    - **Stop here**: send the user screenshots on computer and phone, light and dark, and wait for approval of the look.
 4. **Board.** First write the fake board described below, outside the repository. Done when: the "Board" list above passes with the fake board.

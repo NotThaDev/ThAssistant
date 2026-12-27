@@ -1,10 +1,12 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { Live, MessageText } from '@/components/message';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { errorText } from '@/lib/api';
 import { formatDate, KEY_TEXT } from '@/lib/format';
 import type { Message } from '@/lib/message';
+import { cn } from '@/lib/utils';
 import { statusIsFresh, useApp } from '@/App';
 
 export function StatusPage() {
@@ -33,33 +35,52 @@ export function StatusPage() {
   const last: Message = status?.last_answer_at
     ? ['info', formatDate(status.last_answer_at)]
     : ['info', status?.db === 'ok' ? 'No answers yet' : 'Unknown'];
-  const rows: [string, Message][] = [
-    ['Database', db],
-    ['API key', key],
-    ['Latest answer', last],
-  ];
+  // Without a key Tha cannot answer: the fix is one click away.
+  const keyHint =
+    status?.key_source === 'none'
+      ? 'Tha cannot answer until you add one.'
+      : status?.key_source === 'unreadable'
+        ? 'SECRET_KEY changed. Enter the key again.'
+        : '';
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Status</h1>
-      <Card>
-        <CardContent>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-sm">
-            {rows.map(([label, [kind, text]]) => (
-              <Fragment key={label}>
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd>
-                  <MessageText kind={kind}>{text}</MessageText>
-                </dd>
-              </Fragment>
-            ))}
-          </dl>
-        </CardContent>
-      </Card>
-      <Button variant="outline" onClick={refresh} disabled={loading}>
-        Refresh
-      </Button>
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">Status</h1>
+        <Button variant="outline" onClick={refresh} disabled={loading}>
+          <RefreshCw aria-hidden="true" />
+          Refresh
+        </Button>
+      </div>
       <Live message={message} />
+      <dl className="grid gap-4 md:grid-cols-3">
+        <Tile label="Database" value={db} />
+        <Tile label="API key" value={key}>
+          {keyHint && (
+            <>
+              <p className="text-sm text-muted-foreground">{keyHint}</p>
+              <Link to="/settings" className={cn(buttonVariants({ variant: 'outline' }), 'mt-1 w-full')}>
+                Open settings
+              </Link>
+            </>
+          )}
+        </Tile>
+        <Tile label="Latest answer" value={last} />
+      </dl>
     </>
+  );
+}
+
+function Tile({ label, value: [kind, text], children }: { label: string; value: Message; children?: ReactNode }) {
+  return (
+    <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="space-y-2">
+        <MessageText kind={kind} className="font-medium">
+          {text}
+        </MessageText>
+        {children}
+      </dd>
+    </div>
   );
 }
