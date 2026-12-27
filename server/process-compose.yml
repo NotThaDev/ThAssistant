@@ -1,0 +1,27 @@
+# Local development without rebuilding the image: run `process-compose up` in this folder.
+# Takes the place of the Docker server: same ports, same database. The variables come from .env.
+version: "0.5"
+
+processes:
+  db:
+    command: >-
+      docker compose stop server &&
+      docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait db
+
+  server:
+    # Restarts when a Python file in app/ changes.
+    command: >-
+      uv run --no-project --python 3.13 --with-requirements requirements.txt
+      watchfiles --filter python 'python -m app.serve' app
+    environment:
+      - DATABASE_URL=postgresql://tha:${POSTGRES_PASSWORD}@127.0.0.1:5432/tha
+      - MAIN_HOST=127.0.0.1
+      - MODELS_DIR=${HOME}/.cache/tha
+    depends_on:
+      db:
+        condition: process_completed_successfully
+
+  web:
+    # Writes app.js next to index.html, where the server reads the page.
+    working_dir: web
+    command: npm ci && npx tsc --watch --preserveWatchOutput --outDir .

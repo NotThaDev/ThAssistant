@@ -125,6 +125,18 @@ Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http:
 
 The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Two ports](docs/voice-server.md#two-ports).
 
+### Develop without rebuilding the image
+
+This runs the server and the web page directly on the computer, and only the database in Docker. You need [process-compose](https://f1bonacc1.github.io/process-compose/installation/), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node. In the `server` folder, with the same `.env`:
+
+```bash
+process-compose up
+```
+
+It stops the Docker server and takes its place, with the same ports and **the same database**, so a paired board keeps working. After a change to a Python file the server restarts by itself; after a change to the web page, reload it in the browser. The first start downloads the speech models to `~/.cache/tha`.
+
+To go back to Docker, quit process-compose and run `docker compose up -d --build`.
+
 ### Board
 
 With the server running, connect the board by USB and install the firmware:
