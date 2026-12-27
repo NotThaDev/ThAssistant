@@ -82,8 +82,8 @@ The same bench explained why the first phrases failed by voice: the model recogn
 
 1. Patch, `config.json` and `install.sh`. `./install.sh --build-only` passes. **Done.**
 2. First measurement and threshold. **Done.**
-3. Install on the board and check the log: word accepted, free memory, no restarts.
-4. Trial by voice. **Stop: the user sees the numbers.**
+3. Install on the board and check the log: word accepted, free memory, no restarts. **Done.**
+4. Trial by voice. From close up it works; the measured trial comes later, when the user can. **Stop: the user sees the numbers.**
 5. Send the message to the server.
 6. `intents.py` with its tests.
 7. A day of normal use. The server logs `wake word detected` with the time once the board sends the message: compare it with the real uses. No USB cable is needed.

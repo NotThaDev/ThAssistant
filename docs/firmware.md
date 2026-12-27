@@ -43,7 +43,7 @@ The code lasts 10 minutes. To pair again, see [Pairing a board](voice-server.md#
 | Action | Result |
 |---|---|
 | Press **BOOT** (the button on the board) | Starts listening; press again to stop. While a timer rings, only stops the ring |
-| Say **"Jarvis"** | Starts listening (wake word); also stops a ringing timer |
+| Say **"Thavis"**, like the English name "Davis" | Starts listening (wake word); also stops a ringing timer |
 
 The **Board** tab of the web page does the same without the voice: wake Tha, put it to sleep, stop a ringing timer, write a question, change volume and brightness. Volume and brightness are saved on the board, but a volume of 0 becomes 10 after a restart.
 
@@ -53,7 +53,7 @@ Tha listens in the language set in the web page, English or Italian. It answers 
 
 | Face | When |
 |---|---|
-| Neutral, eyes open | Awake, waiting for "Jarvis" |
+| Neutral, eyes open | Awake, waiting for "Thavis" |
 | Listening / Thinking / Speaking | It hears you / prepares the answer / talks, from the first sound of the voice |
 | Happy, sad, surprised, angry | Shown by `show_face` or by the answer |
 | Error | No API key, a rejected key, the request limit reached, or the AI service not answering |
@@ -64,9 +64,9 @@ Tha shows a face when you ask ("make a happy face") or when a reply calls for it
 
 ### Going to sleep
 
-After an answer Tha keeps listening for 10 seconds, so you can ask again without the wake word. Then it stops listening and stays awake, waiting for "Jarvis" or BOOT. After 2 minutes without an interaction it shows the sleeping face.
+After an answer Tha keeps listening for 10 seconds, so you can ask again without the wake word. Then it stops listening and stays awake, waiting for "Thavis" or BOOT. After 2 minutes without an interaction it shows the sleeping face.
 
-Say "go to sleep" or "goodnight" (English or Italian) to close the conversation and put Tha to sleep at once. BOOT or "Jarvis" wakes it. Some simple commands are answered by the server without the AI, see [How the voice server works](voice-server.md#one-question-step-by-step).
+Say "go to sleep" or "goodnight" (English or Italian) to close the conversation and put Tha to sleep at once. BOOT or "Thavis" wakes it. Some simple commands are answered by the server without the AI, see [How the voice server works](voice-server.md#one-question-step-by-step).
 
 ### Dashboards and timer
 
@@ -80,7 +80,7 @@ Tha gets smaller and the rest of the screen shows one view: Tha is at the top le
 
 - **One timer at a time**, from 1 second to 24 hours. Simple requests ("set a timer for ten minutes", "stop the timer") work without an AI key. A running timer also rings with the server off.
 - When another view is open, the time left is at the top.
-- When the time is over, Tha rings until BOOT or "Jarvis", for one minute at most. Then `00:00` stays on the screen until the next conversation. If Tha is speaking, it finishes first.
+- When the time is over, Tha rings until BOOT or "Thavis", for one minute at most. Then `00:00` stays on the screen until the next conversation. If Tha is speaking, it finishes first.
 - A restart of the board loses the timer.
 
 The clock (top left) appears once the time is known; the battery (top right) turns red at 15% or less when not charging.
@@ -92,6 +92,10 @@ The computer's address is compiled into the firmware. With an IP address, which 
 With the computer's `.local` name (command above) there is nothing to reinstall. Pass the name at every update, or the script goes back to the IP address. Some networks, such as guest ones, block these names: use the IP address there. If you rename the computer, install again.
 
 The board asks for Wi-Fi again when it has no known network for about 60 seconds. It keeps up to 10 saved networks.
+
+## Wake word
+
+The board recognises "Thavis" by itself, with MultiNet, Espressif's engine for spoken commands, and sends no sound to the server until it hears it. The word is written `davis` in `firmware/boards/tha-freenove-2.8/config.json`, next to its threshold: a lower one hears the word more easily, but also wakes up by mistake more often. How the threshold was chosen: [first measurement](plans/step-5-wake-word.md#first-measurement).
 
 ## How it works
 
@@ -124,6 +128,8 @@ Tried on the real board: pairing, questions by wake word, interrupting Tha with 
 
 Not tried yet:
 
+- "Thavis" from 2 metres, and how often it wakes up by mistake in a day. From close up it works.
+- "Thavis" to stop a ringing timer or interrupt an answer.
 - The key removed from the server and added again.
 - The board removed from the page and paired again.
 - The server stopped while the board starts, and Wi-Fi switched off.

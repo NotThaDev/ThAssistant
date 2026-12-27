@@ -33,7 +33,7 @@ flowchart TB
 | 2. Web page | Configure Tha from the browser | 1 | Done |
 | 3. Firmware | Talk to the real board and see the face | 1, the board | Done |
 | 4. Tools and dashboards | Weather, clock and timer on the screen | 3 | Done |
-| 5. Wake word | "Thavis" instead of the built-in one | 3 | Planned |
+| 5. Wake word | "Thavis" instead of the built-in one | 3 | In progress |
 
 ### 1. Voice server
 
@@ -54,7 +54,7 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 ### 5. Wake word
 
 - **Result:** "Thavis", said "Davis", wakes the board. It is fixed, not configurable. The first idea was "Ehi Tha", probably too short to be recognised reliably (not measured).
-- **Plan:** [step-5-wake-word.md](plans/step-5-wake-word.md). A trial on the board comes first, and the step goes on only if it passes.
+- **Plan:** [step-5-wake-word.md](plans/step-5-wake-word.md). It works from close up; the trial at a distance and the day of normal use are still to do.
 - **Done when:** at least 18 wake-ups out of 20 at 2 metres in a quiet room, and at most 1 false wake-up in a day of normal use.
 
 ## After the steps
