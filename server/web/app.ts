@@ -1064,7 +1064,7 @@ function showOutput(name: Slider) {
 function renderBoard(board: Board) {
   const live = board.live;
   say($('board-connection'), live ? 'ok' : 'failed', live ? 'Connected' : 'Not connected');
-  say($('board-tha'), '', live ? (live.awake ? 'In a conversation' : 'Waiting for "Jarvis"') : '—');
+  say($('board-tha'), '', live ? (live.awake ? 'In a conversation' : 'Waiting for "Thavis"') : '—');
   say($('board-battery'), '', live && live.battery !== null ? live.battery + '%' : '—');
   say($('board-wifi'), '', wifiText(live ? live.rssi : null));
   say($('board-firmware'), '', live ? live.firmware || '—' : '—');
