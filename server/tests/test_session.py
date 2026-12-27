@@ -10,7 +10,7 @@ import pytest_asyncio
 import uvicorn
 import websockets
 
-from app import db, llm, session, stt, tts, weather
+from app import db, live, llm, main, session, stt, tts, weather
 from app.audio import OpusEncoder
 from app.config import settings
 from app.main import app
@@ -772,4 +772,124 @@ async def test_board_that_never_answers_tools_call_still_answers(url, fakes, mon
         elif isinstance(m, dict) and m.get("state") == "stop":
             break
     assert TEXTS["en"]["closed"] in c.sentences()
+    await c.ws.close()
+
+
+class Registered(session.Session):
+    """The board's route registers its session; the test app's route does not, so the test does it here."""
+
+    async def run(self):
+        live.register(self.device_id, self)
+        try:
+            await super().run()
+        finally:
+            live.unregister(self.device_id, self)
+
+
+@pytest.fixture
+def registered(monkeypatch):
+    monkeypatch.setattr(main, "Session", Registered)
+    yield
+    live._devices.clear()
+
+
+async def test_text_while_listening_skips_stt(url, fakes, registered):
+    fakes.text = "altro"
+    c = await connect(url)
+    await c.listen()
+    await live.session_of("dev").ask("raccontami una storia")
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_text_while_speaking_cuts_and_waits_for_listen_start(url, fakes, registered):
+    fakes.seconds = 2
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until_audio()
+    await live.session_of("dev").ask("raccontami una storia")
+    await c.until("tts", "stop")
+    assert "wake" in live._devices["dev"].commands
+    await c.listen()
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.ws.close()
+
+
+async def test_text_while_thinking_replaces_the_turn(url, fakes, registered, monkeypatch):
+    gate = asyncio.Event()
+
+    async def slow(audio):
+        await gate.wait()
+        return "primo"
+
+    monkeypatch.setattr(stt, "transcribe", slow)
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    assert (await c.until("llm"))["emotion"] == "thinking"
+    await live.session_of("dev").ask("secondo")
+    assert (await c.until("stt"))["text"] == "secondo"
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_text_between_turns_waits_for_listen_start(url, fakes, registered):
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    await asyncio.sleep(0.05)  # the pipeline ends a moment after its last `tts stop`
+    await live.session_of("dev").ask("raccontami una storia")
+    assert await c.drain(0.2) == []
+    await c.listen()
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.ws.close()
+
+
+async def test_text_with_missing_key_is_answered_by_the_turn(url, fakes, registered, monkeypatch):
+    monkeypatch.setattr(settings, "llm_api_key", None)
+    c = await connect(url)
+    await live.session_of("dev").ask("raccontami una storia")
+    await c.listen()
+    assert (await c.until("alert"))["emotion"] == "error"
+    await c.until("tts", "stop")
+    assert not any(isinstance(m, dict) and m["type"] == "stt" for _, m in c.log)
+    await c.ws.close()
+
+
+async def test_abort_keeps_the_text_for_the_next_listen_start(url, fakes, registered):
+    fakes.seconds = 2
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until_audio()
+    await live.session_of("dev").ask("raccontami una storia")
+    await c.until("tts", "stop")
+    await c.send(type="abort")
+    await c.until("tts", "stop")
+    await c.listen()
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.ws.close()
+
+
+async def test_manual_mode_takes_the_text_on_its_listen_start(url, fakes, registered):
+    c = await connect(url)
+    await live.session_of("dev").ask("raccontami una storia")
+    await c.listen(mode="manual")
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_realtime_text_cuts_the_answer_without_a_listen_start(url, fakes, registered):
+    fakes.seconds = 2
+    c = await connect(url)
+    await c.listen(mode="realtime")
+    await c.say()
+    await c.until_audio()
+    await live.session_of("dev").ask("raccontami una storia")
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.until("tts", "stop")
     await c.ws.close()

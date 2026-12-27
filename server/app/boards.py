@@ -10,11 +10,13 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StrictBool, StrictInt
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app import db
+from app import db, live
 from app.config import get_language, get_llm_config
 from app.session import Session
 from app.texts import TEXTS
@@ -52,6 +54,7 @@ def _hash(token: str) -> str:
 
 
 async def _close(device_id: str) -> None:
+    live.drop(device_id)
     for ws in _sockets.pop(device_id, set()):
         try:
             await asyncio.wait_for(ws.close(code=1008), 2)
@@ -150,6 +153,31 @@ async def status(request: Request) -> dict:
     return {"llm": "ok" if (await get_llm_config()).api_key else "missing_key"}
 
 
+class StatusIn(BaseModel):
+    volume: StrictInt = Field(ge=0, le=100)
+    brightness: StrictInt = Field(ge=0, le=100)
+    battery: StrictInt | None = Field(default=None, ge=0, le=100)
+    rssi: StrictInt | None = Field(default=None, ge=-127, le=0)
+    firmware: str = Field(max_length=32)
+    timer: StrictInt | None = Field(default=None, ge=0, le=86400)
+    ringing: StrictBool
+
+
+@device_app.post("/xiaozhi/status")
+async def status_report(request: Request, body: StatusIn) -> dict:
+    device_id = request.headers.get("device-id", "")
+    if not await verify(device_id, request.headers.get("authorization")):
+        raise HTTPException(401, "unauthorized")
+    await db.touch_board(device_id)
+    ticket = await live.wait(device_id, body.model_dump())
+    try:
+        configured = (await get_llm_config()).api_key
+    except BaseException:  # the commands stay queued for the next request
+        live.release(device_id, ticket)
+        raise
+    return {"llm": "ok" if configured else "missing_key", "commands": live.take(device_id, ticket)}
+
+
 @device_app.websocket("/xiaozhi/v1/")
 async def xiaozhi(ws: WebSocket) -> None:
     device_id = ws.headers.get("device-id", "")
@@ -158,19 +186,27 @@ async def xiaozhi(ws: WebSocket) -> None:
         return
     await ws.accept()
     _sockets.setdefault(device_id, set()).add(ws)
+    session = Session(ws, device_id)
+    live.register(device_id, session)
     try:
         # Again, now that _close() can find this socket: the board may have been removed meanwhile.
         if not await verify(device_id, ws.headers.get("authorization")):
             await ws.close(code=1008)
             return
         await db.touch_board(device_id)
-        await Session(ws, device_id).run()
+        await session.run()
     finally:
+        live.unregister(device_id, session)
         sockets = _sockets.get(device_id)
         if sockets is not None:
             sockets.discard(ws)
             if not sockets:
                 del _sockets[device_id]
+
+
+@device_app.exception_handler(RequestValidationError)
+async def invalid_input(request: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse({"error": "invalid_input"}, status_code=422)  # no pydantic detail: it echoes the values
 
 
 @device_app.exception_handler(psycopg.Error)

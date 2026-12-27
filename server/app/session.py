@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app import db, intents, llm, providers, stt, tts, weather
+from app import db, intents, live, llm, providers, stt, tts, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
 from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
 from app.mcp import McpClient
@@ -42,6 +42,8 @@ class Session:
         self.decoder = OpusDecoder()
         self.encoder = OpusEncoder()
         self.send_lock = asyncio.Lock()
+        self.turn_lock = asyncio.Lock()  # listen start, abort and ask: one at a time
+        self.heard_listen_start = False
         self.pipeline: asyncio.Task | None = None
         self.mcp: McpClient | None = None
         self.mcp_task: asyncio.Task | None = None
@@ -182,33 +184,57 @@ class Session:
         elif kind == "listen" and state == "detect":
             log.info("device=%s wake word detected", self.device_id)
         elif kind == "abort":
-            stops = self.stops
-            await self._cancel_pipeline()
-            if self.stops == stops:  # exactly one `tts stop` per abort
-                await self._stop_tts()
+            async with self.turn_lock:
+                stops = self.stops
+                await self._cancel_pipeline()
+                if self.stops == stops:  # exactly one `tts stop` per abort
+                    await self._stop_tts()
         else:
             log.warning("ignored message type=%r state=%r", kind, state)
 
     async def _on_listen_start(self, mode: str | None) -> None:
-        await self._cancel_pipeline()
-        self.language = await get_language()
-        self.mode = mode if mode in ("auto", "manual", "realtime") else "auto"
-        self.listen()
-        try:
-            missing = not (await get_llm_config()).api_key
-        except Exception:
-            log.exception("cannot read the LLM configuration")  # the turn itself will report it
-            return
-        if missing:
-            self.error = llm.MissingKey()
-        elif isinstance(self.error, llm.MissingKey):
-            self.error = None
-        if self.error:
-            await self.send_alert()
-        if missing and not self.said_missing_key:
-            self.said_missing_key = True
-            self.listening = False  # the board stops recording while it speaks
-            self.pipeline = asyncio.create_task(self._speak(self._text(self.error.code)))
+        async with self.turn_lock:
+            self.heard_listen_start = True
+            await self._cancel_pipeline()
+            self.language = await get_language()
+            self.mode = mode if mode in ("auto", "manual", "realtime") else "auto"
+            self.listen()
+            try:
+                missing = not (await get_llm_config()).api_key
+            except Exception:
+                log.exception("cannot read the LLM configuration")  # the turn itself will report it
+                missing = None
+            else:
+                if missing:
+                    self.error = llm.MissingKey()
+                elif isinstance(self.error, llm.MissingKey):
+                    self.error = None
+                if self.error:
+                    await self.send_alert()
+            text = live.take_text(self.device_id)
+            if text:  # a text written on the web page answers this listen start; the turn says a missing key
+                self.listening = False
+                self.pipeline = asyncio.create_task(self._run_turn(text=text))
+                return
+            if missing and not self.said_missing_key:
+                self.said_missing_key = True
+                self.listening = False  # the board stops recording while it speaks
+                self.pipeline = asyncio.create_task(self._speak(self._text(self.error.code)))
+
+    async def ask(self, text: str) -> None:
+        """A written question: it skips speech recognition only. Never waits for the turn itself."""
+        async with self.turn_lock:
+            running = self.pipeline is not None and not self.pipeline.done()
+            if (self.mode == "realtime" and self.heard_listen_start) or self.listening or (
+                    running and not self.tts_open):
+                await self._cancel_pipeline()
+                self.listening = False
+                self.pipeline = asyncio.create_task(self._run_turn(text=text))
+                return
+            # Speaking, or the board is between two turns: the board takes the text on its next `listen start`.
+            live.put_text(self.device_id, text)  # before the cancel: its `listen start` must find it
+            await self._cancel_pipeline()  # cuts the answer, the board answers with `listen start`
+            live.queue(self.device_id, {"wake": True})  # the board wakes only if it is idle
 
     async def _on_audio(self, packet: bytes) -> None:
         if not self.listening:
@@ -231,11 +257,11 @@ class Session:
 
     # --- pipeline
 
-    async def _run_turn(self, audio) -> None:
+    async def _run_turn(self, audio=None, text=None) -> None:
         self.turn = {"end": time.monotonic()}
         await self.send_json({"type": "llm", "emotion": "thinking"})
         try:
-            await self._answer(audio)
+            await self._answer(audio, text)
         except llm.LLMError as err:
             await self._fail(err)
         except Exception:
@@ -263,11 +289,12 @@ class Session:
             self.said_missing_key = True
         await self._speak(self._text(err.code))
 
-    async def _answer(self, audio) -> None:
+    async def _answer(self, audio=None, text=None) -> None:
         self.language = await get_language()
-        started = time.monotonic()
-        text = await stt.transcribe(audio)
-        self.turn["stt"] = time.monotonic() - started
+        if text is None:
+            started = time.monotonic()
+            text = await stt.transcribe(audio)
+            self.turn["stt"] = time.monotonic() - started
         if not text:
             await self.send_json({"type": "llm", "emotion": "neutral"})
             if self.mode != "manual":
