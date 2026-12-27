@@ -39,6 +39,13 @@ public:
     int SetTimer(int seconds);
     bool CancelTimer();
     bool StopRinging();  // true if the timer was ringing; the caller silences the sound
+    // For the status report: active is false with no timer; left is the seconds left.
+    struct TimerStatus {
+        bool active;
+        int left;
+        bool ringing;
+    };
+    TimerStatus GetTimerStatus();
 
     virtual void SetupUI() override;
     virtual bool SetEmotion(const char* emotion) override;

@@ -220,6 +220,13 @@ bool ThaDisplay::StopRinging() {
     return timer_.StopRinging();
 }
 
+ThaDisplay::TimerStatus ThaDisplay::GetTimerStatus() {
+    DisplayLockGuard lock(this);
+    const ThaTimer::State ts = timer_.state();
+    if (ts == ThaTimer::State::kOff) return {false, 0, false};
+    return {true, timer_.Remaining(NowMs()), ts == ThaTimer::State::kRinging};
+}
+
 void ThaDisplay::SetServerState(ServerState state) {
     DisplayLockGuard lock(this);
     switch (state) {
