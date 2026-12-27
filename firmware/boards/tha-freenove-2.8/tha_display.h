@@ -153,6 +153,7 @@ private:
 
     bool was_listening_ = false;
     bool was_speaking_ = false;
+    bool voice_started_ = false;  // audio of this answer has reached the player
     uint32_t start_ms_ = 0;
     uint32_t flip_start_ = 0;
     uint32_t idle_since_ = 0;

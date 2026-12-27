@@ -202,6 +202,26 @@ async def test_newlines_split_sentences_and_markup_only_pieces_are_skipped(url, 
     await c.ws.close()
 
 
+async def test_silence_is_cut_only_before_the_first_sentence(url, fakes, monkeypatch):
+    async def synthesize(sentence, language):
+        return np.concatenate([np.zeros(14400, np.int16), np.full(14400, 8000, np.int16)])  # 0.6 s each
+
+    monkeypatch.setattr(tts, "synthesize", synthesize)
+    fakes.answer = "Uno. Due."
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    frames = []
+    for _, m in c.log:
+        if isinstance(m, bytes):
+            frames[-1] += 1
+        elif m.get("state") == "sentence_start":
+            frames.append(0)
+    assert frames == [12, 20]  # 80 ms + 0.6 s, then the whole 1.2 s
+    await c.ws.close()
+
+
 async def mcp_reply(c, request):
     result = {"content": [{"type": "text", "text": "done"}]}
     if request["method"] == "tools/list":
@@ -409,6 +429,40 @@ async def test_idle_closes_the_socket(url, monkeypatch):
     await c.listen()
     with pytest.raises(websockets.ConnectionClosedOK):
         await c.recv()
+
+
+async def test_idle_session_is_gone_while_the_board_does_not_answer_the_close(fakes, monkeypatch):
+    monkeypatch.setattr(session, "IDLE_SECONDS", 0)
+    monkeypatch.setattr(session, "IDLE_POLL", 0.01)
+    closing = asyncio.Event()
+
+    class SilentBoard:
+        async def close(self):
+            closing.set()
+            await asyncio.Event().wait()
+
+    s = session.Session(SilentBoard(), "silent")
+    live.register("silent", s)
+    s.listen()
+    task = asyncio.create_task(s._watch_idle())
+    await asyncio.wait_for(closing.wait(), 2)
+    assert live.session_of("silent") is None
+    task.cancel()
+
+
+async def test_noise_does_not_keep_the_conversation_open(url, fakes, monkeypatch):
+    monkeypatch.setattr(session, "IDLE_SECONDS", 1.0)
+    monkeypatch.setattr(session, "IDLE_POLL", 0.05)
+    fakes.text = ""  # speech recognition finds no words
+    c = await connect(url)
+    await c.listen()
+    start = time.monotonic()
+    with pytest.raises(websockets.ConnectionClosed):
+        while time.monotonic() - start < 3:
+            await c.say()
+            await asyncio.sleep(0.3)
+    assert time.monotonic() - start < 2
+    await c.ws.close()
 
 
 async def test_disconnect_mid_speech_leaves_no_tasks(url, fakes):
