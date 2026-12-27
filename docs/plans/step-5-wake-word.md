@@ -1,20 +1,21 @@
 # Step 5: wake word
 
-Goal: "Ehi Tha Bot" and "Ehi NotTha" wake the board instead of "Jarvis", reliably and without waking up by itself. Builds on step 3.
+Goal: "Thavis" wakes the board instead of "Jarvis", reliably and without waking up by itself. Builds on step 3.
 
 ## Decisions
 
 Chosen by the user:
 
-- **Two phrases wake Tha: "Ehi Tha Bot" and "Ehi NotTha"**, both always on. They are fixed, not configurable. They play on the user's nickname, Tha: "tha" is slang for "the", and the assistant is not the real Tha. "Ehi Tha" alone was dropped because it is probably too short.
-- **The assistant is still called Tha.** Only the phrases that wake it change.
-- **Done means:** for each phrase, at least 18 wake-ups out of 20 at 2 metres in a quiet room; for the two together, at most 1 false wake-up in a day of normal use.
+- **The wake word is "Thavis", said like "Davis"**: the Th sounds like a D. It is one word, fixed, not configurable. It plays on the user's nickname, Tha, and on Jarvis. Longer phrases ("Ehi Tha Bot", "Ehi NotTha", "Ehi MaryJay") were dropped because they are tedious to say every time.
+- **The assistant is still called Tha.** Only the word that wakes it changes.
+- **Done means:** at least 18 wake-ups out of 20 at 2 metres in a quiet room, and at most 1 false wake-up in a day of normal use.
 - **If the trial fails, stop and decide with the numbers.** No second way is chosen in advance.
 
 Proposed here:
 
-- **MultiNet first**, with the English model `mn7_en`. MultiNet is Espressif's engine for spoken commands: it takes the phrases as text, so nothing has to be trained. The model is already in the sources we build (ESP-SR 2.4.7), xiaozhi can use it as a wake word, and its sound goes through the same cleaning as today's.
-- **Several spellings in the trial.** The English model expects "hey" with an H, which Italians do not say, and "Tha" is said "Ta", so it is written `tah`. The trial listens for all the spellings at once and shows which ones are recognised.
+- **MultiNet first**, with the English model `mn7_en`. MultiNet is Espressif's engine for spoken commands: it takes the word as text, so nothing has to be trained. The model is already in the sources we build (ESP-SR 2.4.7), xiaozhi can use it as a wake word, and its sound goes through the same cleaning as today's.
+- **The model gets the word `davis`**, which it knows as an English word, not the invented spelling. One spelling is enough.
+- **Threshold 0.20**, chosen with the first measurement below.
 
 ### Ways compared
 
@@ -28,11 +29,11 @@ Proposed here:
 
 | File | Change |
 |---|---|
-| `firmware/xiaozhi.patch` | `scripts/build.py` accepts `--wake-word custom`: today it always turns the custom wake word off, whatever the board asks for. `scripts/build_default_assets.py` accepts more spellings separated by `;`. `application.cc` tells the server when the wake word was heard; today that message is compiled out, because it goes with the wake word audio, which we do not send. Only for the trial: `custom_wake_word.cc` logs the matches and does nothing else |
+| `firmware/xiaozhi.patch` | `scripts/build.py` accepts `--wake-word custom`: today it always turns the custom wake word off, whatever the board asks for. `application.cc` tells the server when the wake word was heard; today that message is compiled out, because it goes with the wake word audio, which we do not send |
 | `firmware/boards/tha-freenove-2.8/config.json` | `CONFIG_SR_MN_EN_MULTINET7_QUANT`, `CONFIG_CUSTOM_WAKE_WORD`, `CONFIG_CUSTOM_WAKE_WORD_DISPLAY`, `CONFIG_CUSTOM_WAKE_WORD_THRESHOLD` |
 | `firmware/install.sh` | `WAKE_WORD=custom` |
-| `server/app/intents.py` and its tests | "Tha Bot" and "NotTha", also in the ways Whisper may write them, are accepted before and after a command, like "Jarvis" today |
-| `docs/firmware.md`, `docs/voice-server.md`, `README.md`, `docs/roadmap.md` | New wake words, results of the trial, status |
+| `server/app/intents.py` and its tests | "Thavis" and "Davis", also in the ways Whisper may write them, are accepted before and after a command, like "Jarvis" today |
+| `docs/firmware.md`, `docs/voice-server.md`, `README.md`, `docs/roadmap.md` | New wake word, results of the trial, status |
 
 `tha_board.cc` and `tha_display.cc` do not change: button, web page and timer do not depend on the engine. As today, the wake word is off while Tha listens and on while it speaks, so it can interrupt an answer.
 
@@ -41,7 +42,7 @@ Proposed here:
 ```mermaid
 flowchart TB
     M["Microphone"] --> A["Audio cleaning"]
-    A --> N["MultiNet: is it one of the spellings?"]
+    A --> N["MultiNet: is it "davis"?"]
     N -->|"below the threshold"| A
     N -->|"above the threshold"| R{"Timer ringing?"}
     R -->|yes| S["Stop the ring"]
@@ -49,46 +50,51 @@ flowchart TB
     R -->|no| L
 ```
 
-## Trial
+## First measurement
 
-One build, installed on the board, that **only writes the matches in the serial log and never starts a conversation**. Otherwise each match would open one: the wake word is off while Tha listens, so attempts would be lost, and the sound of the test would reach the server and the model. BOOT and the web page keep working.
+Done on 27 December 2026 on the real board, before any test by voice. The clips were made with the Mac's synthetic voices and given to the model from the board's memory, so **the microphone was not part of it**. 20 clips of "Davis" (five Italian and two English voices, some at low volume, some followed at once by a question) and 63 seconds of Italian speech: normal talk, a common Italian name that sounds close, and sentences built to sound close.
 
-It listens for these spellings with a low threshold, so the log shows also the weak matches:
+| Threshold | "Davis" recognised | False matches: normal talk | Similar name | Similar sentences |
+|---|---|---|---|---|
+| 0.02 | 19 of 20 | 14 | 7 | 11 |
+| 0.08 | 19 of 20 | 4 | 0 | 6 |
+| **0.20** | **19 of 20** | **0** | **0** | **2** |
+| 0.40 | 13 of 20 | 0 | 0 | 1 |
 
-- "Ehi Tha Bot": `hey tah bot`, `ay tah bot`
-- "Ehi NotTha": `hey not tah`, `ay not tah`
+The same bench explained why the first phrases failed by voice: the model recognised them, but almost always with a score under 0.13, and the threshold was 0.20.
 
-1. The user says each phrase 20 times at 2 metres in a quiet room. The serial log gives spelling and score of each match.
-2. The user talks normally, or plays a video in Italian, for 30 minutes near the board. The log gives the scores of the false matches.
-3. Pick the threshold between the two groups, and keep only the spellings that help. The threshold is one for all of them.
-4. Install the normal build, where a match starts a conversation, with the chosen threshold. Repeat point 1: 18 out of 20 are needed for each phrase to go on.
+## Trial by voice
 
-**Stop: show the numbers to the user.** If only one phrase passes, the user decides whether to keep that one alone. If the two groups overlap for both, or neither passes, the step does not go on without a decision: another phrase, a request to Espressif, or training a model.
+1. The user says "Thavis" 20 times at 2 metres in a quiet room. The serial log gives the score of each match; attempts not heard do not appear.
+2. 30 minutes of normal speech, or an Italian video, near the board. The log gives the false matches.
+
+**Stop: show the numbers to the user.** Under 18 out of 20, or with many false matches, the step does not go on without a decision: another threshold, a model made by Espressif ("Davis" is an English word, and English is among the languages it supports), or training a model.
 
 ## Errors
 
 | Problem | What happens |
 |---|---|
-| A spelling is refused by the model | The board logs `invalid command` and never wakes by voice. Check the log at the first start; BOOT and the web page still work |
+| The word is refused by the model | The board logs `invalid command` and never wakes by voice. Check the log at the first start; BOOT and the web page still work |
 | Model missing from the build | The build stops with an error |
 | The new firmware is worse than "Jarvis" | Install the previous version again with `./install.sh` from `main`: Wi-Fi and pairing are kept |
 
 ## Tasks
 
-1. Patch, `config.json` and `install.sh` for the trial, with the log-only change. `./install.sh --build-only` passes, and the assets contain `mn7_en` and the four spellings.
-2. Install on the board, after telling the user. Check the log: spellings accepted, free memory, no restarts.
-3. Trial. **Stop: the user sees the numbers.**
-4. Final spelling and threshold; remove the log-only change and what the trial does not need; send the message to the server.
-5. `intents.py` with its tests.
-6. A day of normal use. The server logs `wake word detected` with the time once the board sends the message: compare it with the real uses. No USB cable is needed.
-7. Docs, status in the README and the roadmap.
+1. Patch, `config.json` and `install.sh`. `./install.sh --build-only` passes. **Done.**
+2. First measurement and threshold. **Done.**
+3. Install on the board and check the log: word accepted, free memory, no restarts.
+4. Trial by voice. **Stop: the user sees the numbers.**
+5. Send the message to the server.
+6. `intents.py` with its tests.
+7. A day of normal use. The server logs `wake word detected` with the time once the board sends the message: compare it with the real uses. No USB cable is needed.
+8. Docs, status in the README and the roadmap.
 
 ## Tests
 
-- pytest: both phrases and the ways Whisper writes them, before and after a command, in both languages; "Jarvis" is no longer needed but still accepted.
+- pytest: "Thavis", "Davis" and the ways Whisper writes them, before and after a command, in both languages; "Jarvis" is no longer needed but still accepted.
 - `./install.sh --build-only` builds, also from a clean folder.
 - On the board, with the user:
-  1. 20 wake-ups at 2 metres for each phrase, and the day of normal use
+  1. 20 wake-ups at 2 metres, and the day of normal use
   2. a ringing timer stopped by voice; an answer interrupted by voice; no wake-up by itself during a long answer
   3. face and dashboards still smooth, answers not slower to start
   4. memory: free internal RAM and PSRAM compared with the "Jarvis" version
@@ -96,10 +102,10 @@ It listens for these spellings with a low threshold, so the log shows also the w
 
 ## Risks
 
-- **False wake-ups**, because MultiNet is made to listen for a few seconds after a wake word, not all day. Two phrases give more chances than one, and both are short: "Ehi NotTha" is close to the Italian "è notte". The trial measures them before anything else is built.
-- **More memory and processor time** than "Jarvis". The model takes 2.6 MB, and the assets area has room (8 MB, 1.3 MB used). Speed is checked on the board.
+- **False wake-ups**, because MultiNet is made to listen for a few seconds after a wake word, not all day. The word is short, and one minute of synthetic speech says little about a whole day: only the day of normal use answers this.
+- **More memory and processor time** than "Jarvis". The model takes 2.6 MB of the assets area (3.7 of 8 MB used), and its pronunciation dictionary makes the app grow from 2.7 to 3.4 MB: 16% of the app area stays free. Speed is checked on the board.
 - **Tha's own voice can wake it**, because the wake word is on while it speaks and the board has no echo cancelling. Checked with long answers.
-- **Italian accent on an English model.** More spellings help; a lower threshold helps too but adds false wake-ups.
+- **Italian accent on an English model.** The word is said the English way; a lower threshold helps too but adds false wake-ups.
 - **A ring can cover the voice.** BOOT and the web page always stop it.
 
 ## Out of scope
