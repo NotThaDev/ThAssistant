@@ -61,6 +61,13 @@ def clean(text: str) -> str:
     return " ".join(_EMOJI.sub("", _MARKUP.sub("", text)).split())
 
 
+def trim_start(pcm: np.ndarray) -> np.ndarray:
+    """Cut the 0.2-0.4 s of silence Kokoro puts before the voice, or the board moves its mouth too early."""
+    voice = np.flatnonzero(np.abs(pcm.astype(np.int32)) > 500)
+    # 80 ms stay before the first loud sample: soft consonants are below the threshold.
+    return pcm[max(0, voice[0] - 1920):] if voice.size else pcm
+
+
 def _synthesize(sentence: str, language: str) -> np.ndarray:
     voice, lang = VOICES[language]
     samples, _ = _kokoro.create(sentence, voice=voice, lang=lang, trim=False)  # Kokoro is 24 kHz, like the board

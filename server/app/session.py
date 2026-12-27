@@ -500,6 +500,8 @@ class Session:
         try:
             for i, sentence in enumerate(sentences):
                 pcm = await upcoming
+                if i == 0:  # between sentences the silence is the natural pause
+                    pcm = tts.trim_start(pcm)
                 if i + 1 < len(sentences):
                     upcoming = asyncio.create_task(tts.synthesize(sentences[i + 1], self.language))
                 packets = await asyncio.to_thread(self.encoder.encode, pcm)

@@ -17,6 +17,16 @@ def models():
     tts.load()
 
 
+async def test_trim_start_removes_the_silence_before_the_voice():
+    pcm = await tts.synthesize(ENGLISH, "en")
+    trimmed = tts.trim_start(pcm)
+
+    assert np.flatnonzero(np.abs(trimmed.astype(np.int32)) > 500)[0] <= 1920
+    assert len(trimmed) < len(pcm) and np.array_equal(trimmed, pcm[-len(trimmed):])
+    silence = np.zeros(2400, np.int16)
+    assert len(tts.trim_start(silence)) == len(silence)
+
+
 async def _speech(sentence: str, language: str) -> np.ndarray:
     """Kokoro output as the board would send it: 16 kHz float32 plus 1.5 s of silence."""
     pcm = await tts.synthesize(sentence, language)
