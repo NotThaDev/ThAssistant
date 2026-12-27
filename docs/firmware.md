@@ -41,8 +41,8 @@ The code lasts 10 minutes. To pair again, see [Pairing a board](voice-server.md#
 
 | Action | Result |
 |---|---|
-| Press **BOOT** (the button on the board) | Starts listening; press again to stop |
-| Say **"Jarvis"** | Starts listening (wake word) |
+| Press **BOOT** (the button on the board) | Starts listening; press again to stop. While a timer rings, only stops the ring |
+| Say **"Jarvis"** | Starts listening (wake word); also stops a ringing timer |
 
 Tha listens in the language set in the web page, English or Italian. It answers with voice and shows its state on the face.
 
@@ -62,6 +62,21 @@ Tha shows a face when you ask ("make a happy face") or when a reply calls for it
 ### Going to sleep
 
 Say "go to sleep" or "goodnight" (English or Italian), or end the conversation. Tha closes the conversation and shows the sleeping face. BOOT or "Jarvis" wakes it. Some simple commands are answered by the server without the AI, see [How the voice server works](voice-server.md#one-question-step-by-step).
+
+### Dashboards and timer
+
+Tha moves to the top-left corner and the rest of the screen shows one view. What opens and closes each one: [Dashboards](voice-server.md#dashboards).
+
+| View | Shows |
+|---|---|
+| Weather | City and day, a drawing, temperature, condition, high and low, chance of rain, and when it was read. It does not refresh by itself |
+| Clock | Time and date |
+| Timer | Time left, with a bar that empties |
+
+- **One timer at a time**, from 1 second to 24 hours. Setting and cancelling one goes through the AI, so it needs a key. A running timer needs nothing: it also rings with the server off.
+- When another view is open, the time left is at the top center.
+- When the time is over, Tha rings until BOOT or "Jarvis", for one minute at most. Then `00:00` stays on the screen until the next conversation. If Tha is speaking, it finishes first.
+- A restart of the board loses the timer.
 
 The clock (top left) appears once the time is known; the battery (top right) turns red at 15% or less when not charging.
 
@@ -83,7 +98,7 @@ flowchart TB
     S -- "questions" --> L
 ```
 
-The board sends sound and shows what the server says; it checks the server every 30 seconds. `show_face` and `go_to_sleep` are tools the board registers, and the server calls them through MCP.
+The board sends sound and shows what the server says; it checks the server every 30 seconds. `show_face`, `go_to_sleep`, `show_dashboard`, `set_timer` and `cancel_timer` are tools the board registers, and the server calls them through MCP.
 
 ## Troubleshooting
 
@@ -102,6 +117,7 @@ Tried on the real board: pairing, questions by wake word, interrupting Tha with 
 
 Not tried yet:
 
+- Dashboards and timer.
 - The key removed from the server and added again.
 - The board removed from the page and paired again.
 - The server stopped while the board starts, and Wi-Fi switched off.

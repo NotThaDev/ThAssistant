@@ -6,6 +6,7 @@
 #include "wifi_board.h"
 #include "codecs/es8311_audio_codec.h"
 #include "display/lcd_display.h"
+#include "tha_dashboard.h"
 #include "tha_display.h"
 #include "application.h"
 #include "button.h"
@@ -16,8 +17,10 @@
 #include "system_info.h"
 #include "device_state.h"
 #include <cJSON.h>
+#include <cmath>
 #include <cstring>
 #include <expected>
+#include <string>
 
 #include <esp_log.h>
 #include <driver/i2c_master.h>
@@ -157,6 +160,13 @@ private:
         xTaskCreatePinnedToCore(ServerCheckTask, "server_check", 6144, this, 3, nullptr, 0);
     }
 
+    // Silences a ringing timer. Also drops the sound already queued, so it stops at once.
+    bool StopRinging() {
+        if (!static_cast<ThaDisplay*>(display_)->StopRinging()) return false;
+        Application::GetInstance().GetAudioService().ResetDecoder();
+        return true;
+    }
+
     static void TouchTask(void *arg) {
         auto *self = static_cast<ThaBoard*>(arg);
         auto &app = Application::GetInstance();
@@ -182,20 +192,24 @@ private:
             if (!t && down) {
                 down = false;
 
-                uint32_t press = now - down_start;
-
-                // long tap
-                if (press > 3000) {
-                    self->EnterWifiConfigMode();
+                if (self->StopRinging()) {
+                    last_tap = 0;  // this touch only stops the ring
                 } else {
-                    // double tap
-                    if (now - last_tap < 250) {
-                        app.StartListening();
-                        last_tap = 0;
+                    uint32_t press = now - down_start;
+
+                    // long tap
+                    if (press > 3000) {
+                        self->EnterWifiConfigMode();
                     } else {
-                        // single tap
-                        app.ToggleChatState();
-                        last_tap = now;
+                        // double tap
+                        if (now - last_tap < 250) {
+                            app.StartListening();
+                            last_tap = 0;
+                        } else {
+                            // single tap
+                            app.ToggleChatState();
+                            last_tap = now;
+                        }
                     }
                 }
             }
@@ -238,6 +252,7 @@ private:
 
     void InitializeButtons() {
         boot_button_.OnClick([this]() {
+            if (StopRinging()) return;
             auto &app = Application::GetInstance();
             if (app.GetDeviceState() == kDeviceStateStarting) {
                 EnterWifiConfigMode();
@@ -281,6 +296,48 @@ private:
             DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 
+    // Weather JSON from the server. Strings are cut to 200 bytes, never inside a UTF-8 character.
+    static bool ReadString(cJSON* root, const char* key, std::string& out) {
+        cJSON* item = cJSON_GetObjectItem(root, key);
+        if (!cJSON_IsString(item) || item->valuestring == nullptr) return false;
+        out = item->valuestring;
+        if (out.size() > 200) {
+            size_t cut = 200;
+            while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) cut--;  // continuation byte
+            out.resize(cut);
+        }
+        return true;
+    }
+
+    static bool ReadInt(cJSON* item, int& out) {
+        if (!cJSON_IsNumber(item)) return false;
+        const double v = item->valuedouble;
+        if (!std::isfinite(v) || v < -999 || v > 999) return false;
+        out = static_cast<int>(std::lround(v));
+        return true;
+    }
+
+    // A missing key or null means no value.
+    static bool ReadOptionalInt(cJSON* root, const char* key, bool& has, int& out) {
+        cJSON* item = cJSON_GetObjectItem(root, key);
+        has = item != nullptr && !cJSON_IsNull(item);
+        return !has || ReadInt(item, out);
+    }
+
+    static bool ParseWeather(const std::string& data, ThaWeather& out) {
+        cJSON* root = cJSON_Parse(data.c_str());
+        const bool ok = cJSON_IsObject(root) &&
+            ReadString(root, "city", out.city) && ReadString(root, "day", out.day) &&
+            ReadString(root, "text", out.text) && ReadString(root, "icon", out.icon) &&
+            ReadString(root, "read", out.read) &&
+            ReadInt(cJSON_GetObjectItem(root, "max"), out.max) &&
+            ReadInt(cJSON_GetObjectItem(root, "min"), out.min) &&
+            ReadOptionalInt(root, "temp", out.has_temp, out.temp) &&
+            ReadOptionalInt(root, "rain", out.has_rain, out.rain);
+        cJSON_Delete(root);
+        return ok;
+    }
+
     void InitializeTools() {
         McpServer::GetInstance().AddTool(
             "self.show_face",
@@ -302,6 +359,58 @@ private:
             PropertyList(),
             [this](const PropertyList& properties) -> ToolResult {
                 static_cast<ThaDisplay*>(display_)->Sleep();
+                return true;
+            });
+        McpServer::GetInstance().AddTool(
+            "self.show_dashboard",
+            "Show a dashboard on the screen: 'meteo' (weather), 'orologio' (clock), 'timer' (the running timer) or 'none' to close it and show only Tha's face.",
+            PropertyList({Property("name", kPropertyTypeString), Property("data", kPropertyTypeString, std::string(""))}),
+            [this](const PropertyList& properties) -> ToolResult {
+                std::string name = properties["name"].value<std::string>();
+                auto* display = static_cast<ThaDisplay*>(display_);
+                if (name == "none") {
+                    display->CloseDashboard();
+                    return true;
+                }
+                if (name == "orologio") {
+                    display->ShowClock();
+                    return true;
+                }
+                if (name == "timer") {
+                    if (!display->ShowTimer()) return std::unexpected(std::string("No timer is running."));
+                    return true;
+                }
+                if (name == "meteo") {
+                    ThaWeather weather;
+                    if (!ParseWeather(properties["data"].value<std::string>(), weather)) {
+                        return std::unexpected(std::string("Missing or invalid weather data."));
+                    }
+                    display->ShowWeather(weather);
+                    return true;
+                }
+                return std::unexpected(std::string("Unknown dashboard '") + name +
+                    "'. Use one of: meteo, orologio, timer, none.");
+            });
+        McpServer::GetInstance().AddTool(
+            "self.set_timer",
+            "Start a countdown timer that rings when it ends. Only one timer can run at a time.",
+            PropertyList({Property("seconds", kPropertyTypeInteger, 1, 86400)}),
+            [this](const PropertyList& properties) -> ToolResult {
+                const int left = static_cast<ThaDisplay*>(display_)->SetTimer(properties["seconds"].value<int>());
+                if (left > 0) {
+                    return std::unexpected(std::string("A timer is already running: ") + std::to_string(left) +
+                        " seconds left.");
+                }
+                return true;
+            });
+        McpServer::GetInstance().AddTool(
+            "self.cancel_timer",
+            "Cancel the running timer.",
+            PropertyList(),
+            [this](const PropertyList& properties) -> ToolResult {
+                if (!static_cast<ThaDisplay*>(display_)->CancelTimer()) {
+                    return std::unexpected(std::string("No timer is running."));
+                }
                 return true;
             });
     }

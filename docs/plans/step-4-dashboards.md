@@ -40,7 +40,7 @@ Display 320×240. The clock and the battery stay in the top corners.
 - The small face is the same drawing with another scale and origin, so every state keeps working. It moves between the two places in about 300 ms.
 - Weather drawings: sun, moon, sun with cloud, cloud, fog, rain, snow, storm. They are LVGL shapes, updated only when the data changes, so the 40 ms face timer does not redraw them.
 - For tomorrow there is no current temperature: the high takes its place.
-- Text uses the font already on the board, which has the accented letters of Italian. Large numbers need `CONFIG_LV_FONT_MONTSERRAT_28` and `_48`, added in `config.json`. The app uses 2.7 MB of 3.9 MB.
+- Text uses the font already on the board, which has the accented letters of Italian. Large numbers need `CONFIG_LV_FONT_MONTSERRAT_48`, added in `config.json`. The app uses 2.7 MB of 3.9 MB.
 - A mock-up, `docs/assets/dashboard-mockup.html`, comes before the firmware code. The user approves it.
 
 ## Flow
@@ -165,7 +165,7 @@ firmware/boards/tha-freenove-2.8/
   tha_dashboard.{h,cc}              new: LVGL objects of the three views
   tha_display.{h,cc}                small face, which view to show, ring
   tha_board.cc                      three tools, BOOT and touch stop the ring
-  config.json                       two fonts
+  config.json                       the font for large numbers
 firmware/tests/test_timer.cc        new: runs on a computer
 .github/workflows/ci.yml            job that compiles and runs it
 docs/                               firmware.md, voice-server.md, roadmap.md, README.md

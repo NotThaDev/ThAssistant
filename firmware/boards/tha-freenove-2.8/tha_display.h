@@ -2,6 +2,8 @@
 #define THA_DISPLAY_H
 
 #include "display/lcd_display.h"
+#include "tha_dashboard.h"
+#include "tha_timer.h"
 
 #include <cstdint>
 #include <string>
@@ -28,6 +30,15 @@ public:
     void SetExpression(const std::string& expression);
     // "go to sleep": Tha finishes speaking, the conversation closes, then the sleeping face shows.
     void Sleep();
+    // Dashboard views; the timer view is also what shows when nothing else is requested.
+    void ShowWeather(const ThaWeather& weather);
+    void ShowClock();
+    void CloseDashboard();
+    bool ShowTimer();  // false if no timer is running
+    // 0 if started; otherwise the seconds left (at least 1).
+    int SetTimer(int seconds);
+    bool CancelTimer();
+    bool StopRinging();  // true if the timer was ringing; the caller silences the sound
 
     virtual void SetupUI() override;
     virtual bool SetEmotion(const char* emotion) override;
@@ -68,6 +79,7 @@ private:
     void UpdateText(const std::string& text, uint32_t color, bool warn);
     void UpdateClock();    // HH:MM once the system time is valid; changes once a minute
     void UpdateBattery();  // level from the board, read at most every 10 s
+    void Ring(bool ringing, uint32_t now);  // the timer's sound, every 2 s while ringing
     void ApplyFont();
     static Face FaceFromName(const std::string& name);
 
@@ -76,6 +88,17 @@ private:
     LineSlot lines_[kLines];
     int rect_n_ = 0, arc_n_ = 0, line_n_ = 0;
     bool scale_ = true;  // false for the warning triangle: the face's scale does not apply to it
+    float face_k_ = 0, face_x_ = 0, face_y_ = 0;  // face placement this frame, set in Tick
+
+    ThaDashboard dashboard_;
+    bool dashboard_ready_ = false;  // Create() done: SetTextFont may run
+    ThaDashboard::View requested_ = ThaDashboard::View::kNone;
+    ThaTimer timer_;
+    float place_ = 0;  // 0: full face; 1: small face beside the dashboard
+    lv_obj_t* chip_label_ = nullptr;  // the time left, top centre, outside the timer view
+    std::string chip_text_;
+    uint32_t ring_sound_ms_ = 0;
+    bool ringing_ = false;  // was ringing in the last tick
 
     // Status items, outside the face pool: LVGL objects, never scaled.
     lv_obj_t* clock_label_ = nullptr;
@@ -107,7 +130,7 @@ private:
     bool thinking_ = false;       // emotion "thinking", until neutral or listening
     Face expression_ = Face::kNeutral;
     bool sleep_requested_ = false;    // Sleep() called; cleared when a conversation starts after idle
-    bool sleep_close_sent_ = false;   // CloseConversation() already scheduled for this request
+    bool close_sent_ = false;         // CloseConversation() already scheduled in this listening period
     bool sleep_reached_idle_ = false; // the device was idle while sleep_requested_
 
     bool was_listening_ = false;
