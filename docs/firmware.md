@@ -75,7 +75,7 @@ Tha gets smaller and the rest of the screen shows one view: Tha is at the top le
 | Clock | Time and date |
 | Timer | Time left, with a bar that empties |
 
-- **One timer at a time**, from 1 second to 24 hours. Setting and cancelling one goes through the AI, so it needs a key. A running timer needs nothing: it also rings with the server off.
+- **One timer at a time**, from 1 second to 24 hours. Simple requests ("set a timer for ten minutes", "stop the timer") work without an AI key. A running timer also rings with the server off.
 - When another view is open, the time left is at the top.
 - When the time is over, Tha rings until BOOT or "Jarvis", for one minute at most. Then `00:00` stays on the screen until the next conversation. If Tha is speaking, it finishes first.
 - A restart of the board loses the timer.

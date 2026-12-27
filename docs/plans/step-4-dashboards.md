@@ -23,7 +23,7 @@ Proposed here:
 - **Some problems win over dashboards**, because their text must be readable. Disconnected, the pairing code and the Wi-Fi setup always use the full screen. A missing key or a model error covers the timer view, but not the weather and the clock: these work without a key, and would never be visible. The covered view comes back afterwards.
 - **"Jarvis" stops the ring and also starts listening**, as it always does. BOOT and a touch only stop the ring.
 - **The ring uses a sound already in the firmware**, repeated with a pause, so "Jarvis" can be heard in the silence. The user chooses the sound on the board.
-- **Timers are set through the model.** Opening any dashboard and closing it work without it.
+- **Simple timer requests work without the model** ("metti un timer di 30 secondi", "ferma il timer"). Any other sentence about timers goes to it. Changed after the first test on the board: at first all of them went to the model.
 
 ## Screens
 
@@ -186,7 +186,7 @@ The test client calls its tools `show_face` and `show_dashboard`, while the boar
 | More than 24 hours, or zero | Tha says it cannot |
 | Server off while a timer runs | The disconnected face with the remaining time at the top; it still rings |
 | Volume at zero | Only the screen shows that the timer ended |
-| AI key missing or limit reached | Timers cannot be set or cancelled by voice; a running one still rings |
+| AI key missing or limit reached | Simple timer requests still work; the others do not |
 
 ## Tasks
 
@@ -241,4 +241,4 @@ Two pull requests after this one, each on top of the previous.
 
 ## Out of scope
 
-More than one timer or names for timers, asking how much time is left (the screen shows it), alarms at a given time, timers without the model, a weather view that refreshes itself, forecasts beyond tomorrow, "Ehi Tha" (step 5).
+More than one timer or names for timers, asking how much time is left (the screen shows it), alarms at a given time, a weather view that refreshes itself, forecasts beyond 14 days, "Ehi Tha" (step 5).
