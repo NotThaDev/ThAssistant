@@ -32,7 +32,7 @@ flowchart TB
 | 1. Voice server | Ask with a recording from a PC, get a spoken answer | nothing | Done |
 | 2. Web page | Configure Tha from the browser | 1 | In progress |
 | 3. Firmware | Talk to the real board and see the face | 1, the board | In progress |
-| 4. Tools and dashboards | Weather, clock and timer on the screen | 3 | To plan |
+| 4. Tools and dashboards | Weather, clock and timer on the screen | 3 | Planned |
 | 5. Wake word | "Ehi Tha" instead of the built-in one | 3 | To plan |
 
 Steps 2 and 3 can go on at the same time. Steps 4 and 5 both change the firmware: do one at a time.
@@ -73,7 +73,7 @@ Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-serv
   - the server asks the board for its tools when it connects, so new tools need no server change
   - `show_dashboard("meteo")` carries only a name, while the weather data is on the server: a way to send it to the board is needed
   - the countdown should run on the board, so it still rings if the server is off
-- **To decide first:** how the weather data reaches the board, how a timer rings, whether more than one timer can run, and when the dashboard closes.
+- **Plan:** [step-4-dashboards.md](plans/step-4-dashboards.md).
 - **Done when:** weather, clock, setting, cancelling and a timer that rings all work on the board by voice.
 
 ### 5. Wake word
