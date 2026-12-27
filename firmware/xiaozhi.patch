@@ -134,6 +134,20 @@ index 8f0d812..7a7f2fd 100644
      void Reboot();
      void WakeWordInvoke(const std::string& wake_word);
      bool UpgradeFirmware(const std::string& url, const std::string& version = "");
+diff --git a/main/audio/wake_words/custom_wake_word.cc b/main/audio/wake_words/custom_wake_word.cc
+index 8759ef4..6df5e54 100644
+--- a/main/audio/wake_words/custom_wake_word.cc
++++ b/main/audio/wake_words/custom_wake_word.cc
+@@ -205,7 +205,8 @@ void CustomWakeWord::FeedSamples(const int16_t* data, size_t samples, bool mono)
+                 ESP_LOGI(TAG, "Custom wake word detected: command_id=%d, string=%s, prob=%f", 
+                         mn_result->command_id[i], mn_result->string, mn_result->prob[i]);
+                 auto& command = commands_[mn_result->command_id[i] - 1];
+-                if (command.action == "wake") {
++                ESP_LOGW(TAG, "TRIAL match: %s, score %.3f", command.command.c_str(), mn_result->prob[i]);
++                if (false && command.action == "wake") {  // trial: only log
+                     last_detected_wake_word_ = command.text;
+                     running_ = false;
+                     input_buffer_.clear();
 diff --git a/scripts/build.py b/scripts/build.py
 index 85a1d36..35f2e90 100755
 --- a/scripts/build.py
