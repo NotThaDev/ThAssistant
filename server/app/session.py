@@ -20,7 +20,7 @@ from app.texts import TEXTS
 log = logging.getLogger(__name__)
 
 HELLO_TIMEOUT = 10
-IDLE_SECONDS = 60
+IDLE_SECONDS = 10  # listening without a question: close, then only the wake word starts a conversation
 IDLE_POLL = 1.0
 FRAME_SECONDS = 0.06
 VIEW_SECONDS = 30  # a dashboard that only goes with an answer; one asked for by name stays open
@@ -159,6 +159,8 @@ class Session:
             if (self.listening and not busy and not self.eou.speech_started
                     and time.monotonic() - self.listen_since > IDLE_SECONDS):
                 log.info("device=%s idle, closing", self.device_id)
+                # The board never answers the close, which then takes 20 s: a new text must not reach this session.
+                live.unregister(self.device_id, self)
                 await self.ws.close()
                 return
 
@@ -300,7 +302,9 @@ class Session:
         if not text:
             await self.send_json({"type": "llm", "emotion": "neutral"})
             if self.mode != "manual":
+                since = self.listen_since
                 self.listen()  # the board is still listening and will not ask again
+                self.listen_since = since  # a noise is not a question: it must not keep the conversation open
             return
         intent = intents.match(text)
         if intent:

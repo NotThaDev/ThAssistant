@@ -19,7 +19,7 @@ namespace {
 constexpr float kPi = 3.14159265f;
 constexpr float kCx = 160, kCy = 124;   // centre of the face
 constexpr float kEyeY = kCy - 14, kDx = 40, kMouthY = kCy + 40;
-constexpr uint32_t kIdleMs = 60000;     // idle this long -> sleeping
+constexpr uint32_t kIdleMs = 120000;    // no interaction for this long -> sleeping
 constexpr uint32_t kFlipMs = 800;       // halo coin flip when speaking starts
 constexpr uint32_t kFrameMs = 40;
 constexpr uint32_t kBatteryMs = 10000; // battery read at most this often
@@ -344,11 +344,8 @@ void ThaDisplay::Tick() {
         flip_start_ = now;
         disconnected_ = false;
     }
-    if (!idle) {
-        idle_since_ = now;
-    }
-    if (idle && (was_listening_ || was_speaking_)) {
-        idle_since_ = now - kIdleMs;  // a conversation just ended: sleep at once, not after a minute
+    if (!idle && !(listening && was_listening_)) {
+        idle_since_ = now;  // listening in silence is not an interaction, only its start is
     }
     if (sleep_requested_) {
         if (idle) {
