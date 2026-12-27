@@ -150,20 +150,3 @@ index 85a1d36..35f2e90 100755
      if target not in _ESP_WAKE_WORD_TARGETS | _AFE_WAKE_WORD_TARGETS:
          raise ValueError(f"Wake-word selection is not supported for target {target}")
      if not _WAKE_WORD_MODEL_PATTERN.fullmatch(normalized):
-diff --git a/scripts/build_default_assets.py b/scripts/build_default_assets.py
-index ad9a54a..edf394a 100755
---- a/scripts/build_default_assets.py
-+++ b/scripts/build_default_assets.py
-@@ -1074,10 +1074,11 @@ def main():
-             "threshold": custom_wake_word_config['threshold'],
-             "commands": [
-                 {
--                    "command": custom_wake_word_config['wake_word'],
-+                    "command": phrase.strip(),
-                     "text": custom_wake_word_config['display'],
-                     "action": "wake"
-                 }
-+                for phrase in custom_wake_word_config['wake_word'].split(";")
-             ]
-         }
-         print(f"  custom wake word: {custom_wake_word_config['wake_word']} ({custom_wake_word_config['display']})")
