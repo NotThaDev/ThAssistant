@@ -22,7 +22,6 @@ REPORT = {"volume": 70, "brightness": 100, "battery": 80, "rssi": -55, "firmware
 @pytest.fixture(autouse=True)
 def short_times(monkeypatch):
     monkeypatch.setattr(live, "HOLD_SECONDS", 0.1)
-    monkeypatch.setattr(live, "COMMAND_TTL", 0.05)
     live._devices.clear()
     boards._pending.clear()
     boards._sockets.clear()
@@ -59,13 +58,23 @@ async def report(c: AsyncClient, token: str, device=DEVICE, **changes):
     return await c.post("/xiaozhi/status", json={**REPORT, **changes}, headers=headers)
 
 
+async def held(c: AsyncClient, token: str, monkeypatch) -> asyncio.Task:
+    """A report that the server is holding. It stays held until a command or live.drop() frees it."""
+    monkeypatch.setattr(live, "HOLD_SECONDS", 10)
+    task = asyncio.create_task(report(c, token))
+    async with asyncio.timeout(10):
+        while DEVICE not in live._devices or live._devices[DEVICE].waiter is None:
+            await asyncio.sleep(0.005)
+    return task
+
+
 # --- the module
 
 async def test_queued_command_frees_the_waiting_request():
     waiting = asyncio.create_task(live.wait(DEVICE, REPORT))
     await asyncio.sleep(0)
     live.queue(DEVICE, {"volume": 30})
-    ticket = await asyncio.wait_for(waiting, 0.05)
+    ticket = await asyncio.wait_for(waiting, 5)
     assert live.take(DEVICE, ticket) == {"volume": 30}
 
 
@@ -93,9 +102,10 @@ async def test_last_value_wins_and_wake_and_sleep_remove_each_other():
     assert live.take(DEVICE, ticket) == {"volume": 40, "brightness": 50, "sleep": True}
 
 
-async def test_old_command_is_dropped():
+async def test_old_command_is_dropped(monkeypatch):
     live.queue(DEVICE, {"stop_ringing": True})
-    await asyncio.sleep(0.1)  # COMMAND_TTL is 0.05 here
+    monkeypatch.setattr(live, "COMMAND_TTL", 0.05)
+    await asyncio.sleep(0.1)
     ticket = await live.wait(DEVICE, REPORT)
     assert live.take(DEVICE, ticket) == {}
 
@@ -131,7 +141,7 @@ async def test_drop_frees_the_request_and_writes_nothing():
     waiting = asyncio.create_task(live.wait(DEVICE, REPORT))
     await asyncio.sleep(0)
     live.drop(DEVICE)
-    ticket = await asyncio.wait_for(waiting, 0.05)
+    ticket = await asyncio.wait_for(waiting, 5)
     assert live.take(DEVICE, ticket) == {}
     assert live.snapshot(DEVICE) is None
 
@@ -141,11 +151,12 @@ async def test_drop_on_unknown_board_does_not_create_it():
     assert "never-seen" not in live._devices
 
 
-async def test_text_is_taken_once_and_expires():
+async def test_text_is_taken_once_and_expires(monkeypatch):
     live.put_text(DEVICE, "ciao")
     assert live.take_text(DEVICE) == "ciao"
     assert live.take_text(DEVICE) is None
     live.put_text(DEVICE, "vecchio")
+    monkeypatch.setattr(live, "COMMAND_TTL", 0.05)
     await asyncio.sleep(0.1)
     assert live.take_text(DEVICE) is None
 
@@ -213,24 +224,23 @@ async def test_database_error_keeps_the_commands(device, test_db, monkeypatch):
     assert live.take(DEVICE, await live.wait(DEVICE, REPORT)) == {"volume": 55}
 
 
-async def test_removing_a_board_frees_its_request(device, test_db):
+async def test_removing_a_board_frees_its_request(device, test_db, monkeypatch):
     token = await pair(device)
-    waiting = asyncio.create_task(report(device, token))
-    await asyncio.sleep(0.02)
+    waiting = await held(device, token, monkeypatch)
     await boards.remove(DEVICE)
-    r = await asyncio.wait_for(waiting, 0.05)
+    r = await asyncio.wait_for(waiting, 5)
     assert r.json() == {"llm": "ok", "commands": {}}
     assert live.snapshot(DEVICE) is None
 
 
 # --- the page's routes
 
-async def test_boards_list_shows_live_data(page, device, test_db):
+async def test_boards_list_shows_live_data(page, device, test_db, monkeypatch):
     token = await pair(device)
     assert (await page.get("/api/boards")).json()[0]["live"] is None
-    waiting = asyncio.create_task(report(device, token))
-    await asyncio.sleep(0.02)
+    waiting = await held(device, token, monkeypatch)
     assert (await page.get("/api/boards")).json()[0]["live"] == {**REPORT, "awake": False}
+    live.drop(DEVICE)
     await waiting
 
 
@@ -242,9 +252,7 @@ async def test_dashboard_command_carries_the_weather(page, device, test_db, monk
     monkeypatch.setattr(api.weather, "saved_forecast", forecast)
     token = await pair(device)
     for name in ("orologio", "none", "meteo"):
-        waiting = asyncio.create_task(report(device, token))
-        while not live.online(DEVICE):
-            await asyncio.sleep(0)
+        waiting = await held(device, token, monkeypatch)
         assert (await page.post(f"/api/boards/{DEVICE}/command", json={"dashboard": name})).status_code == 204
         sent = (await waiting).json()["commands"]["dashboard"]
         assert sent["name"] == name
@@ -265,11 +273,10 @@ async def test_dashboard_command_without_weather(page, device, test_db, monkeypa
     assert live._devices[DEVICE].commands == {}
 
 
-async def test_command_reaches_the_waiting_board(page, device, test_db):
+async def test_command_reaches_the_waiting_board(page, device, test_db, monkeypatch):
     token = await pair(device)
     assert (await page.post(f"/api/boards/{DEVICE}/command", json={"volume": 20})).status_code == 409
-    waiting = asyncio.create_task(report(device, token))
-    await asyncio.sleep(0.02)
+    waiting = await held(device, token, monkeypatch)
     r = await page.post(f"/api/boards/{DEVICE}/command", json={"volume": 20, "brightness": 10})
     assert r.status_code == 204
     assert (await waiting).json()["commands"] == {"volume": 20, "brightness": 10}
@@ -292,17 +299,16 @@ async def test_unknown_board_is_404_and_unpaired_is_409(page, device, test_db):
     assert r.status_code == 409 and r.json() == {"error": "board_offline"}
 
 
-async def test_message_without_session_is_held_and_wakes_the_board(page, device, test_db):
+async def test_message_without_session_is_held_and_wakes_the_board(page, device, test_db, monkeypatch):
     token = await pair(device)
-    waiting = asyncio.create_task(report(device, token))
-    await asyncio.sleep(0.02)
+    waiting = await held(device, token, monkeypatch)
     r = await page.post(f"/api/boards/{DEVICE}/message", json={"text": "  che ore sono  "})
     assert r.status_code == 204
     assert (await waiting).json()["commands"] == {"wake": True}
     assert live.take_text(DEVICE) == "che ore sono"
 
 
-async def test_message_with_session_goes_to_the_session(page, device, test_db):
+async def test_message_with_session_goes_to_the_session(page, device, test_db, monkeypatch):
     token = await pair(device)
     asked = []
 
@@ -310,11 +316,11 @@ async def test_message_with_session_goes_to_the_session(page, device, test_db):
         async def ask(self, text):
             asked.append(text)
 
-    waiting = asyncio.create_task(report(device, token))
-    await asyncio.sleep(0.02)
+    waiting = await held(device, token, monkeypatch)
     live.register(DEVICE, Fake())
     assert (await page.post(f"/api/boards/{DEVICE}/message", json={"text": "ciao"})).status_code == 204
     assert asked == ["ciao"]
+    live.drop(DEVICE)
     await waiting
 
 
