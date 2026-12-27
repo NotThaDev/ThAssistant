@@ -41,6 +41,7 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 | `main.py` | Port 8000: web page, `/health`, WebSocket for the test client |
 | `boards.py` | Port 8001: pairing, tokens and the WebSocket for boards |
 | `session.py` | One connected board: the flow above, interruptions, errors |
+| `live.py` | What the boards reported and the commands waiting for them, in memory |
 | `audio.py` | Opus, resampling, end of the question |
 | `stt.py`, `tts.py` | Whisper and Kokoro |
 | `llm.py` | Requests to the model and the tool loop |
@@ -70,6 +71,26 @@ The server opens and closes the dashboards on the board with `self.show_dashboar
 | Anything else, or a request to close it | `none`, which closes it. The model can then open another one |
 
 The weather data (city, day, condition, temperatures, chance of rain, time of reading) goes in the `data` argument, as JSON text in Tha's language. Only the server fills it: the model does not see this argument. If the model calls `get_weather` and `show_dashboard` together, Open-Meteo is asked once.
+
+## Board page
+
+The **Board** tab of the web page shows the state of a paired board, changes its volume and brightness, wakes it, puts it to sleep, stops a ringing timer, and sends it written questions. A written question skips only the speech recognition.
+
+The WebSocket is open only during a conversation, so the page reaches the board in another way:
+
+1. The board sends its data with `POST /xiaozhi/status` on port 8001, with its token.
+2. The server keeps the request waiting for up to 8 seconds, and answers as soon as the page has a command: `{"llm": "ok", "commands": {"volume": 30}}`.
+3. The board applies the commands and asks again.
+
+| Command | Value |
+|---|---|
+| `volume` | 0 to 100 |
+| `brightness` | 10 to 100 |
+| `wake`, `sleep`, `stop_ringing` | `true` |
+
+A command or a text that the board does not pick up in 15 seconds is dropped. The page shows the board as not connected 25 seconds after its last request. All this is kept in memory, in `live.py`.
+
+`GET /xiaozhi/status`, without data and commands, still works for a board with an older firmware. Update the server before the board: the new firmware needs the `POST`.
 
 ## What is stored
 
