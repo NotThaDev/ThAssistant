@@ -7,6 +7,7 @@
 #include "tha_colors.h"
 #include "assets/lang_config.h"
 
+#include <esp_random.h>
 #include <esp_timer.h>
 
 #include <algorithm>
@@ -18,13 +19,12 @@
 namespace {
 constexpr float kPi = 3.14159265f;
 constexpr float kCx = 160, kCy = 124;   // centre of the face
-constexpr float kEyeY = kCy - 14, kDx = 40, kMouthY = kCy + 40;
+constexpr float kEyeY = kCy - 14, kDx = 40, kMouthY = kCy + 40, kFeetY = kCy + 71;
 constexpr uint32_t kIdleMs = 120000;    // no interaction for this long -> sleeping
 constexpr uint32_t kFlipMs = 800;       // halo coin flip when the voice starts
 constexpr uint32_t kFrameMs = 40;
 constexpr uint32_t kBatteryMs = 10000; // battery read at most this often
 constexpr uint32_t kRingEveryMs = 2000; // the timer's sound while it rings
-constexpr uint32_t kMoveMs = 450;       // time for the face to move between two places
 constexpr uint32_t kMoveFrameMs = 20;   // more frames while it moves
 
 // Frame-local polyline, copied into a LineSlot by DrawLine.
@@ -33,6 +33,16 @@ struct Pts {
 };
 
 int64_t NowMs() { return esp_timer_get_time() / 1000; }
+
+// Tha fills the screen, is beside the weather, or above the clock and the timer.
+const ThaMotion::Spot& SpotOf(ThaDashboard::View view) {
+    static constexpr ThaMotion::Spot kFull = {160, 195, 0.85f, 0, 205, 0.42f};
+    static constexpr ThaMotion::Spot kCorner = {50, 92, 0.4f, -112, 0, 0.42f};
+    static constexpr ThaMotion::Spot kCentre = {160, 105.5f, 0.5f, 0, -135, 0.33f};
+    return view == ThaDashboard::View::kNone      ? kFull
+           : view == ThaDashboard::View::kWeather ? kCorner
+                                                  : kCentre;
+}
 }  // namespace
 
 ThaDisplay::ThaDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_handle_t panel, int width,
@@ -145,6 +155,7 @@ void ThaDisplay::SetupUI() {
         lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
     }
 
+    motion_ = ThaMotion::At(style_, SpotOf(view_), SpotOf(view_), ThaMotion::kLengthMs[style_]);  // still
     start_ms_ = lv_tick_get();
     flip_start_ = start_ms_ - kFlipMs;   // no flip at boot
     idle_since_ = start_ms_;
@@ -438,37 +449,40 @@ void ThaDisplay::Tick() {
     }
     if (disconnected_ || !info_text_.empty()) view = ThaDashboard::View::kNone;
 
-    const Place* to = view == ThaDashboard::View::kNone      ? &kFull
-                      : view == ThaDashboard::View::kWeather ? &kCorner
-                                                             : &kCentre;
-    if (to != face_to_) {
-        face_from_ = face_;
-        face_to_ = to;
+    // A change waits for the end of the one before.
+    if (!moving_ && view != view_) {
+        from_view_ = view_;
+        view_ = view;
+        moving_ = true;
         move_start_ = now;
+        style_ = static_cast<ThaMotion::Style>(esp_random() % ThaMotion::kStyles);
         lv_timer_set_period(tick_timer_, kMoveFrameMs);
     }
-    // By the clock, not by frames: a slow frame does not slow the movement. Eased at both ends.
-    const float p = fminf(static_cast<float>(now - move_start_) / kMoveMs, 1.0f);
-    const float ease = p * p * (3 - 2 * p);
-    face_ = {face_from_.k + (to->k - face_from_.k) * ease, face_from_.x + (to->x - face_from_.x) * ease,
-             face_from_.y + (to->y - face_from_.y) * ease};
-    const bool arrived = p >= 1;
-    if (arrived) {
-        lv_timer_set_period(tick_timer_, kFrameMs);
+    if (moving_) {
+        // By the clock, not by frames: a slow frame does not slow the movement.
+        const uint32_t u = std::min<uint32_t>(now - move_start_, ThaMotion::kLengthMs[style_]);
+        motion_ = ThaMotion::At(style_, SpotOf(from_view_), SpotOf(view_), u);
+        dashboard_.Move(from_view_, view_, style_, u);
+        if (u == ThaMotion::kLengthMs[style_]) {
+            moving_ = false;
+            lv_timer_set_period(tick_timer_, kFrameMs);
+        }
     }
-    const ThaDashboard::View shown = arrived ? view : ThaDashboard::View::kNone;
-    const bool full_face = arrived && view == ThaDashboard::View::kNone;
+    const float kx = motion_.k * motion_.sx, ky = motion_.k * motion_.sy;
+    face_ = {kx, ky, motion_.x - kCx * kx, motion_.y - kFeetY * ky};
+    const bool full_face = !moving_ && view_ == ThaDashboard::View::kNone;
+    const bool centre = view_ == ThaDashboard::View::kClock || view_ == ThaDashboard::View::kTimer;
 
-    if (shown == ThaDashboard::View::kClock) {
+    if (view_ == ThaDashboard::View::kClock) {
         dashboard_.UpdateClock();
-    } else if (shown == ThaDashboard::View::kTimer) {
+    } else if (view_ == ThaDashboard::View::kTimer) {
         // Blink 00:00 and shake the bell while it rings.
         const float t = static_cast<float>(now - start_ms_) / 1000.0f;
         const bool digits = !ringing || now_ms % 1000 < 600;
         const int shake = ringing ? lroundf(sinf(t * 8 * 3) * 3) : 0;
         dashboard_.UpdateTimer(timer_.Remaining(now_ms), timer_.total(), over, digits, shake);
     }
-    dashboard_.Show(shown);  // after the update, so stale content never shows
+    dashboard_.Show(view_, moving_ ? from_view_ : ThaDashboard::View::kNone);  // after the update, so stale content never shows
 
     // The corner clock is only for the full face: a dashboard needs the room.
     const bool corner_hidden = lv_obj_has_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
@@ -479,17 +493,17 @@ void ThaDisplay::Tick() {
     }
 
     // The time left, while the timer view is not shown: top centre, or top left when Tha's halo is there.
-    const bool chip_on = (ts == ThaTimer::State::kRunning || over) && shown != ThaDashboard::View::kTimer;
+    const bool chip_on = (ts == ThaTimer::State::kRunning || over) && view_ != ThaDashboard::View::kTimer;
     if (chip_on) {
         const std::string chip = ThaDashboard::FormatTime(timer_.Remaining(now_ms));
         if (chip != chip_text_) {
             chip_text_ = chip;
             lv_label_set_text(chip_label_, chip.c_str());
         }
-        const int chip_x = to == &kCentre ? 6 : 110;
+        const int chip_x = centre ? 6 : 110;
         if (chip_x != lv_obj_get_style_x(chip_label_, LV_PART_MAIN)) {
             lv_obj_set_x(chip_label_, chip_x);
-            lv_obj_set_style_text_align(chip_label_, to == &kCentre ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_text_align(chip_label_, centre ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0);
         }
     }
     const bool chip_hidden = lv_obj_has_flag(chip_label_, LV_OBJ_FLAG_HIDDEN);
@@ -620,6 +634,10 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
     rect_n_ = arc_n_ = line_n_ = 0;
     scale_ = true;
     const uint32_t M = ThaColors::kMist;
+    // During a transition the calm faces follow the movement; problems and strong expressions stay readable.
+    const bool acting = moving_ && face == Face::kNeutral && pose != Pose::kError && pose != Pose::kDisconnected;
+    const bool talking = pose == Pose::kSpeaking;
+    if (acting) pose = Pose::kIdle;
     const bool sleeping = pose == Pose::kSleeping;
     const float talk = fabsf(sinf(t * 9) * sinf(t * 3.7f));   // fake voice level
     const float blink = fmodf(t, 4.0f) > 3.85f ? 0.12f : 1.0f;
@@ -627,7 +645,12 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
     DrawRect(kCx, kCy, 196, 142, 38, ThaColors::kAmethyst);
 
     // Halo, or horns for angry: each state has its own move.
-    if (pose == Pose::kDisconnected) {
+    if (moving_ && motion_.hoop) {
+        scale_ = false;
+        DrawHalo(motion_.ring_x, motion_.ring_y, motion_.ring_rx, motion_.ring_ry, motion_.ring_w,
+                 pose == Pose::kDisconnected ? ThaColors::kOff : ThaColors::kHalo, motion_.ring_tilt);
+        scale_ = true;
+    } else if (pose == Pose::kDisconnected) {
         DrawHalo(kCx + 8, 32, 54, 15, 11, ThaColors::kOff, 14);
     } else if (face == Face::kAngry) {
         DrawHorns(t);
@@ -668,7 +691,11 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
                 rx += sinf(k * kPi) * 8;
             }
         }
-        DrawHalo(kCx, y, rx, ry, w, ThaColors::kHalo, tilt);
+        if (moving_) {
+            y += motion_.halo_y;
+            tilt += motion_.halo_tilt;
+        }
+        DrawHalo(kCx + (moving_ ? motion_.halo_x : 0), y, rx, ry, w, ThaColors::kHalo, tilt);
         if (pose == Pose::kThinking) {  // a spark runs around the ring
             Pts spark;
             for (int i = 0; i <= 8; i++) {
@@ -684,7 +711,25 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
     };
     auto smile = [&]() { DrawArc(kCx, kMouthY - 22, 30, 55, 125, M, 10); };
 
-    if (pose == Pose::kIdle) {
+    if (acting) {
+        const float lx = motion_.look_x, ly = motion_.look_y;
+        if (motion_.eyes == ThaMotion::Eyes::kHappy) {
+            for (int s : {-1, 1}) DrawArc(kCx + s * kDx + lx, kEyeY + 10, 20, 215, 325, M, 12);
+        } else if (motion_.eyes == ThaMotion::Eyes::kWide) {
+            eyes(34, 62, lx, ly);
+        } else {
+            eyes(28, 52 * blink, lx, ly);
+        }
+        if (talking) {
+            DrawRect(kCx, kMouthY, 48 - talk * 8, 10 + talk * 24, 17, M);
+        } else if (motion_.mouth == ThaMotion::Mouth::kOpen) {
+            DrawRect(kCx + lx * 0.6f, kMouthY + 2, 26, 28, 13, M);
+        } else if (motion_.mouth == ThaMotion::Mouth::kGrin) {
+            DrawArc(kCx, kMouthY - 24, 34, 45, 135, M, 17);
+        } else {
+            DrawArc(kCx + lx * 0.4f, kMouthY - 22, 30, 55, 125, M, 10);
+        }
+    } else if (pose == Pose::kIdle) {
         eyes(28, 52 * blink);
         smile();
     } else if (pose == Pose::kListening) {
@@ -783,12 +828,11 @@ void ThaDisplay::DrawFrame(float t, Pose pose, Face face, float flip) {
 void ThaDisplay::DrawRect(float x, float y, float w, float h, float r, uint32_t color) {
     if (rect_n_ >= kRects) return;
     lv_obj_t* obj = rects_[rect_n_++];
-    const float k = scale_ ? face_.k : 1.0f;
-    const float ox = scale_ ? face_.x : 0, oy = scale_ ? face_.y : 0;
-    const float sw = w * k, sh = h * k;
-    lv_obj_set_pos(obj, lroundf(ox + k * x - sw / 2), lroundf(oy + k * y - sh / 2));
+    const Place p = scale_ ? face_ : kNoPlace;
+    const float sw = w * p.kx, sh = h * p.ky;
+    lv_obj_set_pos(obj, lroundf(p.x + p.kx * x - sw / 2), lroundf(p.y + p.ky * y - sh / 2));
     lv_obj_set_size(obj, lroundf(fmaxf(sw, 1)), lroundf(fmaxf(sh, 1)));
-    lv_obj_set_style_radius(obj, lroundf(fminf(r * k, fminf(sw / 2, sh / 2))), 0);
+    lv_obj_set_style_radius(obj, lroundf(fminf(r * fminf(p.kx, p.ky), fminf(sw / 2, sh / 2))), 0);
     lv_obj_set_style_bg_color(obj, lv_color_hex(color), 0);
     lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
 }
@@ -797,11 +841,12 @@ void ThaDisplay::DrawArc(float cx, float cy, float r, float a0, float a1, uint32
     if (arc_n_ >= kArcs) return;
     lv_obj_t* obj = arcs_[arc_n_++];
     // lv_arc draws inward from the object edge, so the box is 2r + width: the stroke stays centred on r.
-    const float k = scale_ ? face_.k : 1.0f;
-    const float ox = scale_ ? face_.x : 0, oy = scale_ ? face_.y : 0;
+    // It is always round: a stretched face moves it, and scales it by the mean.
+    const Place p = scale_ ? face_ : kNoPlace;
+    const float k = (p.kx + p.ky) / 2;
     const int32_t d = lroundf((2 * r + width) * k);
     lv_obj_set_size(obj, d, d);
-    lv_obj_set_pos(obj, lroundf(ox + k * cx - d / 2.0f), lroundf(oy + k * cy - d / 2.0f));
+    lv_obj_set_pos(obj, lroundf(p.x + p.kx * cx - d / 2.0f), lroundf(p.y + p.ky * cy - d / 2.0f));
     lv_obj_set_style_arc_width(obj, lroundf(fmaxf(width * k, 1)), LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(obj, lv_color_hex(color), LV_PART_INDICATOR);
     lv_arc_set_angles(obj, lroundf(a0), lroundf(a1));
@@ -811,11 +856,11 @@ void ThaDisplay::DrawArc(float cx, float cy, float r, float a0, float a1, uint32
 void ThaDisplay::DrawLine(const ThaPoint* pts, int n, uint32_t color, float width) {
     if (line_n_ >= kLines) return;
     LineSlot& slot = lines_[line_n_++];
-    const float k = scale_ ? face_.k : 1.0f;
-    const float ox = scale_ ? face_.x : 0, oy = scale_ ? face_.y : 0;
+    const Place p = scale_ ? face_ : kNoPlace;
+    const float k = (p.kx + p.ky) / 2;
     int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
     for (int i = 0; i < n; i++) {
-        const int32_t x = lroundf(ox + k * pts[i].x), y = lroundf(oy + k * pts[i].y);
+        const int32_t x = lroundf(p.x + p.kx * pts[i].x), y = lroundf(p.y + p.ky * pts[i].y);
         slot.pts[i] = {x, y};
         x0 = std::min(x0, x);
         y0 = std::min(y0, y);
