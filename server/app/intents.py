@@ -3,6 +3,10 @@ weather anywhere in the sentence; anything else goes to the model. Asking for a 
 matches only the whole sentence."""
 import re
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from app import durations
 
 # Optional wake words in front of a command: "jarvis what time is it".
 _PREFIX = r"(?:(?:jarvis|tha) )?"
@@ -29,11 +33,28 @@ _PREPS = {"a", "ad", "in", "per", "for", "di"}  # before the city
 _FILLER = re.compile(
     r"\b(?:oggi|domani|today|tomorrow|stasera|stanotte|stamattina|stamani|tonight|this morning|this afternoon|fuori|outside"
     r"|this evening|questa settimana|this week|like|now|adesso|ora|per favore|please|jarvis|tha)\b")
-_UNSUPPORTED_DAY = re.compile(
-    r"\b(?:dopodomani|day after tomorrow|prossima settimana|settimana prossima|next week|weekend|fine settimana"
-    r"|lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica"
-    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
+MAX_DAY = 14  # Open-Meteo lists 16 days, but the last one can come without values
+UNSUPPORTED_DAY = -1
+_NO_SINGLE_DAY = re.compile(
+    r"\b(?:prossima settimana|settimana prossima|next week|weekend|week end|fine settimana)\b")
+_AFTER_TOMORROW = re.compile(r"\b(?:dopodomani|dopo domani|(?:the )?day after tomorrow)\b")
 _TOMORROW = re.compile(r"\b(?:domani|tomorrow)\b")
+_WEEKDAYS = {name: number for number, names in enumerate((
+    "lunedì lunedi monday", "martedì martedi tuesday", "mercoledì mercoledi wednesday", "giovedì giovedi thursday",
+    "venerdì venerdi friday", "sabato saturday", "domenica sunday")) for name in names.split()}
+_MONTHS = {name: number for number, names in enumerate((
+    "gennaio january", "febbraio february", "marzo march", "aprile april", "maggio may", "giugno june", "luglio july",
+    "agosto august", "settembre september", "ottobre october", "novembre november", "dicembre december"), 1)
+    for name in names.split()}
+_WD, _MO = "|".join(_WEEKDAYS), "|".join(_MONTHS)
+# A bare number is not a date: it needs an article, a weekday, a month or "th" ("il 30", "sabato 2", "3 gennaio", "30th").
+_DATES = [re.compile(p) for p in (
+    rf"\b(?:(?:{_WD}) )?(?:on )?(?P<m>{_MO}) (?:the )?(?P<d>\d{{1,2}})(?:st|nd|rd|th)?\b",
+    rf"\b(?:(?:{_WD}) )?(?:on )?(?:the )?(?P<d>\d{{1,2}})(?:st|nd|rd|th)(?: (?:of )?(?P<m>{_MO}))?\b",
+    rf"\b(?:(?:{_WD}) )?(?:(?:il|del|al) |l'|dell'|all')?(?P<d>\d{{1,2}}|primo) (?:of )?(?P<m>{_MO})\b",
+    rf"\b(?:(?:(?:{_WD}) )?(?:(?:il|del|al) |l'|dell'|all')|(?:{_WD}) )(?P<d>\d{{1,2}}|primo)\b",
+)]
+_WEEKDAY = re.compile(rf"\b(?:(?:on|next|this|prossimo|prossima|questo|questa) )*(?P<w>{_WD})(?: prossim[oa])?\b")
 # Asking for a dashboard by name, or closing it: whole sentence only, so "show me the weather in Milan" stays a weather question.
 _DASHBOARD = r"dash ?board"
 _SHOW = re.compile(
@@ -46,10 +67,25 @@ _SHOW = re.compile(
     r")(?: please| per favore)?")
 _SHOW_KIND = {"weather": "weather", "meteo": "weather", "clock": "time", "time": "time",
               "orologio": "time", "orario": "time", "ora": "time", "timer": "timer"}
-# The timer is not here: "chiudi il timer" may mean cancel it, so the model answers.
+# The timer is not here: "chiudi il timer" may mean cancel it or hide it, so the model answers.
 _CLOSE = re.compile(
     _PREFIX + r"(?:(?:close|hide) (?:the )?(?:weather|clock|" + _DASHBOARD + r"|screen)"
     r"|(?:chiudi|nascondi) (?:il meteo|l'orologio|la " + _DASHBOARD + r"|lo schermo))(?: please| per favore)?")
+
+_TIMER = r"(?:timer|countdown|conto alla rovescia)"
+_ASK = _PREFIX + r"(?:(?:puoi|mi|can you|could you|please|per favore) )*"
+_POLITE = r"(?: please| per favore| grazie| thanks)?"
+# The length is checked by durations.parse: if it has any other word, the model answers.
+_SET_VERB = (r"(?:(?:metti(?:mi)?|mettere|imposta(?:mi|re)?|avvia(?:re)?|attiva(?:re)?|crea(?:re)?|fammi|fai partire"
+             r"|set|start|make|create|give me) )?")
+_SET_TIMER = [re.compile(_ASK + _SET_VERB + body + _POLITE) for body in (
+    r"(?:un |il |a |the )?" + _TIMER + r" (?:di |da |per |for |of )?(?P<length>.+?)",
+    r"(?:a |an )?(?P<length>.+?) (?:di )?" + _TIMER,
+)]
+_CANCEL_TIMER = re.compile(
+    _ASK + r"(?:ferma(?:re)?|annulla(?:re)?|cancella(?:re)?|stoppa(?:re)?|interrompi|elimina|togli|disattiva|spegni"
+    r"|stop|cancel|end|delete|remove|clear|turn off) (?:il |the |my )?" + _TIMER + _POLITE)
+MAX_TIMER = 86400  # as on the board
 
 _PATTERNS = [
     # Saying thanks or bye ends the conversation: whole sentence only, so "thanks, and tomorrow?" goes on.
@@ -65,10 +101,11 @@ _FACE_IT = {"felice": "happy", "triste": "sad", "sorpresa": "surprised", "arrabb
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # time | weather | timer (show it) | close | sleep | thanks | face
+    kind: str  # time | weather | timer (show it) | set_timer | cancel_timer | close | sleep | thanks | face
     city: str | None = None  # weather only: the city named in the sentence, None for the saved one
-    day: str | None = None  # weather only: today | tomorrow | unsupported (any other day)
+    day: int | None = None  # weather only: days from today, UNSUPPORTED_DAY if it is not in the forecast
     emotion: str | None = None  # face only: one of the names show_face accepts
+    seconds: int | None = None  # set_timer only
     by_name: bool = False  # the dashboard was asked for by name: it stays open until the user closes it
 
 
@@ -85,11 +122,42 @@ def _find(pattern: re.Pattern, sentence: str) -> re.Match | None:
     return None
 
 
-def _weather(sentence: str, m: re.Match) -> Intent | None:
-    if _UNSUPPORTED_DAY.search(sentence):
-        return Intent("weather", day="unsupported")
-    day = "tomorrow" if _TOMORROW.search(sentence) else "today"
+def _date_offset(day: int, month: int | None, today: date) -> int:
+    """Days from today to the next such date, UNSUPPORTED_DAY if there is none in the forecast."""
+    for offset in range(MAX_DAY + 1):
+        d = today + timedelta(days=offset)
+        if d.day == day and month in (None, d.month):
+            return offset
+    return UNSUPPORTED_DAY
+
+
+def _day(sentence: str, today: date) -> tuple[int, str]:
+    """Days from today, and the sentence with the day said as "domani", which the other patterns know."""
+    if _NO_SINGLE_DAY.search(sentence):
+        return UNSUPPORTED_DAY, sentence
+    for pattern in _DATES:
+        if m := pattern.search(sentence):
+            number = 1 if m["d"] == "primo" else int(m["d"])
+            offset = _date_offset(number, _MONTHS.get(m.groupdict().get("m")), today)
+            break
+    else:
+        if m := _WEEKDAY.search(sentence):
+            offset = (_WEEKDAYS[m["w"]] - today.weekday()) % 7 or 7  # today's own name means next week
+        elif m := _AFTER_TOMORROW.search(sentence):
+            offset = 2
+        else:
+            return (1 if _TOMORROW.search(sentence) else 0), sentence
+    return offset, f"{sentence[:m.start()]}domani{sentence[m.end():]}"
+
+
+def _weather(sentence: str, today: date) -> Intent | None:
+    day, sentence = _day(sentence, today)
+    if day == UNSUPPORTED_DAY:
+        return Intent("weather", day=day)
+    m = _WEATHER.search(sentence)
     rest = _FILLER.sub(" ", sentence[m.end():]).split()
+    while len(rest) > 1 and rest[-1] in _PREPS:  # "a Milano per domani"
+        rest.pop()
     if not rest:
         return Intent("weather", day=day)
     if rest[0] not in _PREPS:  # "what's the weather like on Mars": not a city we can look up, the model answers
@@ -97,22 +165,29 @@ def _weather(sentence: str, m: re.Match) -> Intent | None:
     return Intent("weather", city=" ".join(rest[1:]) or None, day=day)
 
 
-def match(text: str) -> Intent | None:
+def match(text: str, today: date | None = None) -> Intent | None:
     sentence = normalize(text)
     if _CLOSE.fullmatch(sentence):
         return Intent("close")
     m = _SHOW.fullmatch(sentence)
     if m:
         kind = _SHOW_KIND[next(g for g in m.groups() if g)]
-        return Intent(kind, day="today" if kind == "weather" else None, by_name=True)
+        return Intent(kind, day=0 if kind == "weather" else None, by_name=True)
+
+    if _CANCEL_TIMER.fullmatch(sentence):
+        return Intent("cancel_timer")
+    for pattern in _SET_TIMER:
+        m = pattern.fullmatch(sentence)
+        seconds = durations.parse(m["length"]) if m else None
+        if seconds and seconds <= MAX_TIMER:
+            return Intent("set_timer", seconds=seconds)
 
     m = _find(_TIME, sentence)
     if m and not set(sentence[m.end():].split()) & _TIME_PREPS:
         return Intent("time")
 
-    m = _WEATHER.search(sentence)
-    if m:
-        return _weather(sentence, m)
+    if _WEATHER.search(sentence):
+        return _weather(sentence, today or datetime.now(ZoneInfo("Europe/Rome")).date())
 
     if _find(_SLEEP, sentence) and not _SLEEP_OTHER.search(sentence):
         return Intent("sleep")

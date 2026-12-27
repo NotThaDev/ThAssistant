@@ -3,6 +3,7 @@ import asyncio
 import copy
 import json
 import logging
+import re
 import time
 import uuid
 from datetime import datetime
@@ -10,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app import db, intents, live, llm, providers, stt, tts, weather
+from app import db, durations, intents, live, llm, providers, stt, tts, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
 from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
 from app.mcp import McpClient
@@ -345,7 +346,7 @@ class Session:
         await self._speak(new[-1]["content"])
 
     async def _weather_reply(self, intent: intents.Intent) -> str:
-        if intent.day == "unsupported":
+        if intent.day == intents.UNSUPPORTED_DAY:
             await self._show("none")
             return self._text("weather_days")
         try:
@@ -358,19 +359,22 @@ class Session:
                     await self._show("none")
                     return self._text("weather_city").format(city=intent.city)
             city, lat, lon = found
-            data = await weather.forecast(city, lat, lon, tomorrow=intent.day == "tomorrow")
+            data = await weather.forecast(city, lat, lon, intent.day)
         except Exception:  # network, bad body: the same local sentence for any of them
             log.warning("weather lookup failed", exc_info=True)
             await self._show("none")
             return self._text("weather_error")
-        await self._show("meteo", weather.board_data(data, self.language, tomorrow=intent.day == "tomorrow"),
+        await self._show("meteo", weather.board_data(data, self.language, intent.day),
                          None if intent.by_name else VIEW_SECONDS)
         values = dict(
             city=data["citta"], cond=data["condizione_en" if self.language == "en" else "condizione"],
             max=data["massima"], min=data["minima"], rain=data["probabilita_pioggia"],
         )
-        if intent.day == "tomorrow":
+        if intent.day == 1:
             return self._text("weather_tomorrow").format(**values)
+        if intent.day:
+            day = weather.day_name(intent.day, self.language).split("/")[0]  # "Wednesday 30": the month is not spoken
+            return self._text("weather_day").format(day=day, **values)
         return self._text("weather").format(temp=data["temperatura"], **values)
 
     async def _answer_locally(self, text: str, intent: intents.Intent) -> None:
@@ -391,6 +395,8 @@ class Session:
         if intent.kind == "timer":
             out = await self._show("timer")
             return self._text("no_timer" if out.startswith("Errore") else "timer_shown")
+        if intent.kind in ("set_timer", "cancel_timer"):
+            return await self._timer_reply(intent)
         if intent.kind == "close":
             await self._show("none")
             return self._text("closed")
@@ -410,20 +416,36 @@ class Session:
 
     async def _show(self, name: str, data: dict | None = None, seconds: int | None = None) -> str:
         """Open a dashboard on the board, "none" closes it, `seconds` closes it later. The spoken answer never depends on the result."""
-        if self.mcp_task:
-            await asyncio.wait([self.mcp_task])  # wait() never cancels the awaited task
-        tool = self.mcp.find("self.show_dashboard") if self.mcp else None
-        if tool is None:
-            return "Errore: strumento sconosciuto"
         args = {"name": name}
         if data is not None:
             args["data"] = json.dumps(data, ensure_ascii=False)
         if seconds is not None:
             args["seconds"] = seconds
-        out = await self.mcp.call(tool, args)
+        out = await self._call_board("self.show_dashboard", args)
         if out.startswith("Errore"):
             log.warning("device=%s dashboard %s not shown", self.device_id, name)
         return out
+
+    async def _call_board(self, name: str, args: dict) -> str:
+        if self.mcp_task:
+            await asyncio.wait([self.mcp_task])  # wait() never cancels the awaited task
+        tool = self.mcp.find(name) if self.mcp else None
+        return await self.mcp.call(tool, args) if tool else "Errore: strumento sconosciuto"
+
+    async def _timer_reply(self, intent: intents.Intent) -> str:
+        if intent.kind == "cancel_timer":
+            out = await self._call_board("self.cancel_timer", {})
+            done = self._text("timer_cancelled")
+        else:
+            out = await self._call_board("self.set_timer", {"seconds": intent.seconds})
+            done = self._text("timer_set").format(length=durations.say(intent.seconds, self.language))
+        if not out.startswith("Errore"):
+            return done
+        if "No timer" in out:  # the board's own words
+            return self._text("no_timer")
+        if left := re.search(r"already running: (\d+)", out):
+            return self._text("timer_running").format(length=durations.say(int(left[1]), self.language))
+        return self._text("generic_error")
 
     async def _forecast(self) -> dict:
         # One request for each turn: the model can call get_weather and show_dashboard together.

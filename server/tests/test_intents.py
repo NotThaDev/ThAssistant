@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from app import intents
@@ -87,16 +89,39 @@ def test_other_sentences_go_to_the_model(text):
 
 
 @pytest.mark.parametrize("text, day", [
-    ("che tempo fa", "today"),
-    ("che tempo fa oggi", "today"),
-    ("che tempo fa domani", "tomorrow"),
-    ("will it rain tomorrow", "tomorrow"),
-    ("che tempo fa dopodomani", "unsupported"),
-    ("what's the weather next week", "unsupported"),
-    ("che tempo fa lunedì a Roma", "unsupported"),
+    ("che tempo fa", 0),
+    ("che tempo fa oggi", 0),
+    ("che tempo fa domani", 1),
+    ("will it rain tomorrow", 1),
+    ("che tempo fa dopodomani", 2),
+    ("what's the weather the day after tomorrow", 2),
+    ("Che tempo porta il 30?", 3),
+    ("che tempo fa il 30 dicembre", 3),
+    ("piove mercoledì 30", 3),
+    ("what's the weather on the 30th", 3),
+    ("weather on December 30th", 3),
+    ("meteo per il 2", 6),  # already past this month: the next one
+    ("meteo del primo gennaio", 5),
+    ("che tempo fa lunedì a Roma", 1),
+    ("will it rain on Friday", 5),
+    ("che tempo fa domenica", 7),  # today is a Sunday: the next one
+    ("che tempo fa sabato prossimo", 6),
+    ("che tempo fa il 20", intents.UNSUPPORTED_DAY),  # 24 days away
+    ("che tempo fa il 30 febbraio", intents.UNSUPPORTED_DAY),
+    ("what's the weather next week", intents.UNSUPPORTED_DAY),
+    ("che tempo fa nel weekend", intents.UNSUPPORTED_DAY),
 ])
 def test_weather_day(text, day):
-    assert intents.match(text).day == day
+    assert intents.match(text, date(2026, 12, 27)).day == day
+
+
+@pytest.mark.parametrize("text", [
+    "che tempo porta il 30 a Milano", "che tempo fa a Milano il 30", "meteo a Milano per mercoledì",
+    "what's the weather in Milan on the 30th", "will it rain on Wednesday in Milan",
+])
+def test_city_with_a_date(text):
+    found = intents.match(text, date(2026, 12, 27))
+    assert (found.day, found.city) == (3, "milan" if "Milan " in text + " " else "milano")
 
 
 def test_city_skips_time_words():
@@ -122,9 +147,9 @@ def test_thanks_inside_a_question_goes_on(text):
 
 
 @pytest.mark.parametrize("text,day,city", [
-    ("che tempo porta domani", "tomorrow", None), ("che tempo porta domani a Roma", "tomorrow", "roma"),
-    ("che tempo avremo oggi", "today", None), ("che tempo ci aspetta domani", "tomorrow", None),
-    ("che tempo fa a Milano", "today", "milano"),
+    ("che tempo porta domani", 1, None), ("che tempo porta domani a Roma", 1, "roma"),
+    ("che tempo avremo oggi", 0, None), ("che tempo ci aspetta domani", 1, None),
+    ("che tempo fa a Milano", 0, "milano"),
 ])
 def test_che_tempo_with_any_verb(text, day, city):
     found = intents.match(text)
@@ -141,7 +166,7 @@ def test_che_tempo_about_duration_goes_to_the_model(text):
     "fammi vedere il meteo per favore", "show the weather dashboard", "weather dashboard",
 ])
 def test_show_weather_dashboard(text):
-    assert intents.match(text) == intents.Intent("weather", day="today", by_name=True)
+    assert intents.match(text) == intents.Intent("weather", day=0, by_name=True)
 
 
 @pytest.mark.parametrize("text", [
@@ -174,10 +199,39 @@ def test_close_dashboard(text):
     assert intents.match(text) == intents.Intent("close")
 
 
-@pytest.mark.parametrize("text", ["chiudi il timer", "close the timer", "metti un timer di dieci minuti"])
+@pytest.mark.parametrize("text", ["chiudi il timer", "close the timer"])
 def test_timer_commands_go_to_the_model(text):
     assert intents.match(text) is None
 
 
 def test_weather_in_a_city_is_still_a_question():
-    assert intents.match("show me the weather in Milan") == intents.Intent("weather", city="milan", day="today")
+    assert intents.match("show me the weather in Milan") == intents.Intent("weather", city="milan", day=0)
+
+
+@pytest.mark.parametrize("text, seconds", [
+    ("Metti un timer di 30 secondi", 30), ("jarvis imposta un timer di dieci minuti per favore", 600),
+    ("timer 5 minuti", 300), ("metti un timer di un'ora e mezza", 5400), ("metti un timer da mezz'ora", 1800),
+    ("puoi mettere un timer di un quarto d'ora", 900), ("avvia un timer di 1 ora e 20 minuti", 4800),
+    ("timer di un minuto e mezzo", 90), ("metti un timer di ventotto minuti", 1680),
+    ("Set a timer for ten seconds.", 10), ("set a 5-minute timer", 300), ("start a timer for twenty five minutes", 1500),
+    ("set a timer for half an hour", 1800), ("set a timer for an hour and a half", 5400), ("timer for 24 hours", 86400),
+])
+def test_set_timer(text, seconds):
+    assert intents.match(text) == intents.Intent("set_timer", seconds=seconds)
+
+
+@pytest.mark.parametrize("text", [
+    "ferma il timer", "Annulla il timer!", "jarvis cancella il timer per favore", "puoi fermare il timer",
+    "stop the timer", "cancel timer",
+])
+def test_cancel_timer(text):
+    assert intents.match(text) == intents.Intent("cancel_timer")
+
+
+@pytest.mark.parametrize("text", [
+    "metti un timer", "metti un timer per la pasta", "metti un timer di 10 minuti e poi raccontami una storia",
+    "timer di 0 secondi", "set a timer for 25 hours", "metti un timer di 1.5 ore", "quanto manca al timer",
+    "chiudi il timer", "non fermare il timer",
+])
+def test_other_timer_sentences_go_to_the_model(text):
+    assert intents.match(text) is None

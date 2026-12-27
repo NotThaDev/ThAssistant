@@ -3,6 +3,8 @@ import asyncio
 import json
 import threading
 import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -494,10 +496,10 @@ async def test_local_commands_skip_the_model(url, fakes, monkeypatch):
 
 
 def fake_forecast(calls=None):
-    async def forecast(city, lat, lon, tomorrow=False):
+    async def forecast(city, lat, lon, day=0):
         if calls is not None:
-            calls.append((city, tomorrow))
-        return {"citta": city, "temperatura": None if tomorrow else 18, "condizione": "Sereno",
+            calls.append((city, day))
+        return {"citta": city, "temperatura": None if day else 18, "condizione": "Sereno",
                 "condizione_en": "Clear", "icona": "sun",
                 "massima": 21, "minima": 12, "probabilita_pioggia": 10}
     return forecast
@@ -643,6 +645,18 @@ async def test_tomorrow_weather_for_another_city_sends_that_city(url, fakes, mon
     await c.ws.close()
 
 
+async def test_weather_of_a_date_is_answered_without_the_model(url, fakes, monkeypatch):
+    forecasts, calls = [], []
+    monkeypatch.setattr(weather, "forecast", fake_forecast(forecasts))
+    day = datetime.now(ZoneInfo("Europe/Rome")) + timedelta(days=3)
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, f"che tempo porta il {day.day}", calls)
+    assert forecasts == [("Roma", 3)]
+    assert json.loads(calls[0][1]["data"])["day"] == f"{day:%A %d/%m}"
+    assert " ".join(c.sentences()).startswith(f"{day:%A %d} in Roma: Clear, high 21")
+    await c.ws.close()
+
+
 async def test_failing_local_weather_only_closes_the_dashboard(url, fakes, monkeypatch):
     async def forecast(*args, **kwargs):
         raise weather.WeatherUnavailable()
@@ -665,6 +679,30 @@ async def test_local_dashboard_commands(url, fakes):
     ]:
         await say_and_wait_for_device(c, fakes, text, calls)
         assert calls[-1] == (SHOW, args), text
+    await c.ws.close()
+
+
+@pytest.mark.parametrize("text, tool, args, answer, said", [
+    ("set a timer for ten minutes", "self.set_timer", {"seconds": 600}, "ok", "Timer set for 10 minutes."),
+    ("set a timer for ten minutes", "self.set_timer", {"seconds": 600},
+     "Errore: A timer is already running: 90 seconds left.",
+     "A timer is already running, 1 minute and 30 seconds left."),
+    ("ferma il timer", "self.cancel_timer", {}, "ok", "Timer cancelled."),
+    ("ferma il timer", "self.cancel_timer", {}, "Errore: No timer is running.", "No timer is running."),
+    ("ferma il timer", "self.cancel_timer", {}, "Errore: timeout", TEXTS["en"]["generic_error"]),
+])
+async def test_timer_commands_skip_the_model(url, fakes, monkeypatch, text, tool, args, answer, said):
+    calls = []
+
+    async def call(self, name, args):
+        calls.append((name, args))
+        return answer
+
+    monkeypatch.setattr(McpClient, "call", call)
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, text, [], names=(*BOARD, "self.cancel_timer"))
+    assert calls == [(tool.replace(".", "_"), args)]
+    assert " ".join(c.sentences()) == said
     await c.ws.close()
 
 
