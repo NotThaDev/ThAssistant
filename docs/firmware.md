@@ -118,11 +118,10 @@ The board sends sound and shows what the server says; it reports its state to th
 
 ## Tested on the board
 
-Tried on the real board: pairing, questions by wake word, interrupting Tha with BOOT, the server stopped and started again during an answer, the computer put to sleep during a conversation, and updates with `./install.sh` that keep Wi-Fi and pairing.
+Tried on the real board: pairing, questions by wake word, interrupting Tha with BOOT, the server stopped and started again during an answer, the computer put to sleep during a conversation, updates with `./install.sh` that keep Wi-Fi and pairing, dashboards, timer and the Board tab of the web page.
 
 Not tried yet:
 
-- Dashboards, timer and the Board tab of the web page.
 - The key removed from the server and added again.
 - The board removed from the page and paired again.
 - The server stopped while the board starts, and Wi-Fi switched off.

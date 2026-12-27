@@ -19,9 +19,6 @@ An ESP32 on the desk listens, speaks and shows expressions. A server you run doe
 
 ---
 
-> [!NOTE]
-> **Early development.** The voice server and its web page work and can be tried from a PC with the test client. The firmware does not exist yet; the [roadmap](#roadmap) shows progress.
-
 ## ✨ Features
 
 | | Feature | Description |
@@ -35,7 +32,7 @@ An ESP32 on the desk listens, speaks and shows expressions. A server you run doe
 
 ## 👀 Tha's Face
 
-Tha is a minimal amethyst character with two animated eyes, a small smile and a golden halo. It fills the screen, or moves to the top-left corner when a dashboard is open.
+Tha is a minimal amethyst character with two animated eyes, a small smile and a golden halo. It fills the screen, or gets smaller to leave room for a dashboard.
 
 | | State | When |
 |---|-------|------|
@@ -65,7 +62,7 @@ flowchart TB
 
 1. The device hears the wake word and streams your voice to the server.
 2. faster-whisper turns it into text on the CPU.
-3. The model answers and can call tools. The device exposes its own over MCP: `show_face`, `show_dashboard`, `set_timer` and `cancel_timer`. The weather lookup runs on the server.
+3. The model answers and can call tools. The device exposes its own over MCP: `show_face`, `go_to_sleep`, `show_dashboard`, `set_timer` and `cancel_timer`. The weather lookup runs on the server.
 4. Kokoro speaks the answer, streamed back to the device.
 
 **What leaves your network:** the text of the conversation goes to the LLM provider you choose, and weather requests go to Open-Meteo. Your voice recordings are processed on your server.
@@ -128,12 +125,23 @@ Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http:
 
 The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Two ports](docs/voice-server.md#two-ports).
 
+### Board
+
+With the server running, connect the board by USB and install the firmware:
+
+```bash
+cd firmware
+./install.sh
+```
+
+Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The wake word is "Jarvis" for now; "Ehi Tha" is the next step.
+
 ## Roadmap
 
-- [ ] **1. Voice server**: speech to text, LLM, text to speech, PostgreSQL and the PC test client
-- [ ] **2. Web page**: login, provider and model, API key, chat history, usage
-- [ ] **3. Firmware**: audio, connection and Tha's face
-- [ ] **4. Tools and dashboards**: weather, clock and timer on the screen
+- [x] **1. Voice server**: speech to text, LLM, text to speech, PostgreSQL and the PC test client
+- [x] **2. Web page**: login, provider and model, API key, chat history, usage
+- [x] **3. Firmware**: audio, connection and Tha's face
+- [x] **4. Tools and dashboards**: weather, clock and timer on the screen
 - [ ] **5. Wake word**: "Ehi Tha", replacing the built-in one
 
 What each step must deliver, and what is still open: [docs/roadmap.md](docs/roadmap.md).

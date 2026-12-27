@@ -30,12 +30,10 @@ flowchart TB
 | Step | Result | Needs | Status |
 |---|---|---|---|
 | 1. Voice server | Ask with a recording from a PC, get a spoken answer | nothing | Done |
-| 2. Web page | Configure Tha from the browser | 1 | In progress |
-| 3. Firmware | Talk to the real board and see the face | 1, the board | In progress |
-| 4. Tools and dashboards | Weather, clock and timer on the screen | 3 | Planned |
+| 2. Web page | Configure Tha from the browser | 1 | Done |
+| 3. Firmware | Talk to the real board and see the face | 1, the board | Done |
+| 4. Tools and dashboards | Weather, clock and timer on the screen | 3 | Done |
 | 5. Wake word | "Ehi Tha" instead of the built-in one | 3 | To plan |
-
-Steps 2 and 3 can go on at the same time. Steps 4 and 5 both change the firmware: do one at a time.
 
 ### 1. Voice server
 
@@ -43,38 +41,15 @@ Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-serv
 
 ### 2. Web page
 
-- **Result:** after login, choose language, provider, model, API key and weather city; read conversations and usage; see a warning when the key is missing.
-- **Plan:** `docs/plans/step-2-web-page.md`.
-- **Done when:** every setting changes how Tha really behaves, checked in the browser and with the test client.
+Done. How to open it: [Web page](../README.md#web-page). Plan: [step-2-web-page.md](plans/step-2-web-page.md).
 
 ### 3. Firmware
 
-- **Result:** press the button or say the built-in wake word, ask, and hear the answer from the board, while the face follows the conversation.
-- **To build:**
-  - our version of [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32), connected to our server instead of the default one
-  - the face, with the six states and the halo described in the `styles` skill
-  - `show_face`, so the model can change expression
-  - on the server: the endpoint that gives the board its connection settings, and a token for the board
-- **Already known:**
-  - xiaozhi supports our board (`freenove-esp32s3-display-2.8-lcd`) and needs ESP-IDF 6.0.1 or later
-  - the board gets the server address from the "OTA" endpoint, set with `CONFIG_OTA_URL`; the answer must contain `websocket` and no `mqtt`
-  - the server already speaks this protocol: the test client sends the same messages as the board
-  - a missing key arrives as an alert with `emotion` set to `error`; "disconnected" must be a different face
-  - the board resets the face each time it starts listening, so the server sends the alert again
-  - xiaozhi recommends a new board type instead of changing an existing one, so an update cannot replace our firmware with the original
-- **To decide first:** where the firmware code lives (this repository or a fork), which built-in wake word to use until step 5, and how the board is allowed on the home network, since the server port is now closed to it.
-- **Done when:** a full conversation works on the board, all six states were seen on the display, and unplugging the server shows "disconnected".
+Done. How to install and use it: [firmware.md](firmware.md). Plan: [step-3-firmware.md](plans/step-3-firmware.md).
 
 ### 4. Tools and dashboards
 
-- **Result:** Tha moves to the top-left corner and the rest of the screen shows weather and clock, or a timer.
-- **To build:** `show_dashboard`, `set_timer` and `cancel_timer` on the board, with the same names and arguments as in `server/client/test_client.py`; the small layout of the face; the screens.
-- **Already known:**
-  - the server asks the board for its tools when it connects, so new tools need no server change
-  - `show_dashboard("meteo")` carries only a name, while the weather data is on the server: a way to send it to the board is needed
-  - the countdown should run on the board, so it still rings if the server is off
-- **Plan:** [step-4-dashboards.md](plans/step-4-dashboards.md).
-- **Done when:** weather, clock, setting, cancelling and a timer that rings all work on the board by voice.
+Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-timer). Plan: [step-4-dashboards.md](plans/step-4-dashboards.md). The Board tab of the web page came with it: [board-page.md](plans/board-page.md).
 
 ### 5. Wake word
 
@@ -92,7 +67,7 @@ Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-serv
 - **A better voice.** The current one is temporary. No local voice tried so far was good enough, and an online one could be used.
 - **Usage dashboard on the board.** A view on Tha's screen, next to the weather and the clock, with what the language model used: requests, tokens and cost. Builds on step 4; the charts in the web page are a separate item below.
   - **To decide first:** which period it shows (today, the current month or both), how it is opened by voice, and what it shows when the price of the model is not known.
-  - **Already known:** requests and tokens are stored for each request, and the server calculates the cost for the models whose price it knows. The server can send the data when it opens the view, as planned for the weather.
+  - **Already known:** requests and tokens are stored for each request, and the server calculates the cost for the models whose price it knows. The server can send the data when it opens the view, as it does for the weather.
   - **Done when:** asked by voice, the view opens on the board with the same numbers as the Usage tab.
 - **Board status dashboard.** A view on Tha's screen with brightness, battery and power consumption of the board. Builds on step 4.
   - **To decide first:** how to get the power consumption (an external sensor or an estimate), whether brightness can also be changed by voice, and how the view is opened.
@@ -104,7 +79,7 @@ Done. How it works: [voice-server.md](voice-server.md). Plan: [step-1-voice-serv
   - **Conversation:** more natural and faster answers, more personality, better understanding of what the user says.
   - **To decide first:** which animations, on a mock-up approved before writing firmware, and which conversation problems to fix, starting from real examples.
   - **Done when:** the animations are smooth on the real board without disturbing the audio, and the chosen examples get a better answer, with the answer time measured before and after.
-- **HTTPS for the web page.** Today the password and the session travel unencrypted, which is acceptable only because the page is open just on the computer that runs the server. Do this before opening the page to the home network, even if that happens in step 3.
+- **HTTPS for the web page.** Today the password and the session travel unencrypted, which is acceptable only because the page is open just on the computer that runs the server. Do this before opening the page to the home network.
   - **To decide first:** how to get a certificate that browsers accept on a home network, and whether the board uses the encrypted connection too.
   - **Already known:** the session cookie needs the `Secure` flag, and the server accepts only the host names listed in `server/app/main.py`.
   - **Done when:** the page opens over HTTPS from another device without a browser warning, and plain HTTP no longer accepts the password.
