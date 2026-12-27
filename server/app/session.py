@@ -20,7 +20,7 @@ from app.texts import TEXTS
 log = logging.getLogger(__name__)
 
 HELLO_TIMEOUT = 10
-IDLE_SECONDS = 30  # listening without a question: close, then only the wake word starts a conversation
+IDLE_SECONDS = 10  # listening without a question: close, then only the wake word starts a conversation
 IDLE_POLL = 1.0
 FRAME_SECONDS = 0.06
 VIEW_SECONDS = 30  # a dashboard that only goes with an answer; one asked for by name stays open

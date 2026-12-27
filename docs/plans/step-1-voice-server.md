@@ -64,7 +64,7 @@ Where this step fits: [roadmap](../roadmap.md).
 7. `tts start`, then for each sentence `sentence_start` and its Opus frames, then `tts stop`. The board drops audio outside `tts start`/`tts stop`.
 8. Frames are paced in real time: one every 60 ms, 5 ahead, on a single clock for the whole answer. The board queue holds 20 frames, its startup buffer 8.
 9. `abort` stops TTS and pipeline and **always** gets a `tts stop`: without it the board stays in the speaking state.
-10. No speech for 30 s (60 s at first): the server closes the WebSocket and the board goes back to standby.
+10. No speech for 10 s (60 s at first): the server closes the WebSocket and the board goes back to standby.
 
 ### Concurrency
 - A single socket reader. The pipeline is a separate, cancellable task, otherwise waiting for an MCP reply blocks reading that same reply.

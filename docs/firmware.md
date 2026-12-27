@@ -64,7 +64,7 @@ Tha shows a face when you ask ("make a happy face") or when a reply calls for it
 
 ### Going to sleep
 
-After an answer Tha keeps listening for 30 seconds, so you can ask again without the wake word. Then it stops listening and stays awake, waiting for "Jarvis" or BOOT. After 2 minutes without an interaction it shows the sleeping face.
+After an answer Tha keeps listening for 10 seconds, so you can ask again without the wake word. Then it stops listening and stays awake, waiting for "Jarvis" or BOOT. After 2 minutes without an interaction it shows the sleeping face.
 
 Say "go to sleep" or "goodnight" (English or Italian) to close the conversation and put Tha to sleep at once. BOOT or "Jarvis" wakes it. Some simple commands are answered by the server without the AI, see [How the voice server works](voice-server.md#one-question-step-by-step).
 
