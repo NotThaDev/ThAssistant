@@ -44,6 +44,8 @@ The code lasts 10 minutes. To pair again, see [Pairing a board](voice-server.md#
 | Press **BOOT** (the button on the board) | Starts listening; press again to stop. While a timer rings, only stops the ring |
 | Say **"Jarvis"** | Starts listening (wake word); also stops a ringing timer |
 
+The **Board** tab of the web page does the same without the voice: wake Tha, put it to sleep, stop a ringing timer, write a question, change volume and brightness. Volume and brightness are saved on the board, but a volume of 0 becomes 10 after a restart.
+
 Tha listens in the language set in the web page, English or Italian. It answers with voice and shows its state on the face.
 
 ### States of the face
@@ -98,7 +100,7 @@ flowchart TB
     S -- "questions" --> L
 ```
 
-The board sends sound and shows what the server says; it checks the server every 30 seconds. `show_face`, `go_to_sleep`, `show_dashboard`, `set_timer` and `cancel_timer` are tools the board registers, and the server calls them through MCP.
+The board sends sound and shows what the server says; it reports its state to the server all the time, and gets back the commands of the web page: see [Board page](voice-server.md#board-page). `show_face`, `go_to_sleep`, `show_dashboard`, `set_timer` and `cancel_timer` are tools the board registers, and the server calls them through MCP.
 
 ## Troubleshooting
 
@@ -117,7 +119,7 @@ Tried on the real board: pairing, questions by wake word, interrupting Tha with 
 
 Not tried yet:
 
-- Dashboards and timer.
+- Dashboards, timer and the Board tab of the web page.
 - The key removed from the server and added again.
 - The board removed from the page and paired again.
 - The server stopped while the board starts, and Wi-Fi switched off.
