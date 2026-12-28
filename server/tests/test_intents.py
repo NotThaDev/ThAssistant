@@ -281,7 +281,6 @@ def test_usage_is_closed(text):
 @pytest.mark.parametrize("text", [
     "quanto ho speso al supermercato",
     "quanto costa la scheda",
-    "mostrami i consumi",
     "quanto ho consumato",
     "quanto tempo ci vuole",
     "show usage of the word",

@@ -504,6 +504,34 @@ private:
         return ok;
     }
 
+    // {"title", "gauges": [3 x {"label", "text", "percent": 0..100, "level"?: "good"|"low"|"critical"}]}
+    static bool ParseGaugesJson(cJSON* root, ThaGauges& out) {
+        if (!cJSON_IsObject(root) || !ReadString(root, "title", out.title)) return false;
+        cJSON* gauges = cJSON_GetObjectItem(root, "gauges");
+        if (!cJSON_IsArray(gauges) || cJSON_GetArraySize(gauges) != 3) return false;
+        int i = 0;
+        for (cJSON* item = gauges->child; item; item = item->next, i++) {
+            ThaGauge& gauge = out.items[i];
+            if (!cJSON_IsObject(item) || !ReadString(item, "label", gauge.label) || !ReadString(item, "text", gauge.text) ||
+                !ReadCount(cJSON_GetObjectItem(item, "percent"), gauge.percent) || gauge.percent > 100) {
+                return false;
+            }
+            if (cJSON_GetObjectItem(item, "level") != nullptr &&
+                (!ReadString(item, "level", gauge.level) ||
+                 (gauge.level != "good" && gauge.level != "low" && gauge.level != "critical"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static bool ParseGauges(const std::string& data, ThaGauges& out) {
+        cJSON* root = cJSON_Parse(data.c_str());
+        const bool ok = ParseGaugesJson(root, out);
+        cJSON_Delete(root);
+        return ok;
+    }
+
     // For the tool and for the web page's command. Returns the error, empty if it worked.
     std::string ShowDashboard(const std::string& name, const std::string& data, int seconds = 0) {
         auto* display = static_cast<ThaDisplay*>(display_);
@@ -521,8 +549,12 @@ private:
             ThaTable table;
             if (!ParseTable(data, table)) return "Missing or invalid table data.";
             display->ShowTable(table, seconds);
+        } else if (name == "stato") {
+            ThaGauges gauges;
+            if (!ParseGauges(data, gauges)) return "Missing or invalid gauge data.";
+            display->ShowGauges(gauges, seconds);
         } else {
-            return "Unknown dashboard '" + name + "'. Use one of: meteo, orologio, timer, consumi, none.";
+            return "Unknown dashboard '" + name + "'. Use one of: meteo, orologio, timer, consumi, stato, none.";
         }
         return "";
     }
@@ -552,7 +584,7 @@ private:
             });
         McpServer::GetInstance().AddTool(
             "self.show_dashboard",
-            "Show a dashboard on the screen: 'meteo' (weather), 'orologio' (clock), 'timer' (the running timer), 'consumi' (AI usage table) or 'none' to close it and show only Tha's face.",
+            "Show a dashboard on the screen: 'meteo' (weather), 'orologio' (clock), 'timer' (the running timer), 'consumi' (AI usage table), 'stato' (board status: brightness, battery, power) or 'none' to close it and show only Tha's face.",
             PropertyList({Property("name", kPropertyTypeString), Property("data", kPropertyTypeString, std::string("")),
                 Property("seconds", kPropertyTypeInteger, 0, 0, 3600)}),
             [this](const PropertyList& properties) -> ToolResult {

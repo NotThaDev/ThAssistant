@@ -38,11 +38,12 @@ def _tool(name: str, description: str, /, **props) -> dict:
 TOOLS = [
     _tool("self.show_face", "Show an emotion on the face.", emotion={"type": "string"}),
     _tool("self.show_dashboard", "Show a dashboard on the screen.",
-          name={"type": "string", "enum": ["meteo", "orologio", "timer", "consumi", "none"]},
+          name={"type": "string", "enum": ["meteo", "orologio", "timer", "consumi", "stato", "none"]},
           data={"type": "string", "description": "Filled by the server."},
           seconds={"type": "integer", "description": "Filled by the server."}),
     _tool("self.set_timer", "Start a countdown timer.", seconds={"type": "integer"}),
     _tool("self.cancel_timer", "Cancel the running timer."),
+    _tool("self.screen.set_brightness", "Set the brightness of the screen.", brightness={"type": "integer"}),
 ]
 
 
@@ -67,6 +68,7 @@ class Board:
         self.overflow = False
         self.answer: list[np.ndarray] = []
         self.events: asyncio.Queue = asyncio.Queue()
+        self.brightness = 80  # sent in the status report
 
     async def send(self, **message) -> None:
         await self.ws.send(json.dumps(message))
@@ -129,6 +131,8 @@ class Board:
             result = {"tools": TOOLS}
         else:
             print(f"TOOL {params['name']} {json.dumps(params.get('arguments', {}))}", flush=True)
+            if params["name"] == "self.screen.set_brightness":
+                self.brightness = params["arguments"]["brightness"]
             result = {"content": [{"type": "text", "text": "ok"}]}
         await self.send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "result": result})
 
@@ -209,6 +213,21 @@ async def pair(ota_url: str, device_id: str) -> tuple[str | None, str]:
     return token, websocket["url"]
 
 
+async def report_status(ws_url: str, headers: dict, board: Board) -> None:
+    """The status report of a real board. Only a paired board, on the device port, has the route."""
+    url = ws_url.replace("ws", "http", 1).replace("/xiaozhi/v1/", "/xiaozhi/status")
+    async with httpx.AsyncClient(timeout=15) as http:
+        while True:
+            report = {"volume": 70, "brightness": board.brightness, "battery": 76,
+                      "firmware": "test-client", "ringing": False}
+            try:
+                (await http.post(url, headers=headers, json=report)).raise_for_status()
+            except httpx.HTTPError as err:
+                print(f"WARNING status report failed: {err}", flush=True)
+                await asyncio.sleep(5)
+            await asyncio.sleep(1)
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("wavs", nargs="+")
@@ -245,6 +264,9 @@ async def main() -> int:
             print("ERROR no hello from the server")
             return 1
         tasks = [asyncio.create_task(board.receive()), asyncio.create_task(board.play())]
+        if token:
+            tasks.append(asyncio.create_task(report_status(url, headers, board)))
+            await asyncio.sleep(0.5)  # the first report must be there before the first question
         ok = True
         for pcm in questions:
             ok = await board.ask(pcm)

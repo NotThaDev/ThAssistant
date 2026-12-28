@@ -9,6 +9,8 @@ TEXTS = {
             "Use the tools when they help. "
             "For weather questions, call get_weather: the weather then appears on the screen by itself. "
             "For a timer, convert the time to seconds and call the timer tool. If a tool answers with an error, tell the user. "
+            "Questions about energy, power, watts or battery are about the board: show the dashboard 'stato'. "
+            "Questions about AI usage, tokens or money spent: show the dashboard 'consumi'. "
             "Never say you did something without calling the tool."
         ),
         "fallback": "Sorry, I didn't catch that. Can you repeat?",
@@ -33,6 +35,15 @@ TEXTS = {
         "day_tomorrow": "Tomorrow",
         "weekdays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
         "weather_day": "{day} in {city}: {cond}, high {max}, low {min}, chance of rain {rain} percent.",
+        "status_title": "Board status",
+        "status_brightness": "Brightness",
+        "status_battery": "Battery",
+        "status_power": "Power",
+        "status_na": "n/a",
+        "status": "Brightness {brightness} percent, battery {battery} percent, about {power} watts.",
+        "status_no_battery": "Brightness {brightness} percent, about {power} watts.",
+        "status_unknown": "I can't read the board status right now.",
+        "brightness_set": "Brightness at {brightness} percent.",
         "closed": "Done!",
         "timer_shown": "Here you go!",
         "no_timer": "No timer is running.",
@@ -67,6 +78,8 @@ TEXTS = {
             "Usa gli strumenti quando sono utili. "
             "Per domande sul meteo chiama get_weather: il meteo appare da solo sullo schermo. "
             "Per un timer, converti il tempo in secondi e chiama lo strumento del timer. Se uno strumento risponde con un errore, dillo all'utente. "
+            "Le domande su energia, corrente, watt o batteria riguardano la scheda: mostra la dashboard 'stato'. "
+            "Per l'uso dell'AI, i token o i soldi spesi mostra la dashboard 'consumi'. "
             "Non dire mai di aver fatto qualcosa senza aver chiamato lo strumento. "
             "Anche se l'utente ti parla in un'altra lingua, rispondi sempre in italiano."
         ),
@@ -92,6 +105,15 @@ TEXTS = {
         "day_tomorrow": "Domani",
         "weekdays": ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"],
         "weather_day": "{day} a {city}: {cond}, massima {max}, minima {min}, probabilità di pioggia {rain} per cento.",
+        "status_title": "Stato scheda",
+        "status_brightness": "Luminosità",
+        "status_battery": "Batteria",
+        "status_power": "Consumo",
+        "status_na": "n.d.",
+        "status": "Luminosità {brightness} per cento, batteria {battery} per cento, circa {power} watt.",
+        "status_no_battery": "Luminosità {brightness} per cento, circa {power} watt.",
+        "status_unknown": "Non riesco a leggere lo stato della scheda adesso.",
+        "brightness_set": "Luminosità impostata: {brightness} per cento.",
         "closed": "Fatto!",
         "timer_shown": "Ecco!",
         "no_timer": "Non c'è nessun timer attivo.",

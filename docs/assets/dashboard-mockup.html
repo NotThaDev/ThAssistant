@@ -25,6 +25,8 @@
 <div class="grid" id="weather"></div>
 <h2>Table (AI usage)</h2>
 <div class="grid" id="table"></div>
+<h2>Board status</h2>
+<div class="grid" id="status"></div>
 <h2>Weather drawings</h2>
 <div class="grid" id="icons"></div>
 <h2>Clock</h2>
@@ -309,7 +311,7 @@ function frame(cfg, t) {
   const s = cfg.demo ? demo(t) : cfg;
   const p = s.place ?? 0;
   const e = p * p * (3 - 2 * p);   // eased: starts and ends slowly
-  const to = s.view === 'weather' || s.view === 'table' ? [0.4, -14, 14] : [0.5, 80, 8];   // corner, or centre for clock and timer
+  const to = ['weather', 'table', 'status'].includes(s.view) ? [0.4, -14, 14] : [0.5, 80, 8];   // corner, or centre for clock and timer
   const [K, TX, TY] = [0.85, 24, 29.25].map((from, i) => from + (to[i] - from) * e);
   const M = C.mist;
   let out = `<rect width="320" height="240" fill="${C.ink}"/>`;
@@ -329,6 +331,7 @@ function frame(cfg, t) {
   if (s.view === 'weather') out += weatherView(s.data);
   else if (s.view === 'clock') out += clockView();
   else if (s.view === 'table') out += tableView(s.data);
+  else if (s.view === 'status') out += gauges(s.data);
   else if (s.view === 'timer') out += timerView(s.timer, t);
   if (s.text) {
     const color = s.state === 'error' ? C.error : M;
@@ -365,6 +368,46 @@ table('Italian, usual values', usage(...IT, ['42', '86.4k', '$0.0312'], ['1310',
 table('English, longest values expected', usage(...EN, ['99999', '999.9k', '$0.9999+'], ['999999', '999.9M', '$9999.99+']));
 table('Italian, longest values expected', usage(...IT, ['99999', '999.9k', '$0.9999+'], ['999999', '999.9M', '$9999.99+']));
 table('Italian, price not known', usage(...IT, ['3', '999', 'n.d.'], ['3', '999', 'n.d.'], [0, 0, 0, 0, 0, 0, 3]));
+
+// Board status: three gauges. Colour of the battery follows its level; the number is always written too.
+const level = v => v === null ? C.off : v <= 15 ? '#FDA29B' : v <= 35 ? '#FF9C66' : '#6CE9A6';
+const watts = b => 5 * (0.061 + 0.079 * b / 100);
+const glow = (x, y, r, rays, on, color = C.lilac) => {   // rays lit in proportion to the brightness
+  let out = rect(x, y, 2 * r, 2 * r, r, color);
+  for (let i = 0; i < rays; i++) {
+    const a = i / rays * 2 * Math.PI - Math.PI / 2, p = d => [x + d * Math.cos(a), y + d * Math.sin(a)];
+    out += line([p(r * 1.55), p(r * 2.15)], i < on ? color : C.track, Math.max(r / 3.5, 2));
+  }
+  return out;
+};
+const cell = (x, y, w, h, v) => {   // x, y: centre
+  const th = Math.max(h / 10, 2);
+  let out = rect(x, y, w, h, h / 5, C.mist) + rect(x, y, w - 2 * th, h - 2 * th, h / 7, C.ink) + rect(x + w / 2 + th, y, 2 * th, h / 2.5, 1, C.mist);
+  const inner = w - 4 * th, f = inner * (v ?? 0) / 100;
+  if (f > 0) out += rect(x - inner / 2 + f / 2, y, f, h - 4 * th, 2, level(v));
+  return out;
+};
+const bolt = (x, y, k) => `<path d="M${x + 3 * k},${y - 12 * k} L${x - 8 * k},${y + 2 * k} H${x} L${x - 3 * k},${y + 12 * k} L${x + 8 * k},${y - 2 * k} H${x} Z" fill="${C.lilac}"/>`;
+const pct = v => v === null ? 'n/a' : v + '%';
+
+function gauges(d) {
+  const items = [[d.brightness / 100, C.lilac, pct(d.brightness)], [(d.battery ?? 0) / 100, level(d.battery), pct(d.battery)],
+                 [watts(d.brightness) / 0.7, C.lilac, `~${watts(d.brightness).toFixed(1)} W`]];
+  let out = T(112, 62, 28, C.mist, d.title);
+  items.forEach(([f, color, text], i) => {
+    const x = 56 + i * 104, y = 162;
+    out += arc(x, y, 34, 135, 405, C.track, 8) + (f > 0 ? arc(x, y, 34, 135, 135 + 270 * Math.min(f, 1), color, 8) : '');
+    out += T(x, y + 6, 16, C.mist, text, 'middle', TN) + T(x, 220, 14, C.lilac, d.labels[i], 'middle');
+  });
+  out += glow(56, 188, 4, 8, 8) + cell(159, 188, 18, 10, d.battery) + bolt(264, 188, 0.7);
+  return out;
+}
+const ST_EN = { title: 'Board status', labels: ['Brightness', 'Battery', 'Power'] };
+const ST_IT = { title: 'Stato scheda', labels: ['Luminosità', 'Batteria', 'Consumo'] };
+const status = (caption, data) => add('status', caption, () => frame({ state: 'idle', place: 1, view: 'status', data }, 0));
+status('English, usual values', { ...ST_EN, brightness: 80, battery: 76 });
+status('Italian, low battery, minimum brightness', { ...ST_IT, brightness: 10, battery: 12 });
+status('English, full brightness, battery not reported', { ...ST_EN, brightness: 100, battery: null });
 
 for (const n of ['sun', 'moon', 'partly', 'cloud', 'fog', 'rain', 'snow', 'storm'])
   add('icons', n, () => `<rect width="120" height="120" fill="${C.ink}"/>` + weatherIcon(n, 60, 60), '0 0 120 120', 'sm');

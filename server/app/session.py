@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app import db, durations, intents, live, llm, providers, stt, tts, usage, weather
+from app import board_status, db, durations, intents, live, llm, providers, stt, tts, usage, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
 from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config, get_speech_language
 from app.mcp import McpClient
@@ -337,6 +337,17 @@ class Session:
             if is_show:
                 args.pop("data", None)
                 args.pop("seconds", None)
+            if is_show and args.get("name") == "stato":
+                report = live.snapshot(self.device_id)
+                if report is None:
+                    return "Errore: stato della scheda non disponibile"
+                data = board_status.board_data(report, self.language)
+                shown = await self._show("stato", data)
+                if shown.startswith("Errore"):
+                    return shown
+                return json.dumps({g["label"]: g["text"] for g in data["gauges"]}, ensure_ascii=False)
+            if name == self.mcp.find("self.screen.set_brightness") and isinstance(args.get("brightness"), (int, float)):
+                return await self._set_brightness(max(int(args["brightness"]), intents.MIN_BRIGHTNESS))
             return await self.mcp.call(name, args)
 
         async def on_usage(spent: llm.Usage) -> None:
@@ -410,6 +421,10 @@ class Session:
             return self._text("no_timer" if out.startswith("Errore") else "timer_shown")
         if intent.kind in ("set_timer", "cancel_timer"):
             return await self._timer_reply(intent)
+        if intent.kind == "status":
+            return await self._status_reply(intent)
+        if intent.kind == "brightness":
+            return await self._brightness_reply(intent.level)
         if intent.kind == "close":
             await self._show("none")
             return self._text("closed")
@@ -464,6 +479,28 @@ class Session:
         if left := re.search(r"already running: (\d+)", out):
             return self._text("timer_running").format(length=durations.say(int(left[1]), self.language))
         return self._text("generic_error")
+
+    async def _status_reply(self, intent: intents.Intent) -> str:
+        report = live.snapshot(self.device_id)
+        if report is None:
+            await self._show("none")
+        else:
+            await self._show("stato", board_status.board_data(report, self.language),
+                             None if intent.by_name else VIEW_SECONDS)
+        return board_status.sentence(report, self.language)
+
+    async def _set_brightness(self, level: int) -> str:
+        out = await self._call_board("self.screen.set_brightness", {"brightness": level})
+        if not out.startswith("Errore") and level <= 100:
+            live.set_brightness(self.device_id, level)
+        return out
+
+    async def _brightness_reply(self, level: int) -> str:
+        if (await self._set_brightness(level)).startswith("Errore"):
+            return self._text("generic_error")
+        if report := live.snapshot(self.device_id):
+            await self._show("stato", board_status.board_data(report, self.language), VIEW_SECONDS)
+        return self._text("brightness_set").format(brightness=level)
 
     async def _forecast(self) -> dict:
         # One request for each turn: the model can call get_weather and show_dashboard together.

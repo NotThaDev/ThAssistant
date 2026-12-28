@@ -96,6 +96,39 @@ _USAGE_ASK = re.compile(
     r"|how many (?:tokens|requests) have (?:i|you|we) used)(?: (?:today|this month))?"
     r")(?: please| per favore)?")
 
+# Board status and brightness: whole sentence only. The clean-up of the sentence has already removed "%".
+# Energy, watts, battery and "consumi" alone are about the board; AI, tokens and money are the AI usage above.
+_BOARD = r"(?:la |il |the )?(?:board|scheda|dispositivo)"
+_ENERGY = r"(?:energia|corrente|elettricità|batteria)"
+_POWER = r"(?:power|energy|electricity|battery)"
+_CONSUMES = r"(?:consumi|consuma|usi|usa|(?:stai|sta) (?:consumando|usando))"
+_STATUS_BY_NAME = re.compile(
+    _PREFIX + r"(?:(?:show(?: me)?|open) (?:the )?(?:board status|" + _POWER + r" (?:usage|consumption|status))(?: " + _DASHBOARD + r")?"
+    r"|(?:the )?board status " + _DASHBOARD +
+    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:lo stato della (?:board|scheda|batteria)|la batteria|(?:la )?" + _DASHBOARD + r" dello stato"
+    r"|(?:(?:la )?" + _DASHBOARD + r" dei |i |il )?consum[io](?: (?:energetic[io]|elettric[io]|di " + _ENERGY + r"))?(?: della (?:board|scheda))?)"
+    r"|(?:la )?" + _DASHBOARD + r" (?:dello stato|dei consumi)|consumi " + _DASHBOARD + r")(?: please| per favore)?")
+_STATUS_QUESTION = re.compile(
+    _PREFIX + r"(?:how much battery is left|how is the board doing|quanta batteria hai|come sta la (?:board|scheda)"
+    r"|(?:quanto|quanta " + _ENERGY + r"|quanti watt) " + _CONSUMES + r"(?: " + _BOARD + r")?"
+    r"|" + _BOARD + r" (?:quanto|quanta " + _ENERGY + r"|quanti watt) " + _CONSUMES +
+    r"|(?:qual è|quant'è) il consumo(?: di " + _ENERGY + r")? della (?:board|scheda)"
+    r"|how (?:much(?: " + _POWER + r")?|many watts) (?:is " + _BOARD + r" (?:using|consuming)|are you (?:using|consuming)"
+    r"|does " + _BOARD + r" (?:use|consume)|do you (?:use|consume))"
+    r")(?: (?:adesso|ora|in questo momento|now|right now))?(?: please| per favore)?")
+_STATUS_CLOSE = re.compile(
+    _PREFIX + r"(?:(?:close|hide) (?:the )?board status|(?:chiudi|nascondi) lo stato)(?: please| per favore)?")
+_PERCENT = r"(?: ?percent| per cento| percento)?"
+_BRIGHTNESS = re.compile(
+    _PREFIX + r"(?:"
+    r"(?:(?:set|put|turn) (?:the )?)?brightness (?:at |to )?(?P<en>\d{1,3})" + _PERCENT +
+    r"|(?:(?:metti|imposta) (?:la )?)?luminosità (?:al |all'|a )?(?P<it>\d{1,3})" + _PERCENT +
+    r"|(?:(?:set|put|turn) (?:the )?)?(?:brightness (?:to (?:the )?)?)?(?P<en_end>maximum|minimum) brightness"
+    r"|(?:set|put|turn) (?:the )?brightness to (?:the )?(?P<en_end2>max|maximum|min|minimum)"
+    r"|(?:(?:metti|imposta) (?:la )?)?luminosità (?:al |a )?(?P<it_end>massimo|massima|minimo|minima)"
+    r")(?: please| per favore)?")
+MIN_BRIGHTNESS = 10  # a black screen looks broken
+
 _TIMER = r"(?:timer|countdown|conto alla rovescia)"
 _ASK = _PREFIX + r"(?:(?:puoi|mi|can you|could you|please|per favore) )*"
 _POLITE = r"(?: please| per favore| grazie| thanks)?"
@@ -125,11 +158,12 @@ _FACE_IT = {"felice": "happy", "triste": "sad", "sorpresa": "surprised", "arrabb
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # time | weather | timer | usage (show it) | set_timer | cancel_timer | close | sleep | thanks | face
+    kind: str  # time | weather | timer | usage | status (show it) | set_timer | cancel_timer | close | sleep | thanks | face | brightness
     city: str | None = None  # weather only: the city named in the sentence, None for the saved one
     day: int | None = None  # weather only: days from today, UNSUPPORTED_DAY if it is not in the forecast
     emotion: str | None = None  # face only: one of the names show_face accepts
     seconds: int | None = None  # set_timer only
+    level: int | None = None  # brightness only: percent, at least MIN_BRIGHTNESS
     by_name: bool = False  # the dashboard was asked for by name: it stays open until the user closes it
 
 
@@ -191,6 +225,17 @@ def _weather(sentence: str, today: date) -> Intent | None:
 
 def match(text: str, today: date | None = None) -> Intent | None:
     sentence = normalize(text)
+    if _STATUS_CLOSE.fullmatch(sentence):
+        return Intent("close")
+    if _STATUS_BY_NAME.fullmatch(sentence):
+        return Intent("status", by_name=True)
+    if _STATUS_QUESTION.fullmatch(sentence):
+        return Intent("status")
+    if m := _BRIGHTNESS.fullmatch(sentence):
+        word = m["en_end"] or m["en_end2"] or m["it_end"]
+        level = (100 if word.startswith(("max", "mass")) else 0) if word else int(m["en"] or m["it"])
+        if level <= 100:
+            return Intent("brightness", level=max(level, MIN_BRIGHTNESS))
     if _CLOSE.fullmatch(sentence):
         return Intent("close")
     if _USAGE_SHOW.fullmatch(sentence):

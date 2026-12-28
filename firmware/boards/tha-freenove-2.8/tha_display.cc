@@ -40,8 +40,10 @@ const ThaMotion::Spot& SpotOf(ThaDashboard::View view) {
     static constexpr ThaMotion::Spot kCorner = {50, 92, 0.4f, -112, 0, 0.42f};
     static constexpr ThaMotion::Spot kCentre = {160, 105.5f, 0.5f, 0, -135, 0.33f};
     return view == ThaDashboard::View::kNone ? kFull
-           : view == ThaDashboard::View::kWeather || view == ThaDashboard::View::kTable ? kCorner
-                                                                                        : kCentre;
+           : view == ThaDashboard::View::kWeather || view == ThaDashboard::View::kTable ||
+                     view == ThaDashboard::View::kGauges
+               ? kCorner
+               : kCentre;
 }
 }  // namespace
 
@@ -193,6 +195,13 @@ void ThaDisplay::ShowTable(const ThaTable& table, int seconds) {
     DisplayLockGuard lock(this);
     dashboard_.SetTable(table);
     requested_ = ThaDashboard::View::kTable;
+    close_at_ms_ = seconds > 0 ? NowMs() + seconds * 1000LL : 0;
+}
+
+void ThaDisplay::ShowGauges(const ThaGauges& gauges, int seconds) {
+    DisplayLockGuard lock(this);
+    dashboard_.SetGauges(gauges);
+    requested_ = ThaDashboard::View::kGauges;
     close_at_ms_ = seconds > 0 ? NowMs() + seconds * 1000LL : 0;
 }
 
