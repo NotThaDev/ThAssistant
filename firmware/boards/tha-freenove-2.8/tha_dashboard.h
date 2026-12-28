@@ -25,16 +25,28 @@ struct ThaTable {
     std::vector<int> chart;
 };
 
-// The weather, clock, timer and table views of docs/assets/dashboard-mockup.html, around the small Tha.
+// What the server sends with show_dashboard("stato"): brightness, battery, power, always in this order.
+struct ThaGauge {
+    std::string label, text;
+    int percent = 0;    // 0..100, fills the arc
+    std::string level;  // battery only: "good", "low", "critical", empty when not reported
+};
+struct ThaGauges {
+    std::string title;
+    ThaGauge items[3];
+};
+
+// The weather, clock, timer, table and gauge views of docs/assets/dashboard-mockup.html, around the small Tha.
 // Every call needs the display lock.
 class ThaDashboard {
 public:
-    enum class View { kNone, kWeather, kClock, kTimer, kTable };
+    enum class View { kNone, kWeather, kClock, kTimer, kTable, kGauges };
 
     void Create(lv_obj_t* screen, const lv_font_t* text_font);  // everything starts hidden
     void SetTextFont(const lv_font_t* text_font);
     void SetWeather(const ThaWeather& weather);
     void SetTable(const ThaTable& table);
+    void SetGauges(const ThaGauges& gauges);
     void Show(View view, View leaving = View::kNone);  // leaving: still on the screen during a transition
     // Puts the pieces of both views where they are u ms after the change started; past its end, all in place.
     void Move(View from, View to, ThaMotion::Style style, float u);
@@ -49,6 +61,8 @@ private:
     static constexpr int kIconLines = 9;
     static constexpr int kTableRows = 3;
     static constexpr int kChartBars = 7;
+    static constexpr int kGaugeCount = 3;  // brightness, battery, power
+    static constexpr int kRays = 8;        // sun rays
 
     struct Line {
         lv_obj_t* obj = nullptr;
@@ -60,6 +74,7 @@ private:
     void SetLine(Line& line, lv_obj_t* parent, const float (*pts)[2], int n, uint32_t color, float width);
     void DrawIcon(const std::string& name);
     void LayoutTable();  // places and fills the table from table_data_ with text_font_
+    void LayoutGauges();  // places and fills the gauges from gauges_data_ with text_font_
     template <typename F>
     void ForEachPiece(View view, F place);
 
@@ -77,6 +92,17 @@ private:
     lv_obj_t* table_seps_[kTableRows] = {};  // 1px line above each row
     lv_obj_t* chart_label_ = nullptr;
     lv_obj_t* chart_bars_[kChartBars] = {};  // by slot; the last slot is today
+
+    lv_obj_t* gauges_ = nullptr;
+    ThaGauges gauges_data_;
+    lv_obj_t* gauge_title_ = nullptr;
+    lv_obj_t* gauge_arcs_[kGaugeCount] = {};
+    lv_obj_t* gauge_texts_[kGaugeCount] = {};
+    lv_obj_t* gauge_labels_[kGaugeCount] = {};
+    lv_obj_t* gauge_icons_[kGaugeCount] = {};  // sun, battery, bolt
+    lv_obj_t* battery_fill_ = nullptr;
+    Line sun_rays_[kRays];
+    Line bolt_line_;
 
     lv_obj_t* city_ = nullptr;
     lv_obj_t* day_ = nullptr;

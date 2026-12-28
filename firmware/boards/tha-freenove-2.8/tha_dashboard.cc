@@ -74,7 +74,7 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     using ThaColors::kMist;
     using ThaColors::kTrack;
 
-    for (lv_obj_t** root : {&weather_, &clock_, &timer_, &table_}) {
+    for (lv_obj_t** root : {&weather_, &clock_, &timer_, &table_, &gauges_}) {
         *root = NewBox(screen, 0, 0, kScreenW, kScreenH);
         lv_obj_add_flag(*root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_background(*root);  // Tha and its halo pass in front
@@ -143,6 +143,42 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
         bar = Rect(table_, 0, 0, 18, 2, 3, kLilac);
     }
 
+    // Gauges: three arcs with the value inside, an icon under it and the name at the bottom
+    gauge_title_ = Label(gauges_, &lv_font_montserrat_28, kMist);
+    for (int i = 0; i < kGaugeCount; i++) {
+        const int cx = 56 + 104 * i;
+        lv_obj_t* arc = lv_arc_create(gauges_);
+        lv_obj_remove_style(arc, nullptr, LV_PART_KNOB);
+        lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(arc, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(arc, 0, LV_PART_MAIN);
+        lv_obj_set_pos(arc, cx - 38, 162 - 38);
+        lv_obj_set_size(arc, 76, 76);  // radius 34 in the middle of the 8 px line
+        lv_arc_set_bg_angles(arc, 135, 45);
+        lv_arc_set_range(arc, 0, 100);
+        lv_obj_set_style_arc_width(arc, 8, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(arc, 8, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(arc, lv_color_hex(kTrack), LV_PART_MAIN);
+        gauge_arcs_[i] = arc;
+        gauge_texts_[i] = Label(gauges_, text_font, kMist);
+        gauge_labels_[i] = Label(gauges_, &lv_font_montserrat_14, kLilac);
+        gauge_icons_[i] = NewBox(gauges_, cx - 14, 178, 28, 20);  // local centre (14, 10)
+    }
+    Rect(gauge_icons_[0], 14, 10, 8, 8, 4, kLilac);
+    for (int i = 0; i < kRays; i++) {
+        const float a = i * 2 * kPi / kRays;
+        const float c = std::cos(a), s = std::sin(a);
+        const float ray[2][2] = {{14 + 6.2f * c, 10 + 6.2f * s}, {14 + 8.6f * c, 10 + 8.6f * s}};
+        SetLine(sun_rays_[i], gauge_icons_[0], ray, 2, kLilac, 2);
+    }
+    Rect(gauge_icons_[1], 14, 10, 18, 10, 2, kMist);
+    Rect(gauge_icons_[1], 14, 10, 14, 6, 1, ThaColors::kInk);
+    Rect(gauge_icons_[1], 24, 10, 2, 4, 1, kMist);
+    battery_fill_ = Rect(gauge_icons_[1], 14, 10, 10, 4, 1, kMist);
+    const float bolt[4][2] = {{16, 2}, {10, 11}, {16, 9}, {11, 18}};
+    SetLine(bolt_line_, gauge_icons_[2], bolt, 4, kLilac, 3);
+
     SetTextFont(text_font);
 }
 
@@ -156,6 +192,7 @@ void ThaDashboard::SetTextFont(const lv_font_t* font) {
     }
     PlaceLabel(clock_date_, font, 160, 206, 200, Align::kMiddle);
     LayoutTable();
+    LayoutGauges();
 }
 
 void ThaDashboard::SetTable(const ThaTable& table) {
@@ -230,6 +267,39 @@ void ThaDashboard::LayoutTable() {
     }
 }
 
+void ThaDashboard::SetGauges(const ThaGauges& gauges) {
+    gauges_data_ = gauges;
+    LayoutGauges();
+}
+
+void ThaDashboard::LayoutGauges() {
+    PlaceLabel(gauge_title_, &lv_font_montserrat_28, 112, 62, 200, Align::kStart);
+    lv_label_set_text(gauge_title_, gauges_data_.title.c_str());
+    for (int i = 0; i < kGaugeCount; i++) {
+        const ThaGauge& gauge = gauges_data_.items[i];
+        const int cx = 56 + 104 * i;
+        uint32_t color = ThaColors::kLilac;
+        if (gauge.level == "good") color = ThaColors::kSuccess;
+        if (gauge.level == "low") color = ThaColors::kWarning;
+        if (gauge.level == "critical") color = ThaColors::kError;
+        lv_arc_set_value(gauge_arcs_[i], gauge.percent);
+        lv_obj_set_style_arc_color(gauge_arcs_[i], lv_color_hex(color), LV_PART_INDICATOR);
+        // A rounded line of no length would still draw a dot.
+        lv_obj_set_style_arc_opa(gauge_arcs_[i], gauge.percent > 0 ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_INDICATOR);
+        lv_label_set_text(gauge_texts_[i], gauge.text.c_str());
+        PlaceLabel(gauge_texts_[i], text_font_, cx, 168, 60, Align::kMiddle);
+        lv_label_set_text(gauge_labels_[i], gauge.label.c_str());
+        PlaceLabel(gauge_labels_[i], &lv_font_montserrat_14, cx, 220, 100, Align::kMiddle);
+        if (i == 1) {
+            const int width = gauge.percent * 10 / 100;
+            lv_obj_set_pos(battery_fill_, 9, 8);
+            lv_obj_set_size(battery_fill_, width, 4);
+            lv_obj_set_style_bg_color(battery_fill_, lv_color_hex(color), 0);
+            SetHidden(battery_fill_, width == 0);
+        }
+    }
+}
+
 void ThaDashboard::SetWeather(const ThaWeather& w) {
     lv_label_set_text(city_, w.city.c_str());
     lv_label_set_text(day_, w.day.c_str());
@@ -252,6 +322,7 @@ void ThaDashboard::Show(View view, View leaving) {
     SetHidden(clock_, view != View::kClock && leaving != View::kClock);
     SetHidden(timer_, view != View::kTimer && leaving != View::kTimer);
     SetHidden(table_, view != View::kTable && leaving != View::kTable);
+    SetHidden(gauges_, view != View::kGauges && leaving != View::kGauges);
 }
 
 // Calls place(object, order, height) for each piece that moves alone. Same order as the mock-up.
@@ -285,6 +356,14 @@ void ThaDashboard::ForEachPiece(View view, F place) {
         }
         place(chart_label_, 5, 210);
         for (lv_obj_t* bar : chart_bars_) place(bar, 5, 210);
+    } else if (view == View::kGauges) {
+        place(gauge_title_, 0, 52);
+        for (int i = 0; i < kGaugeCount; i++) {
+            place(gauge_arcs_[i], 1 + i, 162);
+            place(gauge_texts_[i], 1 + i, 162);
+            place(gauge_icons_[i], 1 + i, 162);
+            place(gauge_labels_[i], 4, 214);
+        }
     }
 }
 

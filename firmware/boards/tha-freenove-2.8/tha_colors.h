@@ -13,6 +13,8 @@ constexpr uint32_t kHalo = 0xF0AE00;      // golden halo
 constexpr uint32_t kError = 0xFDA29B;     // error text, horns, warning triangle
 constexpr uint32_t kOff = 0x8B8499;       // disconnected halo
 constexpr uint32_t kTrack = 0x4A4060;    // empty part of the timer bar
+    constexpr uint32_t kWarning = 0xFF9C66;  // low battery
+    constexpr uint32_t kSuccess = 0x6CE9A6;  // charged battery
 }  // namespace ThaColors
 
 #endif  // THA_COLORS_H
