@@ -139,7 +139,7 @@ export function CityField({ ref, saved, query, error, onQuery, onPick }: Props) 
             maxLength={100}
             spellCheck={false}
             aria-invalid={error ? true : undefined}
-            aria-describedby={ids('city-hint', 'city-status', error && 'err-weather')}
+            aria-describedby={ids('city-hint', 'city-status')}
           />
         </div>
         <Autocomplete.Portal>
@@ -168,17 +168,14 @@ export function CityField({ ref, saved, query, error, onQuery, onPick }: Props) 
           </Autocomplete.Positioner>
         </Autocomplete.Portal>
       </Autocomplete.Root>
-      <p id="city-hint" className="text-sm text-muted-foreground">
-        {selected ? 'Selected: ' + fullName(selected) + '.' : 'Type a name and choose a result.'}
-      </p>
+      {(error || !message) && (
+        <p id="city-hint" className={error ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+          {error || (selected ? 'Selected: ' + fullName(selected) + '.' : 'Type a name and choose a result.')}
+        </p>
+      )}
       <div id="city-status">
         <Live message={message} />
       </div>
-      {error && (
-        <p id="err-weather" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
     </div>
   );
 }

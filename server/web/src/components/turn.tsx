@@ -4,13 +4,17 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/
 import { formatDate, formatJson } from '@/lib/format';
 import type { Turn } from '@/lib/history';
 
-const SOURCE_LABELS = { ai: 'AI', local: 'Local' } as const;
+// Solid colors: a light tint of the same color stays under 4.5:1.
+const SOURCES = {
+  ai: { label: 'AI', color: 'bg-primary text-primary-foreground' },
+  local: { label: 'Local', color: 'bg-success text-background' },
+} as const;
 
 type Tool = Turn['tools'][number];
 
 export function TurnView({ turn }: { turn: Turn }) {
   const tools = Array.isArray(turn.tools) ? turn.tools : [];
-  const label = turn.source ? SOURCE_LABELS[turn.source] : null;
+  const source = turn.source ? SOURCES[turn.source] : null;
   const [open, setOpen] = useState(false);
   // A copy, so a new exchange neither changes nor closes the open dialog.
   const [shown, setShown] = useState<Tool[]>([]);
@@ -19,9 +23,7 @@ export function TurnView({ turn }: { turn: Turn }) {
     <article className="min-w-0 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{formatDate(turn.created_at)}</p>
-        {label && (
-          <span className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">{label}</span>
-        )}
+        {source && <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${source.color}`}>{source.label}</span>}
       </div>
       <div className="max-w-4xl space-y-3">
         <p className="font-medium break-words">{turn.question ?? ''}</p>
@@ -34,7 +36,7 @@ export function TurnView({ turn }: { turn: Turn }) {
           setOpen(next);
         }}
       >
-        {tools.length > 0 && <DialogTrigger render={<Button variant="outline" />}>Tools used ({tools.length})</DialogTrigger>}
+        {tools.length > 0 && <DialogTrigger render={<Button variant="link" className="-my-3 px-0" />}>Tools used ({tools.length})</DialogTrigger>}
         <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-2xl">
           <DialogTitle className="pr-12">Tools used</DialogTitle>
           <div

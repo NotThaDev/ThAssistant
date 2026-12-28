@@ -183,7 +183,7 @@ export function ProviderFields({ saved, form, fieldErrors, listing, removing, on
       </div>
 
       <div className="min-w-0 space-y-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-h-4 items-center gap-2">
           <Label htmlFor="model">Model</Label>
           <Info id="model-tip" label="About the model" text={listing.fact} />
         </div>
@@ -250,7 +250,7 @@ export function ProviderFields({ saved, form, fieldErrors, listing, removing, on
       </div>
 
       <div className="min-w-0 space-y-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-h-4 items-center gap-2">
           <Label htmlFor="api-key">API key</Label>
           <Info id="key-tip" label="About the API key" text={keyFact} />
         </div>
