@@ -61,9 +61,8 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 
 - **Custom error messages.** The phrases Tha says and shows when something fails, such as "I can't reach the AI service", are fixed in the code. Let the user change their wording.
 - **A better voice.** The current one is temporary. No local voice tried so far was good enough, and an online one could be used.
-- **Usage dashboard on the board.** A view on Tha's screen, next to the weather and the clock, with what the language model used: requests, tokens and cost. Builds on step 4; the charts in the web page are a separate item below.
-  - **To decide first:** which period it shows (today, the current month or both), how it is opened by voice, and what it shows when the price of the model is not known.
-  - **Already known:** requests and tokens are stored for each request, and the server calculates the cost for the models whose price it knows. The server can send the data when it opens the view, as it does for the weather.
+- **Usage dashboard on the board.** A view on Tha's screen, next to the weather and the clock, with what the language model used today and this month: requests, tokens and cost. Builds on step 4; the charts in the web page are a separate item below.
+  - **Plan:** [usage-dashboard.md](plans/usage-dashboard.md).
   - **Done when:** asked by voice, the view opens on the board with the same numbers as the Usage tab.
 - **Board status dashboard.** A view on Tha's screen with brightness, battery and power consumption of the board. Builds on step 4.
   - **To decide first:** how to get the power consumption (an external sensor or an estimate), whether brightness can also be changed by voice, and how the view is opened.
