@@ -67,6 +67,21 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 - **Board status dashboard.** A view on Tha's screen with brightness, battery and estimated power consumption of the board, and the brightness changed by voice. Builds on step 4.
   - **Plan:** [board-status-dashboard.md](plans/board-status-dashboard.md).
   - **Done when:** the view shows the real brightness and battery level, and the consumption was compared with a USB power meter.
+- **Control the computer.** By voice, Tha opens and closes apps, changes volume and music, and locks, suspends, restarts or shuts down a PC. Dashboards on its screen show the state of the PC. Builds on step 4.
+  - **Decided:**
+    - a small program on the PC, for macOS, Windows and Linux, connects to Tha's server over the home network. A USB cable alone could only act as a keyboard: it cannot read the state of the PC, and opening apps that way is not reliable
+    - closing an app, suspending, restarting and shutting down need a confirmation by voice; the other actions are immediate
+    - three dashboards, on the approved mock-up [computer-mockup.html](assets/computer-mockup.html), to open in a browser: a grid of apps with a mark on the open ones; the music, with Tha wearing headphones; the state of the PC in tiles, with the last minutes of each value
+    - the state shows load and temperature of CPU and GPU, memory, disk and battery, but only the values that the PC lets a program read: a MacBook, for example, may show no temperatures
+    - when something is playing on the PC, the other views show its picture and moving sound bars in a small black pill next to the battery, similar to macOS
+    - the dashboards are only to look at: commands are by voice, not by touch
+  - **To decide first:** how Tha chooses the PC if more than one is connected, and how to read the temperatures on each system without asking for more permissions than needed.
+  - **Already known:** the server runs in Docker and cannot control the computer around it. The program on the PC must accept commands only from Tha's server and run only actions from a fixed list, never free commands written by the language model.
+  - **Done when:** on a real PC for each system, every action works by voice, the risky ones wait for the confirmation, the dashboards show the new state, and an action outside the list is refused.
+- **Choose the apps in the dashboards from the web page.** The user picks which apps the computer dashboards show, and can add, edit, reorder and remove them without a new firmware. Builds on "Control the computer".
+  - **Decided:** for each app the user sets the name, the icon from a ready-made set, the program to open and the position. At most 6 apps, in a grid of 3 by 2. The other dashboards, such as weather and clock, stay as they are.
+  - **Already known:** settings are stored in the database, and the server can send the data when it opens a view, as it does for the weather. The icons must be in a format and a size that the board can draw.
+  - **Done when:** an app added, edited, moved or removed in the web page changes on the board the next time the dashboard opens.
 - **Animations and improvements to Tha.** Three parts, which can be done one at a time:
   - **Face:** new expressions, smoother transitions, more movement of the eyes and the halo.
   - **Dashboards:** written: three transitions picked at random when a view opens, changes or closes. Still to try on the real board.
