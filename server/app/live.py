@@ -125,3 +125,10 @@ def snapshot(device_id: str) -> dict | None:
         return None
     live = _devices[device_id]
     return {**live.report, "awake": live.session is not None}
+
+
+def set_brightness(device_id: str, value: int) -> None:
+    """A change that worked: the last report can be 10 s old and would show the old value."""
+    live = _devices.get(device_id)
+    if live is not None and live.report is not None:
+        live.report = {**live.report, "brightness": value}
