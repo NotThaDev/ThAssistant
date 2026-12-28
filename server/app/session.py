@@ -343,7 +343,9 @@ class Session:
                     return "Errore: stato della scheda non disponibile"
                 data = board_status.board_data(report, self.language)
                 shown = await self._show("stato", data)
-                return shown if shown.startswith("Errore") else json.dumps(data, ensure_ascii=False)
+                if shown.startswith("Errore"):
+                    return shown
+                return json.dumps({g["label"]: g["text"] for g in data["gauges"]}, ensure_ascii=False)
             if name == self.mcp.find("self.screen.set_brightness") and isinstance(args.get("brightness"), (int, float)):
                 return await self._set_brightness(max(int(args["brightness"]), intents.MIN_BRIGHTNESS))
             return await self.mcp.call(name, args)

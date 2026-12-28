@@ -1,6 +1,6 @@
 # Board status dashboard
 
-Goal: ask Tha how the board is doing and see brightness, battery and estimated power on its screen, and change the brightness by voice. Builds on the [usage dashboard](usage-dashboard.md), whose table view it reuses.
+Goal: ask Tha how the board is doing and see brightness, battery and estimated power on its screen, and change the brightness by voice. Builds on the [usage dashboard](usage-dashboard.md).
 
 ## Decisions
 
@@ -8,12 +8,13 @@ Chosen by the user:
 
 - **The brightness can be changed by voice**, for example "luminosità al 50%".
 - **The power consumption comes from Freenove's documentation.**
+- **Three gauges instead of a table**, chosen on the mock-up: a graphic shows the state at a glance.
 - **One pull request for each dashboard.** This one is stacked on the usage dashboard.
 
 Proposed here:
 
 - **The power is an estimate, shown with `~`.** See below: the documents give typical values, not a way to measure.
-- **The table view of the usage dashboard**, with one column of values. The board already reports brightness, battery and Wi-Fi to the server, so the server can fill the table. The firmware only learns the new name.
+- **The server fills the gauges.** The board already reports brightness, battery and Wi-Fi to the server, so all numbers, texts and the battery level come from there. The firmware only draws them.
 - **The values do not refresh while the view is open**, except after a brightness command. The report is at most about 10 seconds old.
 - **Same rule for closing as the other dashboards**: by name it stays open; after a question or a brightness command it closes after 30 seconds.
 - **At least 10% brightness**, as in the web page: a black screen looks broken.
@@ -39,13 +40,26 @@ That is about 0.3 W at 10%, 0.5 W at 50% and 0.7 W at 100%. The backlight is dri
 
 ## Screen
 
-| Board status | |
-|---|---|
-| Brightness | 80% |
-| Battery | 76% |
-| Power | ~0.6 W |
+Title beside the small Tha, then three arc gauges, each with its value in the middle, an icon under it and its name at the bottom:
 
-A mock-up in `docs/assets/dashboard-mockup.html` comes first. The user approves it.
+| Gauge | Arc | Colour |
+|---|---|---|
+| Brightness, `80%` | the brightness | lilac |
+| Battery, `76%` | the level | green, orange at 35% or less, red at 15% or less |
+| Power, `~0.6 W` | share of the estimate at full brightness | lilac |
+
+The mock-up is in `docs/assets/dashboard-mockup.html`, approved by the user.
+
+### Data for the board
+
+```json
+{"title": "Board status", "gauges": [
+  {"label": "Brightness", "text": "80%", "percent": 80},
+  {"label": "Battery", "text": "76%", "percent": 76, "level": "good"},
+  {"label": "Power", "text": "~0.6 W", "percent": 89}]}
+```
+
+There are always three gauges in this order, so the icons belong to the firmware. `percent` is 0 to 100. `level` is `good`, `low` or `critical`, only for the battery, and missing when it is not reported: the text is then `n/a` and the arc is empty. The board refuses anything else with an error.
 
 ## Flow
 
@@ -58,7 +72,7 @@ sequenceDiagram
     U->>B: "Luminosità al 50%"
     B->>S: voice
     S->>B: set_brightness(50)
-    S->>B: show_dashboard("stato", table with 50%)
+    S->>B: show_dashboard("stato", gauges with 50%)
     S-->>B: "Brightness at 50 percent."
 ```
 
@@ -77,16 +91,16 @@ sequenceDiagram
 
 ### On the server
 
-- A new `board_status.py` holds the estimate, the table and the sentence.
+- A new `board_status.py` holds the estimate, the gauges and the sentence.
 - The brightness uses `self.screen.set_brightness`, a tool that xiaozhi already gives to the board. **The model can call it today with 0, which turns the screen black**: `Session.call_tool` raises it to 10.
 - After a brightness change that worked, by voice or by the model, the new value is also written in the board's last report in `live.py`. Otherwise "stato della board" asked right away would show the old one.
-- The model can open the view with `show_dashboard("stato")`; the server fills in the data and returns the table to the model.
+- The model can open the view with `show_dashboard("stato")`; the server fills in the data and returns the three names and values to the model.
 
 ## Files
 
 ```text
-docs/assets/dashboard-mockup.html    the status table, for approval
-server/app/board_status.py           new: estimate, table, sentence
+docs/assets/dashboard-mockup.html    the status gauges, approved
+server/app/board_status.py           new: estimate, gauges, sentence
 server/app/intents.py                status, brightness, close
 server/app/session.py                local answers, minimum brightness, data for the model's call
 server/app/live.py                   new brightness in the last report
@@ -94,7 +108,9 @@ server/app/texts.py                  words and sentences
 server/client/test_client.py         accepts stato, brightness tool, sends a status report
 server/tests/                        tests below
 firmware/boards/tha-freenove-2.8/
-  tha_board.cc                       the name stato, description of the tool
+  tha_dashboard.{h,cc}               gauge view
+  tha_display.{h,cc}                 show it, place of Tha
+  tha_board.cc                       parsing, name stato, description of the tool
 docs/                                firmware.md, voice-server.md, roadmap.md
 ```
 
@@ -105,7 +121,7 @@ No new dependency, table, column or setting, and no change to the web page.
 | Case | What the user notices |
 |---|---|
 | No recent report from the board | "I can't read the board status right now.", no view |
-| Battery not reported | `n/a` in its row |
+| Battery not reported | `n/a` and an empty arc |
 | Board without the brightness tool, or no answer | The general error sentence, and the old value stays |
 | Board with the old firmware | The spoken answer arrives anyway, without the view |
 
@@ -114,7 +130,7 @@ No new dependency, table, column or setting, and no change to the web page.
 1. Mock-up. **Stop: the user approves it.**
 2. `board_status.py` and `texts.py`, with tests.
 3. `intents.py` and `session.py`: status, brightness, minimum for the model, with tests. The test client sends no status report today, so it must send one for this check.
-4. Firmware: the name `stato`. `./install.sh --build-only`.
+4. Firmware: the gauge view, its transitions, the name `stato`. `./install.sh --build-only`.
 5. On the board with the user: measure with a USB power meter at 10%, 50% and 100%, with no battery charging, and correct the 61 mA.
 6. Docs.
 
@@ -122,7 +138,7 @@ No new dependency, table, column or setting, and no change to the web page.
 
 - pytest:
   - the estimate at 10, 50 and 100%: 0.3, 0.5 and 0.7 W
-  - table and sentence with and without the battery, and with no report
+  - gauges and sentence with and without the battery, battery levels, and with no report
   - every sentence of the table; `50%`, `50 per cento`, 5, 100 and 101; "luminosità della luna" goes to the model
   - a brightness command calls the tool, then opens the view with the new value, not the one in the last report; asking for the status right after gives the new value too
   - the model's `set_brightness` with 0 becomes 10
@@ -131,7 +147,7 @@ No new dependency, table, column or setting, and no change to the web page.
 
 ## Risks
 
-- **The estimate can be far from the truth.** It stays marked with `~`. If the meter shows more than 20% of difference after the correction, take the row out and tell the user.
+- **The estimate can be far from the truth.** It stays marked with `~`. If the meter shows more than 20% of difference after the correction, take the gauge out and tell the user.
 - **Without a battery connected, the level may still show a number**, because the pin reads the charger's voltage. The corner icon has the same limit today. Check it on the board.
 
 ## Out of scope

@@ -10,18 +10,40 @@ def test_power_estimate():
 def test_board_data():
     assert board_status.board_data({"brightness": 80, "battery": 76}, "en") == {
         "title": "Board status",
-        "columns": [],
-        "rows": [["Brightness", "80%"], ["Battery", "76%"], ["Power", "~0.6 W"]],
+        "gauges": [
+            {"label": "Brightness", "text": "80%", "percent": 80},
+            {"label": "Battery", "text": "76%", "percent": 76, "level": "good"},
+            {"label": "Power", "text": "~0.6 W", "percent": 89},
+        ],
     }
 
 
-def test_board_data_battery_unknown_or_zero():
-    rows_en = board_status.board_data({"brightness": 80, "battery": None}, "en")["rows"]
-    assert rows_en[1] == ["Battery", "n/a"]
-    rows_it = board_status.board_data({"brightness": 80, "battery": None}, "it")["rows"]
-    assert rows_it[1] == ["Batteria", "n.d."]
-    rows_zero = board_status.board_data({"brightness": 80, "battery": 0}, "en")["rows"]
-    assert rows_zero[1] == ["Battery", "0%"]
+def battery_gauge(battery):
+    return board_status.board_data({"brightness": 80, "battery": battery}, "en")["gauges"][1]
+
+
+def test_battery_levels():
+    assert battery_gauge(15)["level"] == "critical"
+    assert battery_gauge(16)["level"] == "low"
+    assert battery_gauge(35)["level"] == "low"
+    assert battery_gauge(36)["level"] == "good"
+
+
+def test_battery_unknown_or_zero():
+    gauge_en = battery_gauge(None)
+    assert gauge_en["text"] == "n/a"
+    assert gauge_en["percent"] == 0
+    assert "level" not in gauge_en
+    gauges_it = board_status.board_data({"brightness": 80, "battery": None}, "it")["gauges"]
+    assert gauges_it[1]["text"] == "n.d."
+    zero = battery_gauge(0)
+    assert zero["text"] == "0%"
+    assert zero["level"] == "critical"
+
+
+def test_power_percent():
+    assert board_status.board_data({"brightness": 10, "battery": 50}, "en")["gauges"][2]["percent"] == 49
+    assert board_status.board_data({"brightness": 100, "battery": 50}, "en")["gauges"][2]["percent"] == 100
 
 
 def test_sentence():

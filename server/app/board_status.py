@@ -1,4 +1,4 @@
-"""The board status view: the estimated power, the table for the board and the spoken answer."""
+"""The board status view: the estimated power, the gauges for the board and the spoken answer."""
 from app.texts import TEXTS
 
 
@@ -7,17 +7,27 @@ def power(brightness: int) -> float:
     return 5 * (0.061 + 0.079 * brightness / 100)
 
 
+MAX_WATTS = power(100)
+
+
+def _gauge(label: str, text: str, percent: int, level: str | None = None) -> dict:
+    return {"label": label, "text": text, "percent": percent, **({"level": level} if level else {})}
+
+
 def board_data(report: dict, language: str) -> dict:
-    """The table for the board, from its last report."""
+    """The three gauges for the board, from its last report. `percent` fills the arc, `level` colours the battery."""
     texts = TEXTS[language]
-    battery = report.get("battery")
+    brightness, battery = report["brightness"], report.get("battery")
+    if battery is None:
+        level = None
+    else:
+        level = "critical" if battery <= 15 else "low" if battery <= 35 else "good"
     return {
         "title": texts["status_title"],
-        "columns": [],
-        "rows": [
-            [texts["status_brightness"], f"{report['brightness']}%"],
-            [texts["status_battery"], texts["status_na"] if battery is None else f"{battery}%"],
-            [texts["status_power"], f"~{power(report['brightness']):.1f} W"],
+        "gauges": [
+            _gauge(texts["status_brightness"], f"{brightness}%", brightness),
+            _gauge(texts["status_battery"], texts["status_na"] if battery is None else f"{battery}%", battery or 0, level),
+            _gauge(texts["status_power"], f"~{power(brightness):.1f} W", round(100 * power(brightness) / MAX_WATTS)),
         ],
     }
 

@@ -87,7 +87,7 @@ async def test_brightness_command_sets_the_board_and_shows_status(url, fakes, mo
     name, args = calls[1]
     assert name == SHOW and args["name"] == "stato"
     data = json.loads(args["data"])
-    assert data["rows"][0][1] == "50%"
+    assert data["gauges"][0]["text"] == "50%"
     assert args["seconds"] == 30
     assert model_calls == []
     assert live.snapshot("dev")["brightness"] == 50
@@ -95,7 +95,7 @@ async def test_brightness_command_sets_the_board_and_shows_status(url, fakes, mo
     await say_and_wait_for_device(c, fakes, "show the board status", calls, names=BOARD_BRIGHT)
     name, args = calls[-1]
     assert name == SHOW and args["name"] == "stato"
-    assert json.loads(args["data"])["rows"][0][1] == "50%"
+    assert json.loads(args["data"])["gauges"][0]["text"] == "50%"
     assert "seconds" not in args
     await c.ws.close()
 
@@ -140,8 +140,9 @@ async def test_model_show_status_gets_server_data(url, fakes, monkeypatch):
     shown = [args for name, args in calls if name == SHOW and args.get("name") == "stato"]
     assert len(shown) == 1
     sent = json.loads(shown[0]["data"])
-    assert sent != "x" and sent["rows"]
-    assert json.loads(returned["text"])["title"] == "Board status"
+    assert sent != "x" and sent["gauges"]
+    assert sent["title"] == "Board status"
+    assert json.loads(returned["text"]) == {"Brightness": "80%", "Battery": "76%", "Power": "~0.6 W"}
     await c.ws.close()
 
 
