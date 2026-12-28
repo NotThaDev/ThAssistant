@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StrictInt, field_validator, model_validat
 from app import board_status, boards, db, live, weather
 from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
 from app.config import LANGUAGES, SPEECH_LANGUAGES, get_language, get_llm_config, get_speech_language, key_for
-from app.providers import PRESETS, normalize_url, summarize_usage
+from app.providers import PRESETS, normalize_url, reports_daily_limit, summarize_usage
 from app.usage import board_data as usage_board_data
 
 log = logging.getLogger(__name__)
@@ -387,5 +387,7 @@ async def usage() -> dict:
     config = await get_llm_config()
     data = await db.get_usage(config.model, config.base_url)
     summary = summarize_usage(data["rows"], data["today"])
-    summary["remaining_requests"] = data["remaining_requests"]
+    daily = reports_daily_limit(config.base_url) and None not in (data["remaining_requests"], data["limit_requests"])
+    for key in ("remaining_requests", "limit_requests", "limits_at"):
+        summary[key] = data[key] if daily else None
     return summary

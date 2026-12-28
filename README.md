@@ -28,7 +28,7 @@ An ESP32 on the desk listens, speaks and shows expressions. A server you run doe
 | 💾 | **Persistent memory** | Conversations are stored in PostgreSQL, so they survive a restart |
 | 🌤️ | **Weather** | "Che tempo fa?" gets a spoken answer and the weather dashboard on the screen |
 | ⏱️ | **Timers** | Set and cancel them by voice, with the countdown on the screen |
-| ⚙️ | **Web page** | Pick provider and model, enter the API key, read the chat history, check usage and, where the provider reports it, remaining quota. Control the board and write to Tha |
+| ⚙️ | **Web page** | Pick provider and model, enter the API key, read the chat history, see usage in charts and, with Groq, the requests left today. Control the board and write to Tha |
 
 ## 👀 Tha's Face
 

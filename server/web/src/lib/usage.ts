@@ -13,6 +13,9 @@ export interface Usage {
   last_30_days: UsageRow;
   days: (UsageRow & { date: string })[];
   remaining_requests: number | null;
+  this_month: UsageRow;
+  limit_requests: number | null;
+  limits_at: string | null;
 }
 
 export function getUsage() {

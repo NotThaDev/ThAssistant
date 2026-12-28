@@ -97,12 +97,8 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **Already known:** it needs a users table with hashed passwords, and the sign-in limit, now shared by everyone, must count each user separately.
   - **Done when:** two users can sign in, and each sees only what was decided.
 - **Web page in React.** Done. Plan: [react-web-page.md](plans/react-web-page.md).
-- **Charts in the Usage page**, like the ones in the Groq console, next to today's tables:
-  - requests over time, with the provider's limit as a dashed line
-  - tokens over time, split into cached input, uncached input and output
-  - cost per day of the current month, with the total
-
-  Requests, tokens and time are already stored for each request. Cached tokens and the provider's limits are not, so they must be saved first and will only cover requests made from then on. The `chart` component of shadcn adds a `<style>` tag, which the page blocks: its colors must come from `index.css`.
+- **Charts in the Usage page.** Requests, tokens and cost by day, with the daily request limit that Groq reports. Plan: [usage-charts.md](plans/usage-charts.md).
+  - **Left for later:** cached input tokens, split from the rest as in the Groq console. They are not stored yet, so they will only cover requests made from then on.
 - **Two AI levels.** Today every request that the fixed commands do not cover goes to one model. The goal is to spend fewer tokens: a small local model handles simple requests, and the configured provider gets only what the local one should not answer.
 
   ```mermaid

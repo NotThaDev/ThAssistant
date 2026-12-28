@@ -20,6 +20,15 @@ export function formatInt(n: number) {
   return Number(n || 0).toLocaleString('en-GB');
 }
 
+// Days are already in Europe/Rome and must not move, so the date is read as UTC.
+export function formatDay(date: string) {
+  return new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+export function compactInt(n: number) {
+  return n.toLocaleString('en-GB', { notation: 'compact', maximumFractionDigits: 1 });
+}
+
 export function costText(row: UsageRow) {
   if (row.cost_usd == null) return 'unknown';
   const v = Number(row.cost_usd);
