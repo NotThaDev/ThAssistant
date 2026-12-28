@@ -51,7 +51,7 @@ def _clause(head: str, s: dict, t: dict, language: str) -> str:
 
 
 def board_data(summary: dict, language: str) -> dict:
-    """The usage as the board's table: all values are strings."""
+    """The usage as the board's table, all texts as strings, and the requests of the last 7 days as bars."""
     t = TEXTS[language]
     today, month = summary["today"], summary["this_month"]
     return {
@@ -62,6 +62,7 @@ def board_data(summary: dict, language: str) -> dict:
             [t["usage_label_tokens"], _tokens(today), _tokens(month)],
             [t["usage_label_cost"], _cost_cell(today, t), _cost_cell(month, t)],
         ],
+        "chart": {"label": t["usage_chart"], "values": [d["requests"] for d in summary["days"][-7:]]},
     }
 
 

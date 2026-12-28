@@ -69,8 +69,18 @@ _SHOW_KIND = {"weather": "weather", "meteo": "weather", "clock": "time", "time":
               "orologio": "time", "orario": "time", "ora": "time", "timer": "timer"}
 # The timer is not here: "chiudi il timer" may mean cancel it or hide it, so the model answers.
 _CLOSE = re.compile(
-    _PREFIX + r"(?:(?:close|hide) (?:the )?(?:weather|clock|" + _DASHBOARD + r"|screen)"
-    r"|(?:chiudi|nascondi) (?:il meteo|l'orologio|la " + _DASHBOARD + r"|lo schermo))(?: please| per favore)?")
+    _PREFIX + r"(?:(?:close|hide) (?:the )?(?:weather|clock|usage|" + _DASHBOARD + r"|screen)"
+    r"|(?:chiudi|nascondi) (?:il meteo|l'orologio|i consumi|la " + _DASHBOARD + r"|lo schermo))(?: please| per favore)?")
+# AI usage: asked by name (stays open), or as a question (answered with the numbers, the board shows them for a while).
+_USAGE_SHOW = re.compile(
+    _PREFIX + r"(?:show (?:the )?(?:ai )?usage|usage " + _DASHBOARD + r"|mostrami i consumi|apri i consumi"
+    r"|dash ?board dei consumi|consumi " + _DASHBOARD + r")(?: please| per favore)?")
+_USAGE_ASK = re.compile(
+    _PREFIX + r"(?:"
+    r"(?:(?:oggi|questo mese) )?(?:quanto ho (?:speso|consumato)|quanti token ho usato|quante richieste ho usato)"
+    r"(?: (?:oggi|questo mese))?"
+    r"|(?:how much have i spent|how many tokens have i used|how many requests have i used)(?: (?:today|this month))?"
+    r")(?: please| per favore)?")
 
 _TIMER = r"(?:timer|countdown|conto alla rovescia)"
 _ASK = _PREFIX + r"(?:(?:puoi|mi|can you|could you|please|per favore) )*"
@@ -101,7 +111,7 @@ _FACE_IT = {"felice": "happy", "triste": "sad", "sorpresa": "surprised", "arrabb
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # time | weather | timer (show it) | set_timer | cancel_timer | close | sleep | thanks | face
+    kind: str  # time | weather | timer | usage (show it) | set_timer | cancel_timer | close | sleep | thanks | face
     city: str | None = None  # weather only: the city named in the sentence, None for the saved one
     day: int | None = None  # weather only: days from today, UNSUPPORTED_DAY if it is not in the forecast
     emotion: str | None = None  # face only: one of the names show_face accepts
@@ -169,6 +179,10 @@ def match(text: str, today: date | None = None) -> Intent | None:
     sentence = normalize(text)
     if _CLOSE.fullmatch(sentence):
         return Intent("close")
+    if _USAGE_SHOW.fullmatch(sentence):
+        return Intent("usage", by_name=True)
+    if _USAGE_ASK.fullmatch(sentence):
+        return Intent("usage")
     m = _SHOW.fullmatch(sentence)
     if m:
         kind = _SHOW_KIND[next(g for g in m.groups() if g)]

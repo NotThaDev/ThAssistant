@@ -38,7 +38,7 @@ def _tool(name: str, description: str, /, **props) -> dict:
 TOOLS = [
     _tool("self.show_face", "Show an emotion on the face.", emotion={"type": "string"}),
     _tool("self.show_dashboard", "Show a dashboard on the screen.",
-          name={"type": "string", "enum": ["meteo", "orologio", "timer", "none"]},
+          name={"type": "string", "enum": ["meteo", "orologio", "timer", "consumi", "none"]},
           data={"type": "string", "description": "Filled by the server."},
           seconds={"type": "integer", "description": "Filled by the server."}),
     _tool("self.set_timer", "Start a countdown timer.", seconds={"type": "integer"}),

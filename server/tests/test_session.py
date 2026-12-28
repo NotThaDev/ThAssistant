@@ -993,3 +993,52 @@ async def test_realtime_text_cuts_the_answer_without_a_listen_start(url, fakes, 
     assert (await c.until("stt"))["text"] == "raccontami una storia"
     await c.until("tts", "stop")
     await c.ws.close()
+
+
+async def test_usage_question_opens_consumi_without_the_model(url, fakes, monkeypatch):
+    model_calls = []
+
+    async def run_turn(*args):
+        model_calls.append(args)
+        return [{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}]
+
+    monkeypatch.setattr(llm, "run_turn", run_turn)
+    calls = []
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "quanto ho speso", calls)
+    name, args = calls[-1]
+    assert name == SHOW and args["name"] == "consumi" and args["seconds"] == 30
+    assert "rows" in json.loads(args["data"])
+    assert model_calls == []
+    await say_and_wait_for_device(c, fakes, "mostrami i consumi", calls)
+    assert calls[-1][1]["name"] == "consumi" and "seconds" not in calls[-1][1]
+    await c.ws.close()
+
+
+async def test_model_consumi_gets_the_server_data(url, fakes, monkeypatch):
+    results = []
+
+    async def run_turn(config, history, text, tools, call_tool, on_usage, language):
+        results.append(await call_tool("self_show_dashboard", {"name": "consumi", "data": "fake", "seconds": 5}))
+        return [{"role": "user", "content": text}, {"role": "assistant", "content": "ok"}]
+
+    monkeypatch.setattr(llm, "run_turn", run_turn)
+    calls = []
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "quanti soldi ho speso con te", calls)
+    shown = [args for name, args in calls if name == SHOW and args.get("name") == "consumi"]
+    assert len(shown) == 1 and "seconds" not in shown[0]
+    assert json.loads(shown[0]["data"])["rows"] and shown[0]["data"] != "fake"
+    assert "rows" in json.loads(results[0])
+    await c.ws.close()
+
+
+async def test_usage_is_spoken_when_the_board_fails_to_show_it(url, fakes, monkeypatch):
+    async def call(self, name, args):
+        return "Errore: display busy"
+
+    monkeypatch.setattr(McpClient, "call", call)
+    c = await connect(url, mcp=True)
+    await say_and_wait_for_device(c, fakes, "quanto ho speso oggi", [])
+    assert TEXTS["en"]["usage_no_month"] in " ".join(c.sentences())
+    await c.ws.close()

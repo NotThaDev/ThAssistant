@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app import db, durations, intents, live, llm, providers, stt, tts, weather
+from app import db, durations, intents, live, llm, providers, stt, tts, usage, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
 from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
 from app.mcp import McpClient
@@ -327,6 +327,10 @@ class Session:
                     return "Errore: meteo non disponibile"
                 shown = await self._show("meteo", weather.board_data(data, self.language), None if is_show else VIEW_SECONDS)
                 return shown if is_show else json.dumps(data, ensure_ascii=False)
+            if is_show and args.get("name") == "consumi":
+                table = usage.board_data(await self._usage_summary(), self.language)
+                await self._show("consumi", table, None)
+                return json.dumps(table, ensure_ascii=False)  # whatever the board said: the numbers are these
             if self.mcp is None:
                 return "Errore: strumento sconosciuto"
             if is_show:
@@ -334,10 +338,10 @@ class Session:
                 args.pop("seconds", None)
             return await self.mcp.call(name, args)
 
-        async def on_usage(usage: llm.Usage) -> None:
+        async def on_usage(spent: llm.Usage) -> None:
             await db.add_usage(
                 config.model, providers.normalize_url(config.base_url),
-                usage.prompt_tokens, usage.completion_tokens, usage.remaining_requests,
+                spent.prompt_tokens, spent.completion_tokens, spent.remaining_requests,
             )
 
         started = time.monotonic()
@@ -396,6 +400,10 @@ class Session:
             return self._text("time").format(time=f"{datetime.now(ZoneInfo('Europe/Rome')):%H:%M}")
         if intent.kind == "weather":
             return await self._weather_reply(intent)
+        if intent.kind == "usage":
+            summary = await self._usage_summary()
+            await self._show("consumi", usage.board_data(summary, self.language), None if intent.by_name else VIEW_SECONDS)
+            return usage.sentence(summary, self.language)
         if intent.kind == "timer":
             out = await self._show("timer")
             return self._text("no_timer" if out.startswith("Errore") else "timer_shown")
@@ -417,6 +425,11 @@ class Session:
         if out.startswith("Errore"):
             return self._text("generic_error")
         return self._text(self._farewell(intent.kind))
+
+    async def _usage_summary(self) -> dict:
+        config = await get_llm_config()
+        data = await db.get_usage(config.model, config.base_url)
+        return providers.summarize_usage(data["rows"], data["today"])
 
     async def _show(self, name: str, data: dict | None = None, seconds: int | None = None) -> str:
         """Open a dashboard on the board, "none" closes it, `seconds` closes it later. The spoken answer never depends on the result."""

@@ -13,7 +13,7 @@ def stat(requests=0, prompt=0, completion=0, cost=None, partial=False):
 
 def table(today, month=None, language="en"):
     month = month or stat()
-    return usage.board_data({"today": today, "this_month": month}, language)
+    return usage.board_data({"today": today, "this_month": month, "days": [stat(requests=i) for i in range(30)]}, language)
 
 
 def tokens_cell(n):
@@ -51,6 +51,7 @@ def test_table_structure_en():
             ["Tokens", "700", "100.0k"],
             ["Cost", "$0.0312", "$0.9700"],
         ],
+        "chart": {"label": "Requests 7d", "values": [23, 24, 25, 26, 27, 28, 29]},
     }
 
 
@@ -159,3 +160,7 @@ def test_sentence_one_request_today():
     summary = {"today": stat(requests=1, cost=0.02), "this_month": stat(requests=1, cost=0.02)}
     assert usage.sentence(summary, "en") == "Today 1 request, for 2 cents. This month 1, for 2 cents."
     assert usage.sentence(summary, "it") == "Oggi 1 richiesta, per 2 centesimi. Questo mese 1, per 2 centesimi."
+
+
+def test_table_chart_is_the_requests_of_the_last_7_days():
+    assert table(stat())["chart"] == {"label": "Requests 7d", "values": [23, 24, 25, 26, 27, 28, 29]}

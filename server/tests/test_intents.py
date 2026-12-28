@@ -235,3 +235,44 @@ def test_cancel_timer(text):
 ])
 def test_other_timer_sentences_go_to_the_model(text):
     assert intents.match(text) is None
+
+
+@pytest.mark.parametrize("text, by_name", [
+    ("show usage", True),
+    ("show the ai usage", True),
+    ("usage dashboard", True),
+    ("mostrami i consumi", True),
+    ("apri i consumi", True),
+    ("dashboard dei consumi", True),
+    ("consumi dashboard", True),
+    ("Show the AI usage, please", True),
+    ("tha mostrami i consumi per favore", True),
+    ("how much have i spent", False),
+    ("how much have i spent today", False),
+    ("how many tokens have i used this month", False),
+    ("how many requests have i used", False),
+    ("quanto ho speso", False),
+    ("quanto ho consumato questo mese", False),
+    ("quanti token ho usato", False),
+    ("quante richieste ho usato oggi", False),
+    ("oggi quanto ho speso", False),
+    ("quanto ho speso oggi", False),
+    ("jarvis quanto ho speso questo mese", False),
+])
+def test_usage_matches(text, by_name):
+    assert intents.match(text) == intents.Intent("usage", by_name=by_name)
+
+
+@pytest.mark.parametrize("text", ["close the usage", "chiudi i consumi"])
+def test_usage_is_closed(text):
+    assert intents.match(text) == intents.Intent("close")
+
+
+@pytest.mark.parametrize("text", [
+    "quanto ho speso al supermercato",
+    "quanto tempo ci vuole",
+    "show usage of the word",
+])
+def test_usage_non_matches(text):
+    intent = intents.match(text)
+    assert intent is None or intent.kind != "usage"
