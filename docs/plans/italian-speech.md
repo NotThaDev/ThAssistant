@@ -2,7 +2,7 @@
 
 Goal: Tha understands Italian sentences clearly better than today, also when its voice and answers are in English.
 
-Status: done, except the trial on the board. The final choice is in "Results on real recordings".
+Status: done. Tried on the board with 5 questions in `auto`; with Italian chosen, only on the recordings. The final choice is in "Results on real recordings".
 
 ## What happens today
 
