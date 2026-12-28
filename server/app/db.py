@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from app.config import settings
+from app.providers import first_day
 
 log = logging.getLogger(__name__)
 
@@ -250,9 +251,9 @@ async def get_usage(model: str, base_url: str) -> dict:
             await conn.execute(
                 "SELECT (created_at AT TIME ZONE 'Europe/Rome')::date AS day, model, base_url, count(*), "
                 "sum(prompt_tokens), sum(completion_tokens) FROM llm_usage "
-                "WHERE (created_at AT TIME ZONE 'Europe/Rome')::date > %s - 30 "
+                "WHERE (created_at AT TIME ZONE 'Europe/Rome')::date >= %s "
                 "GROUP BY day, model, base_url ORDER BY day",
-                (today,),
+                (first_day(today),),
             )
         ).fetchall()
         last = await (
