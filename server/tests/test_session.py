@@ -1023,7 +1023,7 @@ async def test_usage_question_opens_consumi_without_the_model(url, fakes, monkey
     assert name == SHOW and args["name"] == "consumi" and args["seconds"] == 30
     assert "rows" in json.loads(args["data"])
     assert model_calls == []
-    await say_and_wait_for_device(c, fakes, "mostrami i consumi", calls)
+    await say_and_wait_for_device(c, fakes, "mostrami i costi", calls)
     assert calls[-1][1]["name"] == "consumi" and "seconds" not in calls[-1][1]
     await c.ws.close()
 

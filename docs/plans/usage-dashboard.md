@@ -43,7 +43,7 @@ sequenceDiagram
     participant B as Board
     participant S as Server
     participant D as PostgreSQL
-    U->>B: "Mostrami i consumi"
+    U->>B: "Mostrami i costi"
     B->>S: voice
     S->>D: usage by day
     D-->>S: rows
@@ -65,9 +65,9 @@ sequenceDiagram
 
 | Kind | English | Italian |
 |---|---|---|
-| By name, stays open | "show usage", "show the AI usage", "usage dashboard" | "mostrami i consumi", "apri i consumi", "dashboard dei consumi", "consumi dashboard" |
-| Question, 30 seconds | "how much have I spent", "how many tokens / requests have I used", with or without "today" or "this month" | "quanto ho speso", "quanto ho consumato", "quanti token / quante richieste ho usato", with or without "oggi" or "questo mese" |
-| Close | "close the usage" | "chiudi i consumi" |
+| By name, stays open | "show usage", "show the AI usage", "show the costs", "usage dashboard" | "mostrami i consumi dell'AI", "mostrami i costi", "mostrami i token", "dashboard dei costi" |
+| Question, 30 seconds | "how much have I spent", "how many tokens / requests have I used", with or without "today" or "this month" | "quanto ho speso", "quanto mi costa l'AI", "quanti token / quante richieste ho usato", with or without "oggi" or "questo mese" |
+| Close | "close the usage" | "chiudi i consumi", "chiudi i costi" |
 
 - All of them match the whole sentence only, as the other dashboards do. "Quanto ho speso al supermercato" goes to the model.
 - The answer always gives both periods: "Today 42 requests, for 3 cents. This month 1310, for 97 cents." The cost is said in cents below one dollar, in dollars above, and "less than one cent" below one. A period without requests has no cost: "Today no requests." With a partly known price: "at least 3 cents". One request is singular.
@@ -143,7 +143,7 @@ No new dependency, table, column or setting.
 
 ## Risks
 
-- **"Consumi" can also mean electricity.** It always opens the AI usage; the electric consumption is in the board status dashboard, asked for as "stato della board".
+- **"Consumi" can also mean electricity.** The AI usage opens only when the sentence names the AI, tokens, requests or money. "Consumi" alone, energy or the board mean the board status dashboard (changed after the first trial on the board).
 - **Whisper may write "consumi" or "token" in other ways.** Try the sentences by voice before closing the PR, and add the spellings found.
 - **Long values may not fit** in 320 px. The mock-up uses the longest ones expected.
 

@@ -241,18 +241,28 @@ def test_other_timer_sentences_go_to_the_model(text):
     ("show usage", True),
     ("show the ai usage", True),
     ("usage dashboard", True),
-    ("mostrami i consumi", True),
-    ("apri i consumi", True),
-    ("dashboard dei consumi", True),
-    ("consumi dashboard", True),
+    ("show me the costs", True),
+    ("Mostrami i consumi dell'AI.", True),
+    ("mostrami l'uso dell'intelligenza artificiale", True),
+    ("mostrami i consumi dei token", True),
+    ("apri i costi", True),
+    ("mostrami i token", True),
+    ("dashboard dei consumi ai", True),
+    ("mostrami la dashboard dei costi", True),
+    ("mostrami la dashboard dell'ai", True),
     ("Show the AI usage, please", True),
-    ("tha mostrami i consumi per favore", True),
+    ("tha mostrami i costi per favore", True),
     ("how much have i spent", False),
     ("how much have i spent today", False),
     ("how many tokens have i used this month", False),
     ("how many requests have i used", False),
     ("quanto ho speso", False),
-    ("quanto ho consumato questo mese", False),
+    ("quanto ho consumato di ai questo mese", False),
+    ("Quando ho speso oggi?", False),
+    ("quanto mi costa l'AI", False),
+    ("quanto consuma l'ai", False),
+    ("quanti token hai consumato oggi", False),
+    ("how much does the ai cost", False),
     ("quanti token ho usato", False),
     ("quante richieste ho usato oggi", False),
     ("oggi quanto ho speso", False),
@@ -263,13 +273,16 @@ def test_usage_matches(text, by_name):
     assert intents.match(text) == intents.Intent("usage", by_name=by_name)
 
 
-@pytest.mark.parametrize("text", ["close the usage", "chiudi i consumi"])
+@pytest.mark.parametrize("text", ["close the usage", "chiudi i consumi", "chiudi i costi"])
 def test_usage_is_closed(text):
     assert intents.match(text) == intents.Intent("close")
 
 
 @pytest.mark.parametrize("text", [
     "quanto ho speso al supermercato",
+    "quanto costa la scheda",
+    "mostrami i consumi",
+    "quanto ho consumato",
     "quanto tempo ci vuole",
     "show usage of the word",
 ])
