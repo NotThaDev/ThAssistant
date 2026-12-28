@@ -252,10 +252,10 @@ function tableView(d) {
   const M = C.mist, L = C.lilac;
   const x = TABLE_X.slice(2 - Math.max(d.rows[0].length - 1, 1));
   let out = T(112, 62, 28, M, d.title);
-  d.columns.forEach((c, i) => out += T(x[i], 101, 14, L, c, 'end'));
+  d.columns.forEach((c, i) => out += T(x[i], 99, 14, L, c, 'end'));
   d.rows.forEach(([label, ...values], r) => {
-    const y = 123 + r * 24;
-    out += rect(160, y - 17, 292, 1, 0, C.track) + T(14, y, 16, L, label);
+    const y = 122 + r * 26;
+    out += rect(160, y - 18, 292, 1, 0, C.track) + T(14, y, 16, L, label);
     values.forEach((v, i) => out += T(x[i], y, 16, M, v, 'end', TN));
   });
   if (d.chart) {
