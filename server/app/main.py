@@ -7,7 +7,7 @@ import psycopg
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -36,6 +36,7 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 app.include_router(public)
 app.include_router(router)
 
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 
@@ -64,6 +65,9 @@ async def db_error(request: Request, exc: psycopg.Error) -> JSONResponse:
 @app.exception_handler(StarletteHTTPException)
 async def http_error(request: Request, exc: StarletteHTTPException):
     if not request.url.path.startswith("/api"):
+        # The page has its own addresses, such as /board: opened directly, they get the page.
+        if exc.status_code == 404 and request.method == "GET" and "." not in request.url.path:
+            return FileResponse(WEB_DIR / "index.html")
         return await http_exception_handler(request, exc)
     code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "error")
     return _error(exc.status_code, code)
@@ -116,4 +120,4 @@ async def xiaozhi(ws: WebSocket) -> None:
     await Session(ws, ws.headers.get("device-id") or "unknown").run()
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent.parent / "web", html=True), name="web")
+app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

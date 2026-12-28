@@ -261,6 +261,20 @@ async def test_dashboard_command_carries_the_weather(page, device, test_db, monk
     assert (data["city"], data["text"], data["icon"], data["rain"]) == ("Forlì", "Clear", "sun", None)
 
 
+async def test_dashboard_command_carries_the_usage_and_the_status(page, device, test_db, monkeypatch):
+    await db.add_usage("m", "https://example.com/v1", 900, 100, None)
+    token = await pair(device)
+    data = {}
+    for name in ("consumi", "stato"):
+        waiting = await held(device, token, monkeypatch)
+        assert (await page.post(f"/api/boards/{DEVICE}/command", json={"dashboard": name})).status_code == 204
+        sent = (await waiting).json()["commands"]["dashboard"]
+        assert sent["name"] == name
+        data[name] = json.loads(sent["data"])
+    assert [row[1] for row in data["consumi"]["rows"][:2]] == ["1", "1.0k"]
+    assert [gauge["text"] for gauge in data["stato"]["gauges"]] == ["100%", "80%", "~0.7 W"]
+
+
 async def test_dashboard_command_without_weather(page, device, test_db, monkeypatch):
     async def forecast():
         raise api.weather.WeatherUnavailable
@@ -284,6 +298,7 @@ async def test_command_reaches_the_waiting_board(page, device, test_db, monkeypa
 
 @pytest.mark.parametrize("body", [
     {}, {"volume": 101}, {"brightness": 9}, {"wake": False}, {"wake": "yes"}, {"reboot": True}, {"volume": "50"},
+    {"dashboard": "timer"},
 ])
 async def test_bad_command_is_refused(page, device, test_db, body):
     await pair(device)

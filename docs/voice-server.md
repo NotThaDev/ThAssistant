@@ -53,7 +53,17 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 | `auth.py`, `api.py` | Sign-in and the API behind the web page |
 | `providers.py` | Provider presets, prices and usage totals |
 
-The web page is in `server/web/`: HTML, CSS and TypeScript, without a framework. The Docker build compiles `app.ts` to `app.js` and stops on a type error. During [local development](../README.md#develop-without-rebuilding-the-image) `tsc` writes it again at every change. After a change to the API, update the types at the top of `app.ts`.
+The web page is in `server/web/`: React and TypeScript, built by Vite to static files. The Docker build runs its tests and stops on a type error. During [local development](../README.md#develop-without-rebuilding-the-image) Vite serves it on port 5173.
+
+| Folder in `server/web/src/` | Content |
+|---|---|
+| `pages/` | One file for each address, such as `/board`; Settings is a folder |
+| `components/` | Parts used by more than one page; `ui/` holds the ones made by shadcn, with our colors and sizes |
+| `lib/` | Types and calls to the API, one file for each topic, and the rules of the settings form, with their tests |
+
+Only `lib/` calls the server: after a change to the API, update the file of that topic. The server returns the page for any address it does not know outside `/api`, so `/board` can be opened directly.
+
+The Content Security Policy blocks `<style>` tags added by scripts. Some libraries add them, so after adding a component look for violations in the browser console, on the page served by Docker: Vite does not send the policy.
 
 ## Tools
 
@@ -75,7 +85,7 @@ The weather data (city, day and date, condition, temperatures, chance of rain) g
 
 ## Board page
 
-The **Board** tab of the web page shows the state of a paired board, changes its volume and brightness, opens the weather and the clock, wakes it, puts it to sleep, stops a ringing timer, and sends it written questions. A written question skips only the speech recognition.
+The **Board** page of the web app shows the state of a paired board, changes its volume and brightness, opens the weather, the clock, the AI usage and the board status, wakes it, puts it to sleep, stops a ringing timer, and sends it written questions. A written question skips only the speech recognition.
 
 The WebSocket is open only during a conversation, so the page reaches the board in another way:
 
@@ -88,7 +98,7 @@ The WebSocket is open only during a conversation, so the page reaches the board 
 | `volume` | 0 to 100 |
 | `brightness` | 10 to 100 |
 | `wake`, `sleep`, `stop_ringing` | `true` |
-| `dashboard` | `name` (`meteo`, `orologio` or `none`) and, for the weather, `data`: the same as `show_dashboard`. Tha says nothing |
+| `dashboard` | `name` (`meteo`, `orologio`, `consumi`, `stato` or `none`) and, except for the clock and `none`, `data`: the same as `show_dashboard`. Tha says nothing |
 
 A command or a text that the board does not pick up in 15 seconds is dropped. The page shows the board as not connected 25 seconds after its last request. All this is kept in memory, in `live.py`.
 
@@ -164,10 +174,10 @@ docker compose run --rm -T server pytest -q -p no:cacheprovider
 
 GitHub Actions builds the image and runs the same tests on every pull request and on `main` ([ci.yml](../.github/workflows/ci.yml)), except the one that calls the real weather service.
 
-Check the types of the web page without Docker (needs Node):
+Test and build the web page without Docker (needs Node):
 
 ```bash
-cd web && npm ci && npx tsc --noEmit
+cd web && npm ci && npm test && npm run build
 ```
 
 ## Current limits

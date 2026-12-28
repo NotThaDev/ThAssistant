@@ -24,7 +24,7 @@ A new tab, "Board", between Status and Settings. With more than one paired board
 | Part | Content |
 |---|---|
 | State | connected or not, in a conversation or asleep, battery, Wi-Fi signal, firmware version, timer |
-| Controls | volume 0-100, brightness 10-100, "Wake up", "Sleep", "Stop ringing", "Show weather", "Show clock", "Close dashboard" |
+| Controls | volume 0-100, brightness 10-100, "Wake up", "Sleep", "Stop ringing", "Show weather", "Show clock", "Show AI usage", "Show board status", "Close dashboard" |
 | Write to Tha | text up to 500 characters, "Send", and the latest exchange below |
 
 - The page asks for new data every 2 seconds, only while the tab is open and visible.

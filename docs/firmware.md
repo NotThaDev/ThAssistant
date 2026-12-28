@@ -45,7 +45,7 @@ The code lasts 10 minutes. To pair again, see [Pairing a board](voice-server.md#
 | Press **BOOT** (the button on the board) | Starts listening; press again to stop. While a timer rings, only stops the ring |
 | Say **"Thavis"**, like the English name "Davis" | Starts listening (wake word); also stops a ringing timer |
 
-The **Board** tab of the web page does the same without the voice: wake Tha, put it to sleep, stop a ringing timer, write a question, change volume and brightness. Volume and brightness are saved on the board, but a volume of 0 becomes 10 after a restart.
+The **Board** page of the web app does the same without the voice: wake Tha, put it to sleep, stop a ringing timer, write a question, change volume and brightness. Volume and brightness are saved on the board, but a volume of 0 becomes 10 after a restart.
 
 Tha understands English and Italian, and answers in the language set in the web page. It answers with voice and shows its state on the face.
 
@@ -126,7 +126,7 @@ The board sends sound and shows what the server says; it reports its state to th
 
 ## Tested on the board
 
-Tried on the real board: pairing, questions by wake word, interrupting Tha with BOOT, the server stopped and started again during an answer, the computer put to sleep during a conversation, updates with `./install.sh` that keep Wi-Fi and pairing, dashboards, timer and the Board tab of the web page.
+Tried on the real board: pairing, questions by wake word, interrupting Tha with BOOT, the server stopped and started again during an answer, the computer put to sleep during a conversation, updates with `./install.sh` that keep Wi-Fi and pairing, dashboards, timer and the Board page of the web app. The Board page was then rebuilt with React, and the new one was tried only with a fake board.
 
 Not tried yet:
 

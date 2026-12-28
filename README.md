@@ -75,7 +75,7 @@ flowchart TB
 - **Speech to text**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper), `small` model
 - **Text to speech**: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), one English and one Italian voice
 - **LLM**: OpenAI-compatible client, [Groq](https://groq.com/) by default
-- **Web page**: TypeScript, HTML and CSS, without a framework
+- **Web page**: React, TypeScript, Tailwind CSS and shadcn/ui, built with Vite
 - **Database**: PostgreSQL
 - **Firmware**: ESP-IDF and LVGL, based on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32)
 
@@ -121,7 +121,7 @@ To understand what happens in between, read [How the voice server works](docs/vo
 
 ### Web page
 
-Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http://localhost:8000>. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** tab shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. The page is reachable only from the computer that runs the server.
+Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http://localhost:8000>. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. The page is reachable only from the computer that runs the server.
 
 The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Two ports](docs/voice-server.md#two-ports).
 
@@ -133,7 +133,7 @@ This runs the server and the web page directly on the computer, and only the dat
 process-compose up
 ```
 
-It stops the Docker server and takes its place, with the same ports and **the same database**, so a paired board keeps working. After a change to a Python file the server restarts by itself; after a change to the web page, reload it in the browser. The first start downloads the speech models to `~/.cache/tha`.
+It stops the Docker server and takes its place, with the same ports and **the same database**, so a paired board keeps working. After a change to a Python file the server restarts by itself; the web page is on <http://localhost:5173> and updates by itself. The first start downloads the speech models to `~/.cache/tha`.
 
 To go back to Docker, quit process-compose and run `docker compose up -d --build`.
 

@@ -9,10 +9,11 @@ import httpx
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
-from app import boards, db, live, weather
+from app import board_status, boards, db, live, weather
 from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
 from app.config import LANGUAGES, SPEECH_LANGUAGES, get_language, get_llm_config, get_speech_language, key_for
 from app.providers import PRESETS, normalize_url, summarize_usage
+from app.usage import board_data as usage_board_data
 
 log = logging.getLogger(__name__)
 
@@ -70,7 +71,7 @@ class CommandIn(BaseModel):
     wake: Literal[True] | None = None
     sleep: Literal[True] | None = None
     stop_ringing: Literal[True] | None = None
-    dashboard: Literal["meteo", "orologio", "none"] | None = None
+    dashboard: Literal["meteo", "orologio", "consumi", "stato", "none"] | None = None
 
     @model_validator(mode="after")
     def _one_key(self):
@@ -323,11 +324,21 @@ async def board_command(device_id: str, body: CommandIn) -> Response:
     commands = body.model_dump(exclude_none=True)
     if body.dashboard:
         commands["dashboard"] = {"name": body.dashboard}
+    data = None
     if body.dashboard == "meteo":
         try:
             data = weather.board_data(await weather.saved_forecast(), await get_language())
         except weather.WeatherUnavailable:
             raise ApiError(503, "weather_unavailable")
+    elif body.dashboard == "consumi":
+        data = usage_board_data(await usage(), await get_language())
+    elif body.dashboard == "stato":
+        language = await get_language()
+        report = live.snapshot(device_id)
+        if report is None:  # the board went away after _reachable()
+            raise ApiError(409, "board_offline")
+        data = board_status.board_data(report, language)
+    if data is not None:
         commands["dashboard"]["data"] = json.dumps(data, ensure_ascii=False)  # as in the board's show_dashboard tool
     live.queue(device_id, commands)
     return Response(status_code=204)
