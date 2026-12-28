@@ -97,7 +97,7 @@ You need Docker with Compose, and an API key from an OpenAI-compatible provider 
    ```
 
 2. Fill in `.env`. The comments in the file explain each variable.
-3. Start the server. The first start downloads the speech models:
+3. Start the server. The first start downloads the speech models, about 2 GB:
 
    ```bash
    docker compose up -d --build

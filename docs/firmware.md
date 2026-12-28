@@ -47,7 +47,7 @@ The code lasts 10 minutes. To pair again, see [Pairing a board](voice-server.md#
 
 The **Board** tab of the web page does the same without the voice: wake Tha, put it to sleep, stop a ringing timer, write a question, change volume and brightness. Volume and brightness are saved on the board, but a volume of 0 becomes 10 after a restart.
 
-Tha listens in the language set in the web page, English or Italian. It answers with voice and shows its state on the face.
+Tha understands English and Italian, and answers in the language set in the web page. It answers with voice and shows its state on the face.
 
 ### States of the face
 

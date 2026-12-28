@@ -13,7 +13,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from app import db, durations, intents, live, llm, providers, stt, tts, usage, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
-from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
+from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config, get_speech_language
 from app.mcp import McpClient
 from app.texts import TEXTS
 
@@ -296,8 +296,9 @@ class Session:
     async def _answer(self, audio=None, text=None) -> None:
         self.language = await get_language()
         if text is None:
+            language = await get_speech_language()
             started = time.monotonic()
-            text = await stt.transcribe(audio)
+            text = await stt.transcribe(audio, language)
             self.turn["stt"] = time.monotonic() - started
         if not text:
             await self.send_json({"type": "llm", "emotion": "neutral"})

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, StrictInt, field_validator, model_validat
 
 from app import boards, db, live, weather
 from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
-from app.config import LANGUAGES, get_language, get_llm_config, key_for
+from app.config import LANGUAGES, SPEECH_LANGUAGES, get_language, get_llm_config, get_speech_language, key_for
 from app.providers import PRESETS, normalize_url, summarize_usage
 
 log = logging.getLogger(__name__)
@@ -43,6 +43,7 @@ class WeatherIn(BaseModel):
 
 class SettingsIn(BaseModel):
     language: str | None = None
+    speech_language: str | None = None
     llm: LLMIn | None = None
     weather: WeatherIn | None = None
 
@@ -126,6 +127,7 @@ async def _settings_body() -> dict:
     city, lat, lon = await weather.location()
     return {
         "language": await get_language(),
+        "speech_language": await get_speech_language(),
         "llm": {
             "base_url": config.base_url,
             "model": config.model,
@@ -172,6 +174,8 @@ async def put_settings(body: SettingsIn) -> dict:
     invalid: list[str] = []
     if "language" in fields and body.language not in LANGUAGES:
         invalid.append("language")
+    if "speech_language" in fields and body.speech_language not in SPEECH_LANGUAGES:
+        invalid.append("speech_language")
     if "llm" in fields:
         if body.llm is None:
             invalid.append("llm")
@@ -191,6 +195,8 @@ async def put_settings(body: SettingsIn) -> dict:
     values: dict[str, str | None] = {}
     if "language" in fields:
         values["language"] = body.language
+    if "speech_language" in fields:
+        values["speech_language"] = body.speech_language
     if "llm" in fields:
         llm = body.llm
         effective = await get_llm_config()  # the URL the stored key belongs to

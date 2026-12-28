@@ -27,7 +27,7 @@ sequenceDiagram
 ```
 
 1. **Listening.** Audio arrives as Opus packets. A voice detector (Silero) notices when the user starts and stops speaking. The limit is 30 seconds per question. After 10 seconds without a question, counted from the end of the answer, the server closes the conversation, and the board waits for the wake word again. A noise without words does not restart the 10 seconds.
-2. **Speech to text.** Whisper gets only the parts with speech, because on silence it invents sentences. It understands English and Italian.
+2. **Speech to text.** Whisper gets only the parts with speech, because on silence it invents sentences. It understands English and Italian. **Settings → Language you speak** chooses one of them, or "Automatic", which guesses it for each sentence. This is separate from the language Tha answers in. In Italian, Whisper also gets a short list of usual commands as a hint.
 3. **Thinking.** Simple commands are answered without the model. Weather: any question about the weather, in Italian or English (e.g. "che tempo fa", "meteo", "piove", "will it rain", "quanti gradi ci sono"), for one day up to 14 days from now ("domani", "venerdì", "il 30", "on the 30th"), in any city (the city after "a", "in", "per", "for"; without one, the saved city). Time and sleep ("go to sleep", "vai a dormire", "buonanotte") match inside a sentence of up to 6 extra words, so "senti, che ore sono?" works, but "go to sleep and wake me at seven" goes to the model. Timers are set and cancelled when the whole sentence is about that, with a length in digits or words ("metti un timer di un'ora e mezza", "set a 5 minute timer", "ferma il timer"). Faces ("make a happy face" / "fai la faccia felice": happy, sad, surprised, angry, neutral) must be the whole sentence. An optional "jarvis" or "tha" can come first. A dashboard asked for by name ("meteo dashboard", "mostra l'orologio", "show me the timer") or closed ("chiudi il meteo", "close the dashboard") must be the whole sentence too. Anything else goes to the model: it receives the question, up to 6 recent messages and the list of tools. It can call tools, then answers. At most three requests per question, 10 seconds each, no retries.
 4. **Speaking.** The answer is spoken one sentence at a time, so the first words play while the rest is being prepared. Packets are sent in real time, because the board can queue only 20.
 
@@ -173,5 +173,6 @@ cd web && npm ci && npx tsc --noEmit
 ## Current limits
 
 - Traffic between board and server is not encrypted: someone already on the home network could read the voice and the token.
-- Speech is recognized with the `small` Whisper model, which can mishear short or unclear sentences.
+- Whisper (`large-v3-turbo`) can still mishear a word: in the last test, 25 of 30 Italian sentences said to the board were written down perfectly, and all 20 commands were recognized. It takes about 2 seconds for a short question and 1.7 GB of memory. Measurements: [italian-speech.md](plans/italian-speech.md).
+- With Italian chosen as the language you speak, English is written down badly, and the other way round.
 - Tha remembers recent messages, not everything ever said.
