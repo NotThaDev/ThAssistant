@@ -64,9 +64,8 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 - **Usage dashboard on the board.** A view on Tha's screen, next to the weather and the clock, with what the language model used today and this month: requests, tokens and cost. Builds on step 4; the charts in the web page are a separate item below.
   - **Plan:** [usage-dashboard.md](plans/usage-dashboard.md).
   - **Done when:** asked by voice, the view opens on the board with the same numbers as the Usage tab.
-- **Board status dashboard.** A view on Tha's screen with brightness, battery and power consumption of the board. Builds on step 4.
-  - **To decide first:** how to get the power consumption (an external sensor or an estimate), whether brightness can also be changed by voice, and how the view is opened.
-  - **Already known:** the board's battery reading comes from the voltage, which gives the level but not the consumption.
+- **Board status dashboard.** A view on Tha's screen with brightness, battery and estimated power consumption of the board, and the brightness changed by voice. Builds on step 4.
+  - **Plan:** [board-status-dashboard.md](plans/board-status-dashboard.md).
   - **Done when:** the view shows the real brightness and battery level, and the consumption was compared with a USB power meter.
 - **Animations and improvements to Tha.** Three parts, which can be done one at a time:
   - **Face:** new expressions, smoother transitions, more movement of the eyes and the halo.
