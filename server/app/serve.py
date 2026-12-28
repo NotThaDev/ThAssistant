@@ -1,3 +1,4 @@
+import os
 import socket
 
 import uvicorn
@@ -20,10 +21,11 @@ async def app(scope, receive, send) -> None:
 
 def main() -> None:
     sockets = []
-    for port in (MAIN_PORT, DEVICE_PORT):
+    # Outside Docker, MAIN_HOST=127.0.0.1 keeps the web page off the home network.
+    for host, port in ((os.environ.get("MAIN_HOST", "0.0.0.0"), MAIN_PORT), ("0.0.0.0", DEVICE_PORT)):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind(("0.0.0.0", port))
+        sock.bind((host, port))
         sockets.append(sock)
     # Imported by name, so uvicorn loads this module's app; its state lives in app.main and app.boards.
     uvicorn.Server(uvicorn.Config("app.serve:app", ws="websockets")).run(sockets=sockets)

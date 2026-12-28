@@ -53,7 +53,7 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 | `auth.py`, `api.py` | Sign-in and the API behind the web page |
 | `providers.py` | Provider presets, prices and usage totals |
 
-The web page is in `server/web/`: HTML, CSS and TypeScript, without a framework. The Docker build compiles `app.ts` to `app.js` and stops on a type error. After a change to the API, update the types at the top of `app.ts`.
+The web page is in `server/web/`: HTML, CSS and TypeScript, without a framework. The Docker build compiles `app.ts` to `app.js` and stops on a type error. During [local development](../README.md#develop-without-rebuilding-the-image) `tsc` writes it again at every change. After a change to the API, update the types at the top of `app.ts`.
 
 ## Tools
 
