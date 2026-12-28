@@ -6,6 +6,7 @@
 #include "tha_motion.h"
 
 #include <string>
+#include <vector>
 
 // What the server sends with show_dashboard("meteo"). The words are already in Tha's language.
 struct ThaWeather {
@@ -14,15 +15,26 @@ struct ThaWeather {
     int temp = 0, max = 0, min = 0, rain = 0;
 };
 
-// The weather, clock and timer views of docs/assets/dashboard-mockup.html, around the small Tha.
+// What the server sends with show_dashboard("consumi"). columns: 0..2; rows: 1..3, each label + 1..2 values;
+// chart: empty, or 1..7 counts with the last one = today.
+struct ThaTable {
+    std::string title;
+    std::vector<std::string> columns;
+    std::vector<std::vector<std::string>> rows;
+    std::string chart_label;
+    std::vector<int> chart;
+};
+
+// The weather, clock, timer and table views of docs/assets/dashboard-mockup.html, around the small Tha.
 // Every call needs the display lock.
 class ThaDashboard {
 public:
-    enum class View { kNone, kWeather, kClock, kTimer };
+    enum class View { kNone, kWeather, kClock, kTimer, kTable };
 
     void Create(lv_obj_t* screen, const lv_font_t* text_font);  // everything starts hidden
     void SetTextFont(const lv_font_t* text_font);
     void SetWeather(const ThaWeather& weather);
+    void SetTable(const ThaTable& table);
     void Show(View view, View leaving = View::kNone);  // leaving: still on the screen during a transition
     // Puts the pieces of both views where they are u ms after the change started; past its end, all in place.
     void Move(View from, View to, ThaMotion::Style style, float u);
@@ -35,6 +47,8 @@ public:
 private:
     static constexpr int kCells = 8;     // "HH:MM:SS"
     static constexpr int kIconLines = 9;
+    static constexpr int kTableRows = 3;
+    static constexpr int kChartBars = 7;
 
     struct Line {
         lv_obj_t* obj = nullptr;
@@ -45,6 +59,7 @@ private:
     lv_obj_t* Rect(lv_obj_t* parent, float cx, float cy, float w, float h, float r, uint32_t color);
     void SetLine(Line& line, lv_obj_t* parent, const float (*pts)[2], int n, uint32_t color, float width);
     void DrawIcon(const std::string& name);
+    void LayoutTable();  // places and fills the table from table_data_ with text_font_
     template <typename F>
     void ForEachPiece(View view, F place);
 
@@ -52,6 +67,16 @@ private:
     lv_obj_t* weather_ = nullptr;
     lv_obj_t* clock_ = nullptr;
     lv_obj_t* timer_ = nullptr;
+    lv_obj_t* table_ = nullptr;
+    ThaTable table_data_;
+    const lv_font_t* text_font_ = nullptr;
+    lv_obj_t* table_title_ = nullptr;
+    lv_obj_t* table_heads_[2] = {};
+    lv_obj_t* table_row_labels_[kTableRows] = {};
+    lv_obj_t* table_values_[kTableRows][2] = {};
+    lv_obj_t* table_seps_[kTableRows] = {};  // 1px line above each row
+    lv_obj_t* chart_label_ = nullptr;
+    lv_obj_t* chart_bars_[kChartBars] = {};  // by slot; the last slot is today
 
     lv_obj_t* city_ = nullptr;
     lv_obj_t* day_ = nullptr;

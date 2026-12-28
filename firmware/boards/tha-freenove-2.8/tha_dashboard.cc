@@ -19,7 +19,7 @@ constexpr int kTimeBaseline = 172;
 constexpr int kMinYear = 2025 - 1900;  // earlier means SNTP and OTA have not set the clock
 constexpr float kPi = 3.14159265f;
 
-enum class Align { kStart, kMiddle };
+enum class Align { kStart, kMiddle, kEnd };
 
 int Round(float v) { return static_cast<int>(lroundf(v)); }
 
@@ -44,11 +44,13 @@ lv_obj_t* NewBox(lv_obj_t* parent, int x, int y, int w, int h) {
 }
 
 // x and baseline are in the parent's coordinates; the baseline is the text's bottom line, as in the mock-up.
+// kEnd: x is the right edge.
 void PlaceLabel(lv_obj_t* label, const lv_font_t* font, int x, int baseline, int width, Align align) {
     lv_obj_set_style_text_font(label, font, 0);
     const bool middle = align == Align::kMiddle;
-    lv_obj_set_style_text_align(label, middle ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
-    const int left = middle ? x - width / 2 : x;
+    const bool end = align == Align::kEnd;
+    lv_obj_set_style_text_align(label, middle ? LV_TEXT_ALIGN_CENTER : end ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
+    const int left = middle ? x - width / 2 : end ? x - width : x;
     lv_obj_set_pos(label, left, TopOf(font, baseline));
     lv_obj_set_size(label, width, font->line_height);
 }
@@ -72,7 +74,7 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     using ThaColors::kMist;
     using ThaColors::kTrack;
 
-    for (lv_obj_t** root : {&weather_, &clock_, &timer_}) {
+    for (lv_obj_t** root : {&weather_, &clock_, &timer_, &table_}) {
         *root = NewBox(screen, 0, 0, kScreenW, kScreenH);
         lv_obj_add_flag(*root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_background(*root);  // Tha and its halo pass in front
@@ -124,10 +126,28 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     Rect(bell_, 30, 10, 6, 7, 3, kHalo);
     lv_obj_add_flag(bell_, LV_OBJ_FLAG_HIDDEN);
 
+    // Table: LayoutTable places and shows the parts that the data uses
+    table_title_ = Label(table_, &lv_font_montserrat_28, kMist);
+    for (lv_obj_t*& head : table_heads_) {
+        head = Label(table_, &lv_font_montserrat_14, kLilac);
+    }
+    for (int r = 0; r < kTableRows; r++) {
+        table_seps_[r] = Rect(table_, 160, 104 + 26 * r + 0.5f, 292, 1, 0, kTrack);  // y = baseline - 18
+        table_row_labels_[r] = Label(table_, text_font, kLilac);
+        for (lv_obj_t*& value : table_values_[r]) {
+            value = Label(table_, text_font, kMist);
+        }
+    }
+    chart_label_ = Label(table_, &lv_font_montserrat_14, kLilac);
+    for (lv_obj_t*& bar : chart_bars_) {
+        bar = Rect(table_, 0, 0, 18, 2, 3, kLilac);
+    }
+
     SetTextFont(text_font);
 }
 
 void ThaDashboard::SetTextFont(const lv_font_t* font) {
+    text_font_ = font;
     PlaceLabel(city_, font, 112, 44, 190, Align::kStart);
     PlaceLabel(day_, font, 112, 64, 190, Align::kStart);
     PlaceLabel(text_, font, 16, 174, 288, Align::kStart);
@@ -135,6 +155,79 @@ void ThaDashboard::SetTextFont(const lv_font_t* font) {
         PlaceLabel(label, font, 28, 18, 72, Align::kStart);  // local to its box
     }
     PlaceLabel(clock_date_, font, 160, 206, 200, Align::kMiddle);
+    LayoutTable();
+}
+
+void ThaDashboard::SetTable(const ThaTable& table) {
+    table_data_ = table;
+    LayoutTable();
+}
+
+// Two columns or values sit at right edges 208 and 306; one goes at 306.
+namespace {
+int RightEdge(int count, int index) { return count == 2 && index == 0 ? 208 : 306; }
+}  // namespace
+
+void ThaDashboard::LayoutTable() {
+    using ThaColors::kAmethyst;
+    using ThaColors::kLilac;
+
+    const ThaTable& t = table_data_;
+    PlaceLabel(table_title_, &lv_font_montserrat_28, 112, 62, 200, Align::kStart);
+    lv_label_set_text(table_title_, t.title.c_str());
+
+    const int columns = std::min<int>(static_cast<int>(t.columns.size()), 2);
+    for (int c = 0; c < 2; c++) {
+        SetHidden(table_heads_[c], c >= columns);
+        if (c < columns) {
+            lv_label_set_text(table_heads_[c], t.columns[c].c_str());
+            PlaceLabel(table_heads_[c], &lv_font_montserrat_14, RightEdge(columns, c), 99, 90, Align::kEnd);
+        }
+    }
+
+    for (int r = 0; r < kTableRows; r++) {
+        const bool used = r < static_cast<int>(t.rows.size());
+        const int size = used ? static_cast<int>(t.rows[r].size()) : 0;  // label + 1..2 values
+        const int values = std::clamp(size - 1, 0, 2);
+        const int baseline = 122 + 26 * r;
+        SetHidden(table_seps_[r], size == 0);
+        SetHidden(table_row_labels_[r], size == 0);
+        if (size > 0) {
+            lv_label_set_text(table_row_labels_[r], t.rows[r][0].c_str());
+            PlaceLabel(table_row_labels_[r], text_font_, 14, baseline, 100, Align::kStart);
+        }
+        for (int v = 0; v < 2; v++) {
+            lv_obj_t* value = table_values_[r][v];
+            SetHidden(value, v >= values);
+            if (v < values) {
+                lv_label_set_text(value, t.rows[r][v + 1].c_str());
+                PlaceLabel(value, text_font_, RightEdge(values, v), baseline, values == 1 ? 188 : 90, Align::kEnd);
+            }
+        }
+    }
+
+    const int points = std::min<int>(static_cast<int>(t.chart.size()), kChartBars);
+    SetHidden(chart_label_, points == 0);
+    if (points > 0) {
+        lv_label_set_text(chart_label_, t.chart_label.c_str());
+        PlaceLabel(chart_label_, &lv_font_montserrat_14, 14, 224, 125, Align::kStart);
+    }
+    int largest = 0;
+    for (int i = 0; i < points; i++) {
+        largest = std::max(largest, t.chart[i]);
+    }
+    for (int slot = 0; slot < kChartBars; slot++) {
+        const int index = slot - (kChartBars - points);  // the last slot is the last value
+        lv_obj_t* bar = chart_bars_[slot];
+        SetHidden(bar, index < 0);
+        if (index < 0) {
+            continue;
+        }
+        const int h = std::max(static_cast<int>(std::lround(t.chart[index] * 30.0 / std::max(largest, 1))), 2);
+        lv_obj_set_pos(bar, 144 + 24 * slot, 224 - h);
+        lv_obj_set_size(bar, 18, h);
+        lv_obj_set_style_bg_color(bar, lv_color_hex(slot == kChartBars - 1 ? kAmethyst : kLilac), 0);
+    }
 }
 
 void ThaDashboard::SetWeather(const ThaWeather& w) {
@@ -158,6 +251,7 @@ void ThaDashboard::Show(View view, View leaving) {
     SetHidden(weather_, view != View::kWeather && leaving != View::kWeather);
     SetHidden(clock_, view != View::kClock && leaving != View::kClock);
     SetHidden(timer_, view != View::kTimer && leaving != View::kTimer);
+    SetHidden(table_, view != View::kTable && leaving != View::kTable);
 }
 
 // Calls place(object, order, height) for each piece that moves alone. Same order as the mock-up.
@@ -180,6 +274,17 @@ void ThaDashboard::ForEachPiece(View view, F place) {
         place(track_, 1, 200);
         place(bar_, 1, 200);
         place(bell_, 2, 72);
+    } else if (view == View::kTable) {
+        place(table_title_, 0, 52);
+        for (lv_obj_t* head : table_heads_) place(head, 1, 96);
+        for (int r = 0; r < kTableRows; r++) {
+            const int height = 118 + 26 * r;
+            place(table_row_labels_[r], 2 + r, height);
+            for (lv_obj_t* value : table_values_[r]) place(value, 2 + r, height);
+            place(table_seps_[r], 2 + r, height);
+        }
+        place(chart_label_, 5, 210);
+        for (lv_obj_t* bar : chart_bars_) place(bar, 5, 210);
     }
 }
 
