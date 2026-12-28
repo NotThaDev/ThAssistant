@@ -11,6 +11,7 @@ Chosen by the user:
 
 Proposed here:
 
+- **Bars for the last 7 days** under the table: requests for each day, today highlighted. Added by the user after the first mock-up.
 - **One generic table view on the board**, not a view made for usage: a title, up to two column heads and up to three rows of text. Reason: the board status dashboard is a table too, so the LVGL work is done once.
 - **All the text comes from the server**, already formatted and in Tha's language, as the words of the weather do. The board only places it.
 - **Same place for Tha as with the weather**: small, top left.
@@ -27,8 +28,9 @@ Display 320×240, small Tha at the top left, battery in its corner.
 |---|---|---|
 | Requests | 42 | 1310 |
 | Tokens | 86.4k | 2.7M |
-| Cost | $0.0312 | $0.97 |
+| Cost | $0.0312 | $0.9700 |
 
+- Under the table, seven bars scaled to the highest day. A day without requests is a thin line.
 - Tokens are input plus output. From 1000 they are shortened to one decimal, `k` or `M`.
 - The cost has four decimals below one dollar and two above, as in the Usage tab.
 - A mock-up in `docs/assets/dashboard-mockup.html` comes before the firmware code. The user approves it.
@@ -53,10 +55,11 @@ sequenceDiagram
 
 ```json
 {"title": "Consumi AI", "columns": ["Oggi", "Questo mese"],
- "rows": [["Richieste", "42", "1310"], ["Token", "86.4k", "2.7M"], ["Costo", "$0.0312", "$0.97"]]}
+ "rows": [["Richieste", "42", "1310"], ["Token", "86.4k", "2.7M"], ["Costo", "$0.0312", "$0.9700"]],
+ "chart": {"label": "Richieste\nultimi 7 giorni", "values": [12, 30, 25, 0, 48, 61, 42]}}
 ```
 
-`columns` has zero to two texts, `rows` one to three. Each row has a label, then one or two values. The board refuses anything else with an error, and cuts texts that are too long with dots.
+`columns` has zero to two texts, `rows` one to three. Each row has a label, then one or two values. `chart` is optional: a label and one to seven whole numbers from 0, the last one is today. The board refuses anything else with an error, and cuts texts that are too long with dots.
 
 ### Voice
 
@@ -74,6 +77,7 @@ sequenceDiagram
 
 - `db.get_usage` reads from the earlier of 29 days ago and the first day of the month. Today it reads 30 days, so on the 31st the first day of the month would be missing. A small function without the database, `providers.first_day(today)`, chooses the day, so a test can give it any date.
 - `providers.summarize_usage` adds `this_month`. `last_30_days` and `days` do not change.
+- The bars come from the last 7 entries of `days`, so no other query is needed.
 - A new `usage.py` holds the table and the spoken sentence, as `weather.board_data` does for the weather.
 - `Session.call_tool` fills the data for `consumi` as it does for `meteo`.
 
@@ -145,4 +149,4 @@ No new dependency, table, column or setting.
 
 ## Out of scope
 
-Charts, usage by model or by day, the provider's remaining quota, a button for this dashboard in the Board tab, numbers that refresh by themselves.
+Other charts, usage by model, the provider's remaining quota, a button for this dashboard in the Board tab, numbers that refresh by themselves.

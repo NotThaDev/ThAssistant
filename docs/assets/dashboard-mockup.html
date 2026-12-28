@@ -246,22 +246,34 @@ function weatherView(d) {
 }
 
 // Table: title beside Tha, up to two column heads, up to three rows. Values are right-aligned.
+// Optional chart below: a two-line label and up to seven bars, the last one (today) highlighted.
 const TABLE_X = [208, 306];
 function tableView(d) {
   const M = C.mist, L = C.lilac;
   const x = TABLE_X.slice(2 - Math.max(d.rows[0].length - 1, 1));
   let out = T(112, 62, 28, M, d.title);
-  d.columns.forEach((c, i) => out += T(x[i], 120, 14, L, c, 'end'));
+  d.columns.forEach((c, i) => out += T(x[i], 108, 14, L, c, 'end'));
   d.rows.forEach(([label, ...values], r) => {
-    const y = 154 + r * 32;
-    out += rect(160, y - 22, 292, 1, 0, C.track) + T(14, y, 16, L, label);
+    const y = 132 + r * 24;
+    out += rect(160, y - 17, 292, 1, 0, C.track) + T(14, y, 16, L, label);
     values.forEach((v, i) => out += T(x[i], y, 16, M, v, 'end', TN));
   });
+  if (d.chart) {
+    const { label, values } = d.chart, max = Math.max(...values, 1);
+    out += rect(160, 189, 292, 1, 0, C.track);
+    label.split('\n').forEach((l, i) => out += T(14, 209 + i * 18, 14, L, l));
+    values.forEach((v, i) => {
+      const h = Math.max(Math.round(v / max * 36), 2);
+      out += rect(153 + i * 24, 232 - h / 2, 18, h, 3, i === values.length - 1 ? C.amethyst : L);
+    });
+  }
   return out;
 }
-const usage = (title, columns, labels, a, b) => ({ title, columns, rows: labels.map((l, i) => [l, a[i], b[i]]) });
-const EN = ['AI usage', ['Today', 'This month'], ['Requests', 'Tokens', 'Cost']];
-const IT = ['Consumi AI', ['Oggi', 'Questo mese'], ['Richieste', 'Token', 'Costo']];
+const WEEK = [12, 30, 25, 0, 48, 61, 42];
+const usage = (title, columns, labels, label, a, b, values = WEEK) =>
+  ({ title, columns, rows: labels.map((l, i) => [l, a[i], b[i]]), chart: { label, values } });
+const EN = ['AI usage', ['Today', 'This month'], ['Requests', 'Tokens', 'Cost'], 'Requests\nlast 7 days'];
+const IT = ['Consumi AI', ['Oggi', 'Questo mese'], ['Richieste', 'Token', 'Costo'], 'Richieste\nultimi 7 giorni'];
 
 const clockView = () => T(160, 172, 48, C.mist, '14:32', 'middle', TN) + T(160, 206, 16, C.lilac, '26/12/2026', 'middle');
 
@@ -349,11 +361,11 @@ add('weather', 'Tomorrow, temp null: max shown as the big number, no rain', () =
 add('weather', 'Storm, long city name cut with …, long text', () => frame({ state: 'idle', place: 1, view: 'weather', data: WX.storm }, 0));
 
 const table = (caption, data) => add('table', caption, () => frame({ state: 'idle', place: 1, view: 'table', data }, 0));
-table('English, usual values', usage(...EN, ['42', '86.4k', '$0.0312'], ['1310', '2.7M', '$0.97']));
-table('Italian, usual values', usage(...IT, ['42', '86.4k', '$0.0312'], ['1310', '2.7M', '$0.97']));
+table('English, usual values', usage(...EN, ['42', '86.4k', '$0.0312'], ['1310', '2.7M', '$0.9700']));
+table('Italian, usual values', usage(...IT, ['42', '86.4k', '$0.0312'], ['1310', '2.7M', '$0.9700']));
 table('English, longest values expected', usage(...EN, ['99999', '999.9k', '$0.9999+'], ['999999', '999.9M', '$9999.99+']));
 table('Italian, longest values expected', usage(...IT, ['99999', '999.9k', '$0.9999+'], ['999999', '999.9M', '$9999.99+']));
-table('Italian, price not known', usage(...IT, ['3', '999', 'n.d.'], ['3', '999', 'n.d.']));
+table('Italian, price not known', usage(...IT, ['3', '999', 'n.d.'], ['3', '999', 'n.d.'], [0, 0, 0, 0, 0, 0, 3]));
 
 for (const n of ['sun', 'moon', 'partly', 'cloud', 'fog', 'rain', 'snow', 'storm'])
   add('icons', n, () => `<rect width="120" height="120" fill="${C.ink}"/>` + weatherIcon(n, 60, 60), '0 0 120 120', 'sm');
