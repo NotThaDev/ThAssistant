@@ -56,7 +56,7 @@ sequenceDiagram
 ```json
 {"title": "Consumi AI", "columns": ["Oggi", "Questo mese"],
  "rows": [["Richieste", "42", "1310"], ["Token", "86.4k", "2.7M"], ["Costo", "$0.0312", "$0.9700"]],
- "chart": {"label": "Richieste\nultimi 7 giorni", "values": [12, 30, 25, 0, 48, 61, 42]}}
+ "chart": {"label": "Richieste 7g", "values": [12, 30, 25, 0, 48, 61, 42]}}
 ```
 
 `columns` has zero to two texts, `rows` one to three. Each row has a label, then one or two values. `chart` is optional: a label and one to seven whole numbers from 0, the last one is today. The board refuses anything else with an error, and cuts texts that are too long with dots.
