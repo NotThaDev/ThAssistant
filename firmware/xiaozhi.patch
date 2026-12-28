@@ -1,5 +1,5 @@
 diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
-index 2e46a3d..246e5f1 100644
+index 2e46a3d..7722615 100644
 --- a/main/CMakeLists.txt
 +++ b/main/CMakeLists.txt
 @@ -963,6 +963,11 @@ elseif(CONFIG_BOARD_TYPE_Freenove_ESP32S3_DISPLAY_2_8_LCD)
@@ -14,6 +14,14 @@ index 2e46a3d..246e5f1 100644
  elseif(CONFIG_BOARD_TYPE_AI_VOX3)
      set(BOARD_DIR "nulllab-ai-vox-v3")
      set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
+@@ -1624,3 +1629,7 @@ if ("${size}" AND "${offset}")
+ else()
+     message(STATUS "Assets partition not found, using v1 partition table")
+ endif()
++
++# Tha: LVGL draws every frame on the CPU, so only LVGL is built for speed
++idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
++target_compile_options(${lvgl_lib} PRIVATE -O2)
 diff --git a/main/Kconfig.projbuild b/main/Kconfig.projbuild
 index ccae913..e8c8ec6 100644
 --- a/main/Kconfig.projbuild
@@ -134,3 +142,46 @@ index 8f0d812..7a7f2fd 100644
      void Reboot();
      void WakeWordInvoke(const std::string& wake_word);
      bool UpgradeFirmware(const std::string& url, const std::string& version = "");
+diff --git a/main/assets.cc b/main/assets.cc
+index aff9540..fd925e7 100644
+--- a/main/assets.cc
++++ b/main/assets.cc
+@@ -289,6 +289,9 @@ bool Assets::LvglStrategy::Apply(Assets* assets, bool refresh_display_theme) {
+         return true;
+     }
+ 
++    // Fonts and images are allocated from LVGL's heap, which the LVGL task also uses: only this
++    // lock protects it.
++    DisplayLockGuard lock(display);
+     auto& theme_manager = LvglThemeManager::GetInstance();
+     auto light_theme = theme_manager.GetTheme("light");
+     auto dark_theme = theme_manager.GetTheme("dark");
+diff --git a/main/display/lcd_display.cc b/main/display/lcd_display.cc
+index 7be9bad..be4522a 100644
+--- a/main/display/lcd_display.cc
++++ b/main/display/lcd_display.cc
+@@ -178,7 +178,7 @@ SpiLcdDisplay::SpiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_h
+         .panel_handle = panel_,
+         .control_handle = nullptr,
+         .buffer_size = static_cast<uint32_t>(width_ * 20),
+-        .double_buffer = false,
++        .double_buffer = true,
+         .trans_size = 0,
+         .hres = static_cast<uint32_t>(width_),
+         .vres = static_cast<uint32_t>(height_),
+diff --git a/scripts/build.py b/scripts/build.py
+index 85a1d36..35f2e90 100755
+--- a/scripts/build.py
++++ b/scripts/build.py
+@@ -353,6 +353,11 @@ def _wake_word_sdkconfig_options(
+         options.append("CONFIG_WAKE_WORD_DISABLED=y")
+         return normalized, options, ["CONFIG_WAKE_WORD_DISABLED"]
+ 
++    # The board's config.json gives the phrases, the threshold and the MultiNet model.
++    if normalized == "custom":
++        options.append("CONFIG_USE_CUSTOM_WAKE_WORD=y")
++        return normalized, options, ["CONFIG_USE_CUSTOM_WAKE_WORD"]
++
+     if target not in _ESP_WAKE_WORD_TARGETS | _AFE_WAKE_WORD_TARGETS:
+         raise ValueError(f"Wake-word selection is not supported for target {target}")
+     if not _WAKE_WORD_MODEL_PATTERN.fullmatch(normalized):

@@ -4,14 +4,14 @@ What we want to build, and what each step must deliver. Read this first when you
 
 ## The goal
 
-A small friendly robot face on the desk, called Tha. You say "Ehi Tha", ask something, and it answers by voice. It shows how it feels with its face, and shows weather, clock and timers on its screen. The software that listens and speaks runs at home; only the text of the conversation goes to the language model you choose.
+A small friendly robot face on the desk, called Tha. You say "Thavis", ask something, and it answers by voice. It shows how it feels with its face, and shows weather, clock and timers on its screen. The software that listens and speaks runs at home; only the text of the conversation goes to the language model you choose.
 
 A normal day, when everything is done:
 
 1. Tha waits on the desk with its eyes open.
-2. You say "Ehi Tha, che tempo fa?". The eyes show that it is listening, then thinking.
+2. You say "Thavis, che tempo fa?". The eyes show that it is listening, then thinking.
 3. Tha moves to the top-left corner, the weather fills the rest of the screen, and the voice tells you the forecast.
-4. You say "Ehi Tha, metti un timer di dieci minuti". The countdown appears, and Tha calls you when it ends.
+4. You say "Thavis, metti un timer di dieci minuti". The countdown appears, and Tha calls you when it ends.
 5. If the API key is missing or the server is off, the face shows it, so you know what to fix.
 6. From a web page you change language, model or key, and read past conversations.
 
@@ -33,7 +33,7 @@ flowchart TB
 | 2. Web page | Configure Tha from the browser | 1 | Done |
 | 3. Firmware | Talk to the real board and see the face | 1, the board | Done |
 | 4. Tools and dashboards | Weather, clock and timer on the screen | 3 | Done |
-| 5. Wake word | "Ehi Tha" instead of the built-in one | 3 | To plan |
+| 5. Wake word | "Thavis" instead of the built-in one | 3 | In progress |
 
 ### 1. Voice server
 
@@ -53,13 +53,9 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 
 ### 5. Wake word
 
-- **Result:** "Ehi Tha" wakes the board. It is fixed, not configurable.
-- **Already known:**
-  - xiaozhi uses Espressif's wake word engines; microWakeWord, our first idea, is not included and must be added
-  - microWakeWord is trained on generated voices, so Italian ones are needed
-  - xiaozhi also has a custom wake word option based on MultiNet, which needs no training; its documentation mentions only Chinese pinyin, so check whether it can work for "Ehi Tha"
-- **To decide first:** which of the two ways to use, after a short trial of both.
-- **Done when:** measured on the real board, it wakes up reliably at normal distance and does not wake up by itself during a day of normal use. Agree on the numbers in the plan.
+- **Result:** "Thavis", said "Davis", wakes the board. It is fixed, not configurable. The first idea was "Ehi Tha", probably too short to be recognised reliably (not measured).
+- **Plan:** [step-5-wake-word.md](plans/step-5-wake-word.md). It works from close up; the trial at a distance and the day of normal use are still to do.
+- **Done when:** at least 18 wake-ups out of 20 at 2 metres in a quiet room, and at most 1 false wake-up in a day of normal use.
 
 ## After the steps
 
@@ -75,7 +71,7 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **Done when:** the view shows the real brightness and battery level, and the consumption was compared with a USB power meter.
 - **Animations and improvements to Tha.** Three parts, which can be done one at a time:
   - **Face:** new expressions, smoother transitions, more movement of the eyes and the halo.
-  - **Dashboards:** transitions when Tha moves to the corner and when a view opens, changes or closes.
+  - **Dashboards:** written: three transitions picked at random when a view opens, changes or closes. Still to try on the real board.
   - **Conversation:** more natural and faster answers, more personality, better understanding of what the user says.
   - **To decide first:** which animations, on a mock-up approved before writing firmware, and which conversation problems to fix, starting from real examples.
   - **Done when:** the animations are smooth on the real board without disturbing the audio, and the chosen examples get a better answer, with the answer time measured before and after.

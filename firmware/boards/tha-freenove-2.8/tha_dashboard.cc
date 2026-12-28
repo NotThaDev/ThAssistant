@@ -75,9 +75,10 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     for (lv_obj_t** root : {&weather_, &clock_, &timer_}) {
         *root = NewBox(screen, 0, 0, kScreenW, kScreenH);
         lv_obj_add_flag(*root, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_background(*root);  // Tha and its halo pass in front
     }
 
-    // Weather. Coordinates are screen coordinates; icon_ and rain_box_ use their own.
+    // Weather. Coordinates are screen coordinates; icon_ and the three boxes use their own.
     city_ = Label(weather_, text_font, kMist);
     day_ = Label(weather_, text_font, kLilac);
     icon_ = NewBox(weather_, 110, 76, 80, 72);
@@ -85,12 +86,14 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     PlaceLabel(temp_, &lv_font_montserrat_48, 200, 130, 110, Align::kStart);
     text_ = Label(weather_, text_font, kMist);
 
-    max_ = Label(weather_, text_font, kMist);
-    min_ = Label(weather_, text_font, kMist);
-    const float up[4][2] = {{23, 204}, {29, 214}, {17, 214}, {23, 204}};
-    SetLine(max_mark_, weather_, up, 4, kHalo, 3);
-    const float down[4][2] = {{123, 216}, {129, 206}, {117, 206}, {123, 216}};
-    SetLine(min_mark_, weather_, down, 4, kLilac, 3);
+    max_box_ = NewBox(weather_, 9, 198, 100, 28);
+    const float up[4][2] = {{14, 6}, {20, 16}, {8, 16}, {14, 6}};
+    SetLine(max_mark_, max_box_, up, 4, kHalo, 3);
+    max_ = Label(max_box_, text_font, kMist);
+    min_box_ = NewBox(weather_, 109, 198, 100, 28);
+    const float down[4][2] = {{14, 18}, {20, 8}, {8, 8}, {14, 18}};
+    SetLine(min_mark_, min_box_, down, 4, kLilac, 3);
+    min_ = Label(min_box_, text_font, kMist);
 
     rain_box_ = NewBox(weather_, 209, 198, 100, 28);
     Rect(rain_box_, 14, 14, 10, 10, 5, kLilac);
@@ -108,7 +111,7 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
         cell = Label(timer_, &lv_font_montserrat_48, kMist);
         lv_obj_add_flag(cell, LV_OBJ_FLAG_HIDDEN);
     }
-    Rect(timer_, 160, 200, kBarW, 10, 5, kTrack);
+    track_ = Rect(timer_, 160, 200, kBarW, 10, 5, kTrack);
     bar_ = Rect(timer_, 160, 200, kBarW, 10, 5, kLilac);
     lv_obj_add_flag(bar_, LV_OBJ_FLAG_HIDDEN);
 
@@ -128,9 +131,9 @@ void ThaDashboard::SetTextFont(const lv_font_t* font) {
     PlaceLabel(city_, font, 112, 44, 190, Align::kStart);
     PlaceLabel(day_, font, 112, 64, 190, Align::kStart);
     PlaceLabel(text_, font, 16, 174, 288, Align::kStart);
-    PlaceLabel(max_, font, 37, 216, 80, Align::kStart);
-    PlaceLabel(min_, font, 137, 216, 80, Align::kStart);
-    PlaceLabel(rain_, font, 28, 18, 72, Align::kStart);  // local to rain_box_
+    for (lv_obj_t* label : {max_, min_, rain_}) {
+        PlaceLabel(label, font, 28, 18, 72, Align::kStart);  // local to its box
+    }
     PlaceLabel(clock_date_, font, 160, 206, 200, Align::kMiddle);
 }
 
@@ -146,14 +149,49 @@ void ThaDashboard::SetWeather(const ThaWeather& w) {
     DrawIcon(w.icon);
 }
 
-void ThaDashboard::Show(View view) {
-    if (view == view_) {
+void ThaDashboard::Show(View view, View leaving) {
+    if (view == view_ && leaving == leaving_) {
         return;
     }
     view_ = view;
-    SetHidden(weather_, view != View::kWeather);
-    SetHidden(clock_, view != View::kClock);
-    SetHidden(timer_, view != View::kTimer);
+    leaving_ = leaving;
+    SetHidden(weather_, view != View::kWeather && leaving != View::kWeather);
+    SetHidden(clock_, view != View::kClock && leaving != View::kClock);
+    SetHidden(timer_, view != View::kTimer && leaving != View::kTimer);
+}
+
+// Calls place(object, order, height) for each piece that moves alone. Same order as the mock-up.
+template <typename F>
+void ThaDashboard::ForEachPiece(View view, F place) {
+    if (view == View::kWeather) {
+        place(city_, 0, 38);
+        place(day_, 1, 58);
+        place(icon_, 2, 112);
+        place(temp_, 3, 113);
+        place(text_, 4, 168);
+        place(max_box_, 5, 210);
+        place(min_box_, 6, 210);
+        place(rain_box_, 7, 210);
+    } else if (view == View::kClock) {
+        place(clock_time_, 0, 155);
+        place(clock_date_, 1, 200);
+    } else if (view == View::kTimer) {
+        for (lv_obj_t* cell : cells_) place(cell, 0, 155);
+        place(track_, 1, 200);
+        place(bar_, 1, 200);
+        place(bell_, 2, 72);
+    }
+}
+
+void ThaDashboard::Move(View from, View to, ThaMotion::Style style, float u) {
+    // Translation, not position: the labels, the bar and the shaking bell keep their own.
+    auto set = [](lv_obj_t* obj, ThaMotion::Offset offset) {
+        const int x = Round(offset.x), y = Round(offset.y);
+        if (x != lv_obj_get_style_translate_x(obj, LV_PART_MAIN)) lv_obj_set_style_translate_x(obj, x, 0);
+        if (y != lv_obj_get_style_translate_y(obj, LV_PART_MAIN)) lv_obj_set_style_translate_y(obj, y, 0);
+    };
+    ForEachPiece(from, [&](lv_obj_t* obj, int i, float y) { set(obj, ThaMotion::Leaving(style, i, y, u)); });
+    ForEachPiece(to, [&](lv_obj_t* obj, int i, float y) { set(obj, ThaMotion::Arriving(style, i, y, u)); });
 }
 
 void ThaDashboard::UpdateClock() {
