@@ -24,7 +24,7 @@ export type Command =
   | { wake: true }
   | { sleep: true }
   | { stop_ringing: true }
-  | { dashboard: 'meteo' | 'orologio' | 'none' };
+  | { dashboard: 'meteo' | 'orologio' | 'consumi' | 'stato' | 'none' };
 
 export function getBoards() {
   return api.get<Board[]>('/boards');

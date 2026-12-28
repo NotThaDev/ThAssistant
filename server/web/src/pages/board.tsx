@@ -278,6 +278,12 @@ export function BoardPage() {
                   <Button variant="outline" disabled={!live} onClick={() => runCommand({ dashboard: 'orologio' })}>
                     Show clock
                   </Button>
+                  <Button variant="outline" disabled={!live} onClick={() => runCommand({ dashboard: 'consumi' })}>
+                    Show AI usage
+                  </Button>
+                  <Button variant="outline" disabled={!live} onClick={() => runCommand({ dashboard: 'stato' })}>
+                    Show board status
+                  </Button>
                   <Button variant="outline" disabled={!live} onClick={() => runCommand({ dashboard: 'none' })}>
                     Close dashboard
                   </Button>
