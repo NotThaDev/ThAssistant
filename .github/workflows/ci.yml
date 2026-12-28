@@ -48,3 +48,7 @@ jobs:
         run: >-
           g++ -std=c++17 -Wall -Wextra -Werror firmware/tests/test_motion.cc -o /tmp/test_motion
           && /tmp/test_motion
+      - name: Test the volume and brightness slider
+        run: >-
+          g++ -std=c++17 -Wall -Wextra -Werror firmware/tests/test_level.cc -o /tmp/test_level
+          && /tmp/test_level

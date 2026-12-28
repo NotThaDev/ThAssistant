@@ -248,8 +248,7 @@ function frame(style) {
   const s = style.run(from, to, u), done = u >= LONGEST;
   let o = done ? draw(ITEMS[to](t), still) : draw(ITEMS[from](t), s.out) + draw(ITEMS[to](t), s.in);
   o += tha(s.q, t);
-  if (to === 'none' && done) o += T(6, 18, 14, M, '14:32');
-  return o + `<rect x="272" y="5" width="28.8" height="16" fill="${C.amethyst}"/><rect x="271" y="4" width="38" height="18" rx="4" fill="none" stroke="${M}" stroke-width="2"/><rect x="311" y="9" width="3" height="8" rx="1" fill="${M}"/>` + T(290, 18, 14, M, '80%', 'middle');
+  return o;
 }
 
 const buttons = [...document.querySelectorAll('[data-view]')];

@@ -9,7 +9,9 @@ from zoneinfo import ZoneInfo
 from app import durations
 
 # Optional wake words in front of a command: "jarvis what time is it".
-_PREFIX = r"(?:(?:jarvis|tha) )?"
+_PREFIX = r"(?:(?:thavis|davis|jarvis|tha) )?"
+# One word before a stop is often the wake word misheard: "Degis. Luminosità all'80%", "Dei, mostrami lo stato".
+_FIRST_WORD = re.compile(r"\s*[^\W\d]+[.,!?]\s+(?=\S)")
 _NOT_PUNCT = re.compile(r"[^\w\s']")
 _MAX_EXTRA_WORDS = 6
 
@@ -96,7 +98,7 @@ _USAGE_ASK = re.compile(
     r"|how many (?:tokens|requests) have (?:i|you|we) used)(?: (?:today|this month))?"
     r")(?: please| per favore)?")
 
-# Board status and brightness: whole sentence only. The clean-up of the sentence has already removed "%".
+# Board status, volume and brightness: whole sentence only. The clean-up of the sentence has already removed "%".
 # Energy, watts, battery and "consumi" alone are about the board; AI, tokens and money are the AI usage above.
 _BOARD = r"(?:la |il |the )?(?:board|scheda|dispositivo)"
 _ENERGY = r"(?:energia|corrente|elettricità|batteria)"
@@ -118,16 +120,26 @@ _STATUS_QUESTION = re.compile(
     r")(?: (?:adesso|ora|in questo momento|now|right now))?(?: please| per favore)?")
 _STATUS_CLOSE = re.compile(
     _PREFIX + r"(?:(?:close|hide) (?:the )?board status|(?:chiudi|nascondi) lo stato)(?: please| per favore)?")
-_PERCENT = r"(?: ?percent| per cento| percento)?"
-_BRIGHTNESS = re.compile(
-    _PREFIX + r"(?:"
-    r"(?:(?:set|put|turn) (?:the )?)?brightness (?:at |to )?(?P<en>\d{1,3})" + _PERCENT +
-    r"|(?:(?:metti|imposta) (?:la )?)?luminosità (?:al |all'|a )?(?P<it>\d{1,3})" + _PERCENT +
-    r"|(?:(?:set|put|turn) (?:the )?)?(?:brightness (?:to (?:the )?)?)?(?P<en_end>maximum|minimum) brightness"
-    r"|(?:set|put|turn) (?:the )?brightness to (?:the )?(?P<en_end2>max|maximum|min|minimum)"
-    r"|(?:(?:metti|imposta) (?:la )?)?luminosità (?:al |a )?(?P<it_end>massimo|massima|minimo|minima)"
-    r")(?: please| per favore)?")
-MIN_BRIGHTNESS = 10  # a black screen looks broken
+_PERCENT = r"(?: ?per ?c\w+)?"  # also misheard: "percianto"
+_NUMBER = r"\d{1,3}|[^\W\d]+(?: [^\W\d]+)??"  # durations.percent says if the words are a number
+_LEVEL_EN, _LEVEL_IT = r"(?P<name>volume|brightness)", r"(?P<name>volume|luminosità)"
+_SET_LEVEL = [re.compile(_PREFIX + body + r"(?: please| per favore)?") for body in (
+    r"(?:(?:set|put|turn) )?(?:the )?" + _LEVEL_EN + r" (?:at |to )?(?:the )?(?P<to>" + _NUMBER + r")" + _PERCENT,
+    r"(?:(?:set|put|turn) )?(?:the )?(?P<to>maximum|minimum) " + _LEVEL_EN,
+    r"(?:(?:metti|imposta) )?(?:la |il )?" + _LEVEL_IT + r" (?:al |all'|a )?(?P<to>" + _NUMBER + r")" + _PERCENT,
+)]
+_STEP_LEVEL = [re.compile(_PREFIX + body + r"(?: please| per favore)?") for body in (
+    r"(?:the )?" + _LEVEL_EN + r" (?P<way>up|down)",
+    r"turn (?P<way>up|down) (?:the )?" + _LEVEL_EN,
+    r"turn (?:the )?" + _LEVEL_EN + r" (?P<way>up|down)",
+    r"(?P<way>raise|increase|lower|decrease) (?:the )?" + _LEVEL_EN,
+    r"(?P<way>alz[ao]|aument[ao]|abbass[ao]|diminuisc[io]) (?:il |la )?" + _LEVEL_IT,  # "aumento": misheard
+)]
+_UP = {"up", "raise", "increase", "alza", "alzo", "aumenta", "aumento"}
+LEVEL_STEP = 10
+MIN_LEVEL = 10  # a black screen looks broken, and with no volume the answer is not heard: that takes an explicit "volume 0"
+_LIMITS = {"max": 100, "maximum": 100, "massimo": 100, "massima": 100,
+           "min": MIN_LEVEL, "minimum": MIN_LEVEL, "minimo": MIN_LEVEL, "minima": MIN_LEVEL}
 
 _TIMER = r"(?:timer|countdown|conto alla rovescia)"
 _ASK = _PREFIX + r"(?:(?:puoi|mi|can you|could you|please|per favore) )*"
@@ -158,12 +170,13 @@ _FACE_IT = {"felice": "happy", "triste": "sad", "sorpresa": "surprised", "arrabb
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # time | weather | timer | usage | status (show it) | set_timer | cancel_timer | close | sleep | thanks | face | brightness
+    kind: str  # time | weather | timer | usage | status (show it) | set_timer | cancel_timer | close | sleep | thanks | face | volume | brightness
     city: str | None = None  # weather only: the city named in the sentence, None for the saved one
     day: int | None = None  # weather only: days from today, UNSUPPORTED_DAY if it is not in the forecast
     emotion: str | None = None  # face only: one of the names show_face accepts
     seconds: int | None = None  # set_timer only
-    level: int | None = None  # brightness only: percent, at least MIN_BRIGHTNESS
+    level: int | None = None  # volume and brightness: percent
+    step: int | None = None  # volume and brightness: points up or down, instead of level
     by_name: bool = False  # the dashboard was asked for by name: it stays open until the user closes it
 
 
@@ -224,18 +237,26 @@ def _weather(sentence: str, today: date) -> Intent | None:
 
 
 def match(text: str, today: date | None = None) -> Intent | None:
-    sentence = normalize(text)
+    if intent := _match(normalize(text), today):
+        return intent
+    first = _FIRST_WORD.match(text)
+    return _match(normalize(text[first.end():]), today) if first else None
+
+
+def _match(sentence: str, today: date | None) -> Intent | None:
     if _STATUS_CLOSE.fullmatch(sentence):
         return Intent("close")
     if _STATUS_BY_NAME.fullmatch(sentence):
         return Intent("status", by_name=True)
     if _STATUS_QUESTION.fullmatch(sentence):
         return Intent("status")
-    if m := _BRIGHTNESS.fullmatch(sentence):
-        word = m["en_end"] or m["en_end2"] or m["it_end"]
-        level = (100 if word.startswith(("max", "mass")) else 0) if word else int(m["en"] or m["it"])
-        if level <= 100:
-            return Intent("brightness", level=max(level, MIN_BRIGHTNESS))
+    for m in filter(None, (p.fullmatch(sentence) for p in _SET_LEVEL)):
+        kind = "volume" if m["name"] == "volume" else "brightness"
+        level = _LIMITS.get(m["to"], durations.percent(m["to"]))
+        if level is not None and level <= 100:
+            return Intent(kind, level=level if kind == "volume" else max(level, MIN_LEVEL))
+    if m := next(filter(None, (p.fullmatch(sentence) for p in _STEP_LEVEL)), None):
+        return Intent("volume" if m["name"] == "volume" else "brightness", step=LEVEL_STEP if m["way"] in _UP else -LEVEL_STEP)
     if _CLOSE.fullmatch(sentence):
         return Intent("close")
     if _USAGE_SHOW.fullmatch(sentence):

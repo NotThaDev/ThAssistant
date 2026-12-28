@@ -85,7 +85,11 @@ When the view changes, Tha plays one of three animations, picked at random: it h
 - When the time is over, Tha rings until BOOT or "Thavis", for one minute at most. Then `00:00` stays on the screen until the next conversation. If Tha is speaking, it finishes first.
 - A restart of the board loses the timer.
 
-The clock (top left) appears once the time is known; the battery (top right) turns red at 15% or less when not charging.
+### Volume and brightness
+
+When the volume or the brightness changes, by voice or from the web page, a slider comes in at the top, above everything, moves from the old value to the new one and leaves after 2 seconds. A speaker or a sun says which one it is. A command that asks for the value already set shows no slider.
+
+The face shows neither the time nor the battery: ask "what time is it" or "show the board status". There is no warning when the battery is low.
 
 ## Taking it to another network
 

@@ -1,8 +1,10 @@
 #ifndef THA_DISPLAY_H
 #define THA_DISPLAY_H
 
+#include "device_state.h"
 #include "display/lcd_display.h"
 #include "tha_dashboard.h"
+#include "tha_level.h"
 #include "tha_motion.h"
 #include "tha_timer.h"
 
@@ -88,8 +90,7 @@ private:
     void DrawHalo(float cx, float cy, float rx, float ry, float width, uint32_t color, float tilt_deg);
     void DrawHorns(float t);
     void UpdateText(const std::string& text, uint32_t color, bool warn);
-    void UpdateClock();    // HH:MM once the system time is valid; changes once a minute
-    void UpdateBattery();  // level from the board, read at most every 10 s
+    void UpdateLevel(DeviceState device, int64_t now_ms);  // shows the slider when the volume or the brightness changes
     void Ring(bool ringing, uint32_t now);  // the timer's sound, every 2 s while ringing
     void ApplyFont();
     static Face FaceFromName(const std::string& name);
@@ -104,6 +105,7 @@ private:
     bool dashboard_ready_ = false;  // Create() done: SetTextFont may run
     ThaDashboard::View requested_ = ThaDashboard::View::kNone;
     ThaTimer timer_;
+    ThaLevel level_;
     int64_t close_at_ms_ = 0;  // when the requested view closes by itself, 0 for never
     // Where the face is: screen point = (x, y) + (kx, ky) * face point.
     struct Place {
@@ -122,16 +124,6 @@ private:
     std::string chip_text_;
     uint32_t ring_sound_ms_ = 0;
     bool ringing_ = false;  // was ringing in the last tick
-
-    // Status items, outside the face pool: LVGL objects, never scaled.
-    lv_obj_t* clock_label_ = nullptr;
-    lv_obj_t* batt_label_ = nullptr;
-    lv_obj_t* batt_body_ = nullptr;
-    lv_obj_t* batt_nub_ = nullptr;
-    lv_obj_t* batt_fill_ = nullptr;
-    int clock_min_ = -1;          // minute shown, -1 when the time is not valid
-    bool battery_read_ = false;   // a reading was taken
-    uint32_t battery_read_ms_ = 0;
 
     lv_obj_t* text_first_ = nullptr;  // first line; centred at 170 when a warning triangle is shown
     lv_obj_t* text_rest_ = nullptr;   // lines after the first

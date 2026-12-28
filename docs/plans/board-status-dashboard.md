@@ -15,8 +15,8 @@ Proposed here:
 
 - **The power is an estimate, shown with `~`.** See below: the documents give typical values, not a way to measure.
 - **The server fills the gauges.** The board already reports brightness, battery and Wi-Fi to the server, so all numbers, texts and the battery level come from there. The firmware only draws them.
-- **The values do not refresh while the view is open**, except after a brightness command. The report is at most about 10 seconds old.
-- **Same rule for closing as the other dashboards**: by name it stays open; after a question or a brightness command it closes after 30 seconds.
+- **The values do not refresh while the view is open**, except the brightness, which the board updates by itself. The report is at most about 10 seconds old.
+- **Same rule for closing as the other dashboards**: by name it stays open; after a question it closes after 30 seconds. A brightness command opened the view at first; since the [volume and brightness slider](level-slider.md) it only shows the slider.
 - **At least 10% brightness**, as in the web page: a black screen looks broken.
 
 ### What Freenove documents
@@ -72,7 +72,6 @@ sequenceDiagram
     U->>B: "Luminosità al 50%"
     B->>S: voice
     S->>B: set_brightness(50)
-    S->>B: show_dashboard("stato", gauges with 50%)
     S-->>B: "Brightness at 50 percent."
 ```
 
@@ -82,12 +81,12 @@ sequenceDiagram
 |---|---|---|
 | By name, stays open | "show the board status", "board status dashboard", "show the power usage" | "mostrami lo stato della board / scheda", "dashboard dello stato", "mostrami i consumi" |
 | Question, 30 seconds | "how much battery is left", "how is the board doing", "how much power is the board using" | "quanta batteria hai", "come sta la board", "quanta energia consuma la scheda", "quanto sta consumando la scheda" |
-| Brightness, 30 seconds | "brightness at 50 percent", "set the brightness to 50", "maximum / minimum brightness" | "luminosità al 50 per cento", "metti la luminosità a 50", "luminosità al massimo / minimo" |
+| Brightness, no view | "brightness at 50 percent", "set the brightness to 50", "maximum / minimum brightness" | "luminosità al 50 per cento", "metti la luminosità a 50", "luminosità al massimo / minimo" |
 | Close | "close the board status" | "chiudi lo stato" |
 
 - Whole sentence only, answered without the model. `50%` and `50 per cento` are both accepted: the current clean-up of the sentence removes the `%` sign.
 - Below 10 it is set to 10, and Tha says the value really set. Above 100 the model answers.
-- "Alza la luminosità" goes to the model, which already sees the board's brightness tool.
+- "Alza la luminosità" is answered without the model since the [slider](level-slider.md).
 
 ### On the server
 
@@ -140,15 +139,15 @@ No new dependency, table, column or setting, and no change to the web page.
   - the estimate at 10, 50 and 100%: 0.3, 0.5 and 0.7 W
   - gauges and sentence with and without the battery, battery levels, and with no report
   - every sentence of the table; `50%`, `50 per cento`, 5, 100 and 101; "luminosità della luna" goes to the model
-  - a brightness command calls the tool, then opens the view with the new value, not the one in the last report; asking for the status right after gives the new value too
+  - a brightness command calls the tool and opens nothing; asking for the status right after gives the new value too
   - the model's `set_brightness` with 0 becomes 10
 - The firmware builds.
-- On the board, with the user: both languages; the brightness changes, stays after a restart and matches the Board tab; the battery matches the one in the corner; the estimate against the meter.
+- On the board, with the user: both languages; the brightness changes, stays after a restart and matches the Board tab; the battery matches the one in the Board tab; the estimate against the meter.
 
 ## Risks
 
 - **The estimate can be far from the truth.** It stays marked with `~`. If the meter shows more than 20% of difference after the correction, take the gauge out and tell the user.
-- **Without a battery connected, the level may still show a number**, because the pin reads the charger's voltage. The corner icon has the same limit today. Check it on the board.
+- **Without a battery connected, the level may still show a number**, because the pin reads the charger's voltage. Check it on the board.
 
 ## Out of scope
 

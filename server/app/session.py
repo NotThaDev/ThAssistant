@@ -24,6 +24,7 @@ IDLE_SECONDS = 10  # listening without a question: close, then only the wake wor
 IDLE_POLL = 1.0
 FRAME_SECONDS = 0.06
 VIEW_SECONDS = 30  # a dashboard that only goes with an answer; one asked for by name stays open
+LEVEL_TOOLS = {"volume": "self.audio_speaker.set_volume", "brightness": "self.screen.set_brightness"}  # xiaozhi's own tools
 LEAD_FRAMES = 5  # the board queue holds 20
 NEVER_MS = 3_600_000  # manual mode: silence never ends the utterance, only the 30 s cap does
 HISTORY_LIMIT = 6  # messages sent to the model: enough for the follow-up questions, few tokens
@@ -346,8 +347,9 @@ class Session:
                 if shown.startswith("Errore"):
                     return shown
                 return json.dumps({g["label"]: g["text"] for g in data["gauges"]}, ensure_ascii=False)
-            if name == self.mcp.find("self.screen.set_brightness") and isinstance(args.get("brightness"), (int, float)):
-                return await self._set_brightness(max(int(args["brightness"]), intents.MIN_BRIGHTNESS))
+            for level, tool in LEVEL_TOOLS.items():
+                if name == self.mcp.find(tool) and isinstance(args.get(level), (int, float)):
+                    return await self._set_level(level, max(int(args[level]), intents.MIN_LEVEL if level == "brightness" else 0))
             return await self.mcp.call(name, args)
 
         async def on_usage(spent: llm.Usage) -> None:
@@ -423,8 +425,8 @@ class Session:
             return await self._timer_reply(intent)
         if intent.kind == "status":
             return await self._status_reply(intent)
-        if intent.kind == "brightness":
-            return await self._brightness_reply(intent.level)
+        if intent.kind in LEVEL_TOOLS:
+            return await self._level_reply(intent)
         if intent.kind == "close":
             await self._show("none")
             return self._text("closed")
@@ -489,18 +491,23 @@ class Session:
                              None if intent.by_name else VIEW_SECONDS)
         return board_status.sentence(report, self.language)
 
-    async def _set_brightness(self, level: int) -> str:
-        out = await self._call_board("self.screen.set_brightness", {"brightness": level})
+    async def _set_level(self, name: str, level: int) -> str:
+        out = await self._call_board(LEVEL_TOOLS[name], {name: level})
         if not out.startswith("Errore") and level <= 100:
-            live.set_brightness(self.device_id, level)
+            live.set_level(self.device_id, name, level)
         return out
 
-    async def _brightness_reply(self, level: int) -> str:
-        if (await self._set_brightness(level)).startswith("Errore"):
+    async def _level_reply(self, intent: intents.Intent) -> str:
+        level = intent.level
+        if intent.step:
+            report = live.snapshot(self.device_id)
+            if report is None:
+                return self._text("status_unknown")
+            now = report[intent.kind]
+            level = max(min(now, intents.MIN_LEVEL), min(now + intent.step, 100))  # down stops at MIN_LEVEL, or stays below it
+        if (await self._set_level(intent.kind, level)).startswith("Errore"):
             return self._text("generic_error")
-        if report := live.snapshot(self.device_id):
-            await self._show("stato", board_status.board_data(report, self.language), VIEW_SECONDS)
-        return self._text("brightness_set").format(brightness=level)
+        return self._text(f"{intent.kind}_set").format(level=level)
 
     async def _forecast(self) -> dict:
         # One request for each turn: the model can call get_weather and show_dashboard together.
