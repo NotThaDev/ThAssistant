@@ -158,6 +158,7 @@ async def test_usage_without_rows(test_db):
     data = await db.get_usage(MODEL, GROQ)
     assert data["rows"] == []
     assert data["remaining_requests"] is None
+    assert data["limit_requests"] is None
     summary = summarize_usage(data["rows"], data["today"])
     empty = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0, "cost_partial": False}
     assert summary["today"] == empty
@@ -235,19 +236,25 @@ def test_this_month_equals_today_on_first_of_month():
 
 
 async def test_remaining_requests_from_latest_row(test_db):
-    await db.add_usage(MODEL, GROQ, 1, 1, 50)
-    await db.add_usage(MODEL, GROQ, 1, 1, 42)
-    assert (await db.get_usage(MODEL, GROQ))["remaining_requests"] == 42
+    await db.add_usage(MODEL, GROQ, 1, 1, 50, 100)
+    await db.add_usage(MODEL, GROQ, 1, 1, 42, 100)
+    data = await db.get_usage(MODEL, GROQ)
+    assert data["remaining_requests"] == 42
+    assert data["limit_requests"] == 100
+    assert data["limits_at"] is not None
 
 
 async def test_stale_remaining_requests_are_none(test_db):
     async with db._pool.connection() as conn:
         await conn.execute(
-            "INSERT INTO llm_usage (model, base_url, prompt_tokens, completion_tokens, remaining_requests, created_at) "
-            "VALUES (%s, %s, 1, 1, 42, now() - interval '2 days')",
+            "INSERT INTO llm_usage (model, base_url, prompt_tokens, completion_tokens, remaining_requests, limit_requests, created_at) "
+            "VALUES (%s, %s, 1, 1, 42, 100, now() - interval '2 days')",
             (MODEL, GROQ),
         )
-    assert (await db.get_usage(MODEL, GROQ))["remaining_requests"] is None
+    data = await db.get_usage(MODEL, GROQ)
+    assert data["remaining_requests"] is None
+    assert data["limit_requests"] is None
+    assert data["limits_at"] is None
 
 
 async def test_same_model_on_two_urls_is_not_mixed(test_db):

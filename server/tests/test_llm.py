@@ -237,10 +237,12 @@ async def test_extra_reasoning_field_is_not_stored_or_resent(fake):
 
 
 async def test_usage_and_remaining_header_are_reported(fake):
-    fake.queue.append(ok(completion("Ciao.", usage=(120, 7)), {"x-ratelimit-remaining-requests": "42"}))
+    fake.queue.append(ok(completion("Ciao.", usage=(120, 7)), {
+        "x-ratelimit-remaining-requests": "42", "x-ratelimit-limit-requests": "100",
+    }))
     seen = []
     await run_turn(config(fake.base_url), [], "x", [], no_tool, await collect_usage(seen), "en")
-    assert seen == [Usage(prompt_tokens=120, completion_tokens=7, remaining_requests=42)]
+    assert seen == [Usage(prompt_tokens=120, completion_tokens=7, remaining_requests=42, limit_requests=100)]
 
 
 async def test_missing_remaining_header_is_none(fake):
@@ -248,13 +250,15 @@ async def test_missing_remaining_header_is_none(fake):
     seen = []
     await run_turn(config(fake.base_url), [], "x", [], no_tool, await collect_usage(seen), "en")
     assert seen[0].remaining_requests is None
+    assert seen[0].limit_requests is None
 
 
 async def test_non_integer_remaining_header_is_none(fake):
-    fake.queue.append(ok(completion("Ciao."), {"x-ratelimit-remaining-requests": "molte"}))
+    fake.queue.append(ok(completion("Ciao."), {"x-ratelimit-remaining-requests": "molte", "x-ratelimit-limit-requests": "molte"}))
     seen = []
     await run_turn(config(fake.base_url), [], "x", [], no_tool, await collect_usage(seen), "en")
     assert seen[0].remaining_requests is None
+    assert seen[0].limit_requests is None
 
 
 async def test_missing_key_raises_before_any_request(fake):

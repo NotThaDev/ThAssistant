@@ -24,6 +24,12 @@ PRESETS = [
     },
 ]
 
+
+def reports_daily_limit(base_url: str) -> bool:
+    # Groq documents its x-ratelimit-*-requests headers as per day; other providers count per minute.
+    return normalize_url(base_url) == PRESETS[0]["base_url"]
+
+
 # USD per 1M tokens (input, output), keyed by (normalized base_url, model).
 PRICES: dict[tuple[str, str], tuple[float, float]] = {
     # https://console.groq.com/docs/models

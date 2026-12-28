@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KEY_TEXT, costText, formatDate, formatInt, formatJson, timerText, wifiText } from './format.ts';
+import { KEY_TEXT, compactInt, costText, formatDay, formatDate, formatInt, formatJson, timerText, wifiText } from './format.ts';
 import type { BoardLive } from './boards.ts';
 import type { UsageRow } from './usage.ts';
 
@@ -65,4 +65,12 @@ test('formatJson keeps strings and writes null as null', () => {
 test('KEY_TEXT maps each key source to its message', () => {
   assert.deepEqual(KEY_TEXT.env, ['ok', 'From .env']);
   assert.deepEqual(KEY_TEXT.none, ['failed', 'Missing']);
+});
+
+test('formatDay gives the day and month without moving the date', () => {
+  assert.equal(formatDay('2026-12-28'), '28 Dec');
+});
+
+test('compactInt shortens big numbers', () => {
+  assert.equal(compactInt(54040), '54k'); // en-GB writes the thousands suffix in lower case
 });

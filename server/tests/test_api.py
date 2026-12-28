@@ -1,4 +1,5 @@
 import logging
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -388,3 +389,37 @@ async def test_boards_pair_list_and_remove(client):
     assert (await client.delete(path, headers=ORIGIN)).status_code == 204
     r = await client.delete(path, headers=ORIGIN)
     assert (r.status_code, r.json()) == (404, {"error": "not_found"})
+
+
+GROQ = "https://api.groq.com/openai/v1"
+LIMITS = ("remaining_requests", "limit_requests", "limits_at")
+
+
+async def _llm(base_url: str):
+    return SimpleNamespace(model="m", base_url=base_url)
+
+
+async def test_usage_reports_groq_daily_limit(client, monkeypatch):
+    await login(client)
+    monkeypatch.setattr(api, "get_llm_config", lambda: _llm(GROQ))
+    await db.add_usage("m", GROQ, 1, 1, 42, 100)
+    data = (await client.get("/api/usage")).json()
+    assert (data["remaining_requests"], data["limit_requests"]) == (42, 100)
+    assert data["limits_at"] is not None
+
+
+async def test_usage_without_limit_header_has_no_limits(client, monkeypatch):
+    await login(client)
+    monkeypatch.setattr(api, "get_llm_config", lambda: _llm(GROQ))
+    await db.add_usage("m", GROQ, 1, 1, 42, None)
+    data = (await client.get("/api/usage")).json()
+    assert [data[k] for k in LIMITS] == [None, None, None]
+
+
+async def test_usage_other_url_has_no_limits(client, monkeypatch):
+    await login(client)
+    other = "https://other.example/v1"
+    monkeypatch.setattr(api, "get_llm_config", lambda: _llm(other))
+    await db.add_usage("m", other, 1, 1, 42, 100)
+    data = (await client.get("/api/usage")).json()
+    assert [data[k] for k in LIMITS] == [None, None, None]

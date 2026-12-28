@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     remaining_requests int
 );
 ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS base_url text;
+ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS limit_requests int;
 CREATE TABLE IF NOT EXISTS boards (
     device_id text PRIMARY KEY,
     client_id text NOT NULL,
@@ -166,13 +167,14 @@ async def get_history(device_id: str, limit: int = 20) -> list[dict]:
 
 
 async def add_usage(
-    model: str, base_url: str, prompt_tokens: int, completion_tokens: int, remaining_requests: int | None
+    model: str, base_url: str, prompt_tokens: int, completion_tokens: int, remaining_requests: int | None,
+    limit_requests: int | None = None,
 ) -> None:
     async with _pool.connection() as conn:
         await conn.execute(
-            "INSERT INTO llm_usage (model, base_url, prompt_tokens, completion_tokens, remaining_requests) "
-            "VALUES (%s, %s, %s, %s, %s)",
-            (model, base_url, prompt_tokens, completion_tokens, remaining_requests),
+            "INSERT INTO llm_usage (model, base_url, prompt_tokens, completion_tokens, remaining_requests, limit_requests) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (model, base_url, prompt_tokens, completion_tokens, remaining_requests, limit_requests),
         )
 
 
@@ -258,14 +260,14 @@ async def get_usage(model: str, base_url: str) -> dict:
         ).fetchall()
         last = await (
             await conn.execute(
-                "SELECT remaining_requests, created_at FROM llm_usage WHERE model = %s AND base_url = %s "
+                "SELECT remaining_requests, limit_requests, created_at FROM llm_usage WHERE model = %s AND base_url = %s "
                 "ORDER BY id DESC LIMIT 1",
                 (model, base_url),
             )
         ).fetchone()
-    remaining = None
-    if last and last[1] > datetime.now(timezone.utc) - timedelta(hours=24):
-        remaining = last[0]
+    remaining = limit = limits_at = None
+    if last and last[2] > datetime.now(timezone.utc) - timedelta(hours=24):
+        remaining, limit, limits_at = last[0], last[1], last[2]
     return {
         "today": today,
         "rows": [
@@ -274,6 +276,8 @@ async def get_usage(model: str, base_url: str) -> dict:
             for day, row_model, row_url, requests, prompt, completion in rows
         ],
         "remaining_requests": remaining,
+        "limit_requests": limit,
+        "limits_at": limits_at,
     }
 
 

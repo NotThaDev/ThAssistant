@@ -56,6 +56,7 @@ class Usage:
     prompt_tokens: int
     completion_tokens: int
     remaining_requests: int | None
+    limit_requests: int | None = None
 
 
 def _now_line(language: str) -> str:
@@ -66,8 +67,8 @@ def _now_line(language: str) -> str:
     return f"It is now {day} {now.day} {month} {now.year}, {now:%H:%M}."
 
 
-def _remaining(headers) -> int | None:
-    value = headers.get("x-ratelimit-remaining-requests")
+def _int_header(headers, name: str) -> int | None:
+    value = headers.get(name)
     if value is None:
         return None
     try:
@@ -122,7 +123,8 @@ async def run_turn(
                     await on_usage(Usage(
                         resp.usage.prompt_tokens,
                         resp.usage.completion_tokens,
-                        _remaining(raw.headers),
+                        _int_header(raw.headers, "x-ratelimit-remaining-requests"),
+                        _int_header(raw.headers, "x-ratelimit-limit-requests"),
                     ))
 
                 msg = resp.choices[0].message

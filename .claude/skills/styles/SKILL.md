@@ -54,6 +54,15 @@ All pairs reach at least 4.5:1 on white, `mist` and `ink`. Always add an icon an
 
 The web page adds lighter and darker purples for surfaces, borders and secondary text. They are defined once, in `server/web/src/index.css`: use its tokens, such as `bg-card` or `text-muted-foreground`, never a hex value. In the light theme, `warning` is `#A34704` there, because `#B54708` on the darkest surface is only 4.3:1.
 
+### Chart colors
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--chart-1` | `#7C3AED` | `#9F67FF` | First or only series |
+| `--chart-2` | `#0B7FA3` | `#0E9AB5` | Second series |
+
+Both pairs reach 3:1 on the card background and stay apart for people with color blindness. Error, warning and success are never series colors.
+
 ### Not decided yet
 
 The font. Ask the user before choosing one, then add the answer here. Until then the web page uses the system font stack.

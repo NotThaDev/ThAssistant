@@ -99,7 +99,16 @@ export function HistorySkeleton() {
 export function UsageSkeleton() {
   return (
     <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <TileShape />
+        <TileShape />
+        <TileShape />
+      </div>
       <CardShape lines={2} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <CardShape lines={3} />
+        <CardShape lines={3} />
+      </div>
       <CardShape lines={3} />
     </div>
   );

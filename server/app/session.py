@@ -355,7 +355,7 @@ class Session:
         async def on_usage(spent: llm.Usage) -> None:
             await db.add_usage(
                 config.model, providers.normalize_url(config.base_url),
-                spent.prompt_tokens, spent.completion_tokens, spent.remaining_requests,
+                spent.prompt_tokens, spent.completion_tokens, spent.remaining_requests, spent.limit_requests,
             )
 
         started = time.monotonic()
