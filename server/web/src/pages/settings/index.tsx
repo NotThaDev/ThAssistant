@@ -3,8 +3,9 @@ import { useBlocker } from 'react-router';
 import { useApp } from '@/App';
 import { ConfirmDialog } from '@/components/confirm';
 import { Live } from '@/components/message';
+import { Loading, SettingsSkeleton } from '@/components/skeletons';
+import { LoadingButton } from '@/components/loading-button';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { ApiFailure, errorText } from '@/lib/api';
@@ -14,6 +15,7 @@ import { buildUpdate, cityTyped, deletesSavedKey, FIELD_ERRORS, isDirty, normali
 import { BoardsSection } from './boards';
 import { CityField, type CityHandle } from './city';
 import { ProviderFields, type Listing } from './provider';
+import { Section } from './section';
 
 const EMPTY: Form = { language: 'en', base_url: '', model: '', api_key: '', city: '' };
 const NO_LIST: Listing = { models: [], loading: false, message: null, fact: '' };
@@ -26,6 +28,7 @@ export function SettingsPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saveMessage, setSaveMessage] = useState<Message | null>(null);
   const [saving, setSaving] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [dialog, setDialog] = useState<'delete-key' | 'remove-key' | null>(null);
   const [listing, setListing] = useState<Listing>(NO_LIST);
@@ -33,6 +36,8 @@ export function SettingsPage() {
   const modelSeq = useRef(0);
   const listedUrl = useRef(''); // address the list belongs to: the list stays while it is loaded again
   const cityRef = useRef<CityHandle>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
 
   const loadModels = useCallback(
     async (url: string, apiKey?: string, announce = false) => {
@@ -45,7 +50,7 @@ export function SettingsPage() {
       }
       const same = base === listedUrl.current;
       listedUrl.current = base;
-      setListing((l) => ({ models: same ? l.models : [], loading: true, message: ['info', 'Loading models…'], fact: '' }));
+      setListing((l) => ({ models: same ? l.models : [], loading: true, message: null, fact: '' }));
       try {
         const r = await listModels(apiKey ? { base_url: base, api_key: apiKey } : { base_url: base });
         if (mine !== modelSeq.current) return;
@@ -88,7 +93,9 @@ export function SettingsPage() {
       const data = await getSettings();
       if (mine === loadSeq.current) applySaved(data);
     } catch (err) {
-      if (mine === loadSeq.current) setSaveMessage(['failed', errorText(err)]);
+      if (mine !== loadSeq.current) return;
+      setSaveMessage(['failed', errorText(err)]);
+      setLoadFailed(true);
     }
   }, [applySaved]);
 
@@ -125,6 +132,7 @@ export function SettingsPage() {
     setFieldErrors({});
     try {
       const data = await saveSettings(update);
+      if (barRef.current?.contains(document.activeElement)) titleRef.current?.focus(); // the Save button leaves with the bar
       applySaved(data);
       snack('Saved');
       refreshStatus().catch(() => {});
@@ -143,10 +151,7 @@ export function SettingsPage() {
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!saved) {
-      void loadSettings(); // the first load failed: retry instead of saving an unknown form
-      return;
-    }
+    if (!saved) return;
     if (cityTyped(form, saved, picked)) {
       // A name alone has no coordinates: show the matches instead of saving a guess.
       setFieldErrors((errs) => ({ ...errs, weather: FIELD_ERRORS.weather }));
@@ -155,15 +160,24 @@ export function SettingsPage() {
       return;
     }
     const update = buildUpdate(form, saved, picked);
-    if (!Object.keys(update).length) {
-      setSaveMessage(['info', 'Nothing to save.']);
-      return;
-    }
+    if (!Object.keys(update).length) return;
     if (deletesSavedKey(form, saved)) {
       setDialog('delete-key');
       return;
     }
     void doSave(update);
+  }
+
+  function discard() {
+    if (!saved) return;
+    applySaved({ ...saved });
+    titleRef.current?.focus(); // the Discard button leaves with the bar
+  }
+
+  function retry() {
+    setLoadFailed(false);
+    setSaveMessage(null);
+    void loadSettings();
   }
 
   async function removeKey() {
@@ -182,84 +196,104 @@ export function SettingsPage() {
   }
 
   const fe = fieldErrors;
+  const loading = saved === null && !loadFailed;
+  const barShown = saved !== null && (dirty || saving || saveMessage !== null);
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Settings</h1>
-      <form noValidate className="space-y-4" onSubmit={onSubmit}>
-        <Card>
-          <CardContent className="space-y-4">
-            <h2 className="text-base font-semibold">General</h2>
-            <div className="space-y-2">
-              <Label htmlFor="language">Language</Label>
-              <NativeSelect
-                id="language"
-                className="w-full"
-                value={form.language}
-                aria-invalid={fe.language ? true : undefined}
-                aria-describedby={fe.language ? 'language-hint err-language' : 'language-hint'}
-                onChange={(e) => edit({ language: e.target.value }, 'language')}
-              >
-                <option value="en">English</option>
-                <option value="it">Italian</option>
-              </NativeSelect>
-              <p id="language-hint" className="text-sm text-muted-foreground">
-                Used from the next question.
-              </p>
-              {fe.language && (
-                <p id="err-language" className="text-sm text-destructive">
-                  {fe.language}
-                </p>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="space-y-4">
-            <h2 className="text-base font-semibold">Language model</h2>
-            <ProviderFields
-              saved={saved}
-              form={form}
-              fieldErrors={fe}
-              listing={listing}
-              removing={removing}
-              onEdit={edit}
-              onLoadModels={(url, key, announce) => void loadModels(url, key, announce)}
-              onRemoveKey={() => setDialog('remove-key')}
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="space-y-4">
-            <h2 className="text-base font-semibold">Weather city</h2>
-            <CityField
-              ref={cityRef}
-              saved={saved}
-              query={form.city}
-              error={fe.weather ?? fe['weather.city']}
-              onQuery={typeCity}
-              onPick={pickCity}
-            />
-          </CardContent>
-        </Card>
-
-        <div className="sticky bottom-20 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-md md:bottom-4">
-          <Button type="submit" disabled={saving}>
-            Save
+      <h1 ref={titleRef} tabIndex={-1} className="text-2xl font-semibold outline-none">
+        Settings
+      </h1>
+      <Loading active={loading}>
+        <SettingsSkeleton />
+      </Loading>
+      {saved === null && loadFailed && (
+        <div className="space-y-3">
+          <Live message={saveMessage} />
+          <Button type="button" variant="outline" onClick={retry}>
+            Try again
           </Button>
-          <div className="min-w-0 flex-1">
-            <Live message={saveMessage} />
-          </div>
         </div>
-      </form>
+      )}
+      <div className="space-y-4">
+        {saved !== null && (
+          <form id="settings-form" noValidate className="space-y-4" onSubmit={onSubmit}>
+            <Section title="General" description="The language Tha speaks.">
+              <div className="space-y-2">
+                <Label htmlFor="language">Language</Label>
+                <NativeSelect
+                  id="language"
+                  className="w-full"
+                  value={form.language}
+                  aria-invalid={fe.language ? true : undefined}
+                  aria-describedby={fe.language ? 'language-hint err-language' : 'language-hint'}
+                  onChange={(e) => edit({ language: e.target.value }, 'language')}
+                >
+                  <option value="en">English</option>
+                  <option value="it">Italian</option>
+                </NativeSelect>
+                <p id="language-hint" className="text-sm text-muted-foreground">
+                  Used from the next question.
+                </p>
+                {fe.language && (
+                  <p id="err-language" className="text-sm text-destructive">
+                    {fe.language}
+                  </p>
+                )}
+              </div>
+            </Section>
 
-      <Card>
-        <CardContent>
-          <BoardsSection />
-        </CardContent>
-      </Card>
+            <Section title="Language model" description="The provider and model that answer your questions.">
+              <ProviderFields
+                saved={saved}
+                form={form}
+                fieldErrors={fe}
+                listing={listing}
+                removing={removing}
+                onEdit={edit}
+                onLoadModels={(url, key, announce) => void loadModels(url, key, announce)}
+                onRemoveKey={() => setDialog('remove-key')}
+              />
+            </Section>
+
+            <Section title="Weather city" description="Used when you ask about the weather.">
+              <CityField
+                ref={cityRef}
+                saved={saved}
+                query={form.city}
+                error={fe.weather ?? fe['weather.city']}
+                onQuery={typeCity}
+                onPick={pickCity}
+              />
+            </Section>
+          </form>
+        )}
+        <BoardsSection />
+      </div>
+
+      <div
+        ref={barRef}
+        className={
+          barShown
+            ? 'sticky bottom-20 z-10 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-md md:bottom-4'
+            : undefined
+        }
+      >
+        <div className="min-w-0 flex-1">
+          {dirty && !saveMessage && <p className="text-sm text-muted-foreground">Unsaved changes</p>}
+          <Live message={saved ? saveMessage : null} />
+        </div>
+        {(dirty || saving) && (
+          <div className="flex shrink-0 gap-2">
+            <Button type="button" variant="outline" disabled={saving} onClick={discard}>
+              Discard
+            </Button>
+            <LoadingButton type="submit" form="settings-form" loading={saving} loadingLabel="Saving">
+              Save
+            </LoadingButton>
+          </div>
+        )}
+      </div>
 
       <ConfirmDialog
         open={blocker.state === 'blocked'}

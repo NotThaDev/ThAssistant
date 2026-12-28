@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoadingButton } from '@/components/loading-button';
 import { Live } from '@/components/message';
+import { HistorySkeleton, Loading } from '@/components/skeletons';
 import { TurnView } from '@/components/turn';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -11,7 +12,6 @@ import { getDevices, getHistory, type Device, type Turn } from '@/lib/history';
 import type { Message } from '@/lib/message';
 
 const PAGE = 50;
-const LOADING: Message = ['info', 'Loading...'];
 
 export function HistoryPage() {
   const [devices, setDevices] = useState<Device[]>([]);
@@ -94,23 +94,30 @@ export function HistoryPage() {
           </div>
         )}
       </div>
-      <Live message={error ?? (loading ? LOADING : null)} />
+      <Live message={error} />
 
+      <Loading active={loading && turns.length === 0}>
+        <HistorySkeleton />
+      </Loading>
       {!loading && !error && turns.length === 0 && <p className="text-muted-foreground">No conversations yet.</p>}
 
-      {turns.map((turn) => (
-        <Card key={turn.id}>
-          <CardContent>
-            <TurnView turn={turn} />
-          </CardContent>
-        </Card>
-      ))}
+      {turns.length > 0 && (
+        <div className="space-y-4">
+          {turns.map((turn) => (
+            <Card key={turn.id} className="min-w-0">
+              <CardContent>
+                <TurnView turn={turn} />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {nextBefore !== null && (
         <div>
-          <Button variant="outline" disabled={loading} onClick={() => void load(device, nextBefore)}>
+          <LoadingButton variant="outline" loading={loading} loadingLabel="Loading older turns" onClick={() => void load(device, nextBefore)}>
             Load older
-          </Button>
+          </LoadingButton>
         </div>
       )}
     </>

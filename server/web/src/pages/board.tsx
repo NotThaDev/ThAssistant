@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Live, MessageText } from '@/components/message';
+import { BoardSkeleton, Loading } from '@/components/skeletons';
 import { TurnView } from '@/components/turn';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -194,7 +195,9 @@ export function BoardPage() {
       </div>
       <Live message={commandError ?? pollError} />
 
-      {boards === null && !pollError && <p className="text-muted-foreground">Loading...</p>}
+      <Loading active={boards === null && !pollError}>
+        <BoardSkeleton />
+      </Loading>
 
       {boards?.length === 0 && (
         <div className="space-y-3 rounded-xl border border-border bg-card p-4">
@@ -207,7 +210,7 @@ export function BoardPage() {
 
       {selected && (
         <>
-          <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
+          <dl className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
             <Tile label="Connection">
               <MessageText kind={live ? 'ok' : 'failed'}>{live ? 'Connected' : 'Not connected'}</MessageText>
             </Tile>
@@ -283,41 +286,43 @@ export function BoardPage() {
             </Card>
           </div>
 
-          <Card>
-            <CardContent className="space-y-3">
-              <h2 className="text-base font-semibold">Write to Tha</h2>
-              <form noValidate className="space-y-3" onSubmit={onSend}>
-                <div className="flex items-end gap-2">
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <Label htmlFor="board-text">Message</Label>
-                    <Input
-                      id="board-text"
-                      ref={inputRef}
-                      type="text"
-                      maxLength={500}
-                      autoComplete="off"
-                      value={text}
-                      disabled={!live}
-                      onChange={(e) => setText(e.target.value)}
-                    />
-                  </div>
-                  <Button type="submit" disabled={!live || sending}>
-                    Send
-                  </Button>
-                </div>
-                <Live message={sendError} role="alert" />
-              </form>
-            </CardContent>
-          </Card>
-
-          {turn && (
+          <div className={cn('grid items-start gap-4', turn && 'xl:grid-cols-2')}>
             <Card>
               <CardContent className="space-y-3">
-                <h2 className="text-base font-semibold">Latest exchange</h2>
-                <TurnView key={turn.id} turn={turn} />
+                <h2 className="text-base font-semibold">Write to Tha</h2>
+                <form noValidate className="space-y-3" onSubmit={onSend}>
+                  <div className="flex items-end gap-2">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <Label htmlFor="board-text">Message</Label>
+                      <Input
+                        id="board-text"
+                        ref={inputRef}
+                        type="text"
+                        maxLength={500}
+                        autoComplete="off"
+                        value={text}
+                        disabled={!live}
+                        onChange={(e) => setText(e.target.value)}
+                      />
+                    </div>
+                    <Button type="submit" disabled={!live || sending}>
+                      Send
+                    </Button>
+                  </div>
+                  <Live message={sendError} role="alert" />
+                </form>
               </CardContent>
             </Card>
-          )}
+
+            {turn && (
+              <Card>
+                <CardContent className="space-y-3">
+                  <h2 className="text-base font-semibold">Latest exchange</h2>
+                  <TurnView turn={turn} />
+                </CardContent>
+              </Card>
+            )}
+          </div>
         </>
       )}
     </>

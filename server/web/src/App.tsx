@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useOutletContext } from 'react-router';
 import { Nav } from '@/components/nav';
 import { Live, MessageText } from '@/components/message';
+import { AppFrame, Loading } from '@/components/skeletons';
 import { Snackbar, useSnackbar } from '@/components/snackbar';
 import { Button } from '@/components/ui/button';
 import { ApiFailure, errorText, onSessionExpired } from '@/lib/api';
@@ -36,7 +37,7 @@ export function App() {
   const [notice, setNotice] = useState('');
   const [alert, setAlert] = useState<Message | null>(null);
   const [signingOut, setSigningOut] = useState(false);
-  const { text: snackText, snack } = useSnackbar();
+  const { text: snackText, snack, dismiss: dismissSnack } = useSnackbar();
   const viewRef = useRef(view);
   const { pathname } = useLocation();
   const ticket = useRef(0);
@@ -103,7 +104,12 @@ export function App() {
     }
   }
 
-  if (view === 'loading') return <p role="status" className="flex min-h-dvh items-center justify-center p-4 text-muted-foreground">Loading...</p>;
+  if (view === 'loading')
+    return (
+      <Loading active>
+        <AppFrame />
+      </Loading>
+    );
 
   if (view === 'error') {
     return (
@@ -122,12 +128,12 @@ export function App() {
     <>
       <Nav onSignOut={onSignOut} signingOut={signingOut} />
       <main className="min-h-dvh pt-14 md:pt-0 md:pl-56">
-        <div className="mx-auto max-w-3xl space-y-4 p-4 pb-28 md:p-8">
+        <div className="mx-auto max-w-screen-2xl space-y-4 p-4 pb-28 md:p-6">
           <Live message={alert} role="alert" />
           <Outlet context={context} />
         </div>
       </main>
-      <Snackbar text={snackText} />
+      <Snackbar text={snackText} onDismiss={dismissSnack} />
     </>
   );
 }

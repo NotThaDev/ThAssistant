@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Live } from '@/components/message';
+import { Loading, UsageSkeleton } from '@/components/skeletons';
 import { Card, CardContent } from '@/components/ui/card';
 import { errorText } from '@/lib/api';
 import { costText, formatInt } from '@/lib/format';
 import type { Message } from '@/lib/message';
 import { getUsage, type Usage, type UsageRow } from '@/lib/usage';
-
-const LOADING: Message = ['info', 'Loading...'];
 
 // The scrolling box is the focusable one, so a wide table can be read with the keyboard.
 const HEAD = 'h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground';
@@ -38,7 +37,10 @@ export function UsagePage() {
   return (
     <>
       <h1 className="text-2xl font-semibold">Usage</h1>
-      <Live message={error ?? (usage === null ? LOADING : null)} />
+      <Live message={error} />
+      <Loading active={usage === null && !error}>
+        <UsageSkeleton />
+      </Loading>
 
       {usage && (
         <>

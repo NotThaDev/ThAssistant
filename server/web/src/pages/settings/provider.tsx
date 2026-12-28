@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Info } from '@/components/info';
+import { LoadingButton } from '@/components/loading-button';
 import { Live } from '@/components/message';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -143,7 +144,7 @@ export function ProviderFields({ saved, form, fieldErrors, listing, removing, on
   const groups = modelGroups(chosen, preset?.models ?? [], listing.models);
 
   return (
-    <>
+    <div className="grid items-start gap-4 md:grid-cols-2">
       <div className="space-y-2">
         <Label htmlFor="provider">Provider</Label>
         <NativeSelect id="provider" className="w-full" value={shown} onChange={(e) => chooseProvider(e.target.value)}>
@@ -181,41 +182,46 @@ export function ProviderFields({ saved, form, fieldErrors, listing, removing, on
         )}
       </div>
 
-      <div className="space-y-2">
+      <div className="min-w-0 space-y-2">
         <div className="flex items-center gap-2">
           <Label htmlFor="model">Model</Label>
           <Info id="model-tip" label="About the model" text={listing.fact} />
         </div>
-        <NativeSelect
-          id="model"
-          className="w-full"
-          value={chosen}
-          aria-invalid={fieldErrors['llm.model'] ? true : undefined}
-          aria-describedby={ids(listing.fact && 'model-tip', 'model-status', fieldErrors['llm.model'] && 'err-model')}
-          onChange={(e) => chooseModel(e.target.value)}
-        >
-          {!chosen && <option value="">Choose a model</option>}
-          {groups.extra && <option value={groups.extra}>{groups.extra}</option>}
-          {groups.recommended.length > 0 && (
-            <optgroup label="Recommended">
-              {groups.recommended.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {groups.others.length > 0 && (
-            <optgroup label="From the provider">
-              {groups.others.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          <option value={OTHER}>Other…</option>
-        </NativeSelect>
+        <div className="flex gap-2">
+          <NativeSelect
+            id="model"
+            className="min-w-0 flex-1"
+            value={chosen}
+            aria-invalid={fieldErrors['llm.model'] ? true : undefined}
+            aria-describedby={ids(listing.fact && 'model-tip', 'model-status', fieldErrors['llm.model'] && 'err-model')}
+            onChange={(e) => chooseModel(e.target.value)}
+          >
+            {!chosen && <option value="">Choose a model</option>}
+            {groups.extra && <option value={groups.extra}>{groups.extra}</option>}
+            {groups.recommended.length > 0 && (
+              <optgroup label="Recommended">
+                {groups.recommended.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {groups.others.length > 0 && (
+              <optgroup label="From the provider">
+                {groups.others.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <option value={OTHER}>Other…</option>
+          </NativeSelect>
+          <LoadingButton type="button" variant="outline" className="shrink-0" loading={listing.loading} loadingLabel="Loading models" onClick={refresh}>
+            Refresh list
+          </LoadingButton>
+        </div>
         {other && (
           <div className="space-y-2">
             <Label htmlFor="model-name">Model name</Label>
@@ -233,9 +239,6 @@ export function ProviderFields({ saved, form, fieldErrors, listing, removing, on
             />
           </div>
         )}
-        <Button type="button" variant="outline" className="w-fit" disabled={listing.loading} onClick={refresh}>
-          Refresh list
-        </Button>
         <div id="model-status">
           <Live message={listing.message} />
         </div>
@@ -246,27 +249,35 @@ export function ProviderFields({ saved, form, fieldErrors, listing, removing, on
         )}
       </div>
 
-      <div className="space-y-2">
+      <div className="min-w-0 space-y-2">
         <div className="flex items-center gap-2">
           <Label htmlFor="api-key">API key</Label>
           <Info id="key-tip" label="About the API key" text={keyFact} />
         </div>
-        <Input
-          id="api-key"
-          type="password"
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          placeholder={saved && needsKey && hasKey && !otherUrl ? '••••••••••••' : ''} // dots: a key is in use; the key itself never reaches the page
-          value={form.api_key}
-          aria-invalid={fieldErrors['llm.api_key'] ? true : undefined}
-          aria-describedby={ids(keyFact && 'key-tip', 'key-status', fieldErrors['llm.api_key'] && 'err-api-key')}
-          onChange={(e) => onEdit({ api_key: e.target.value }, 'llm.api_key')}
-          onBlur={leaveKey}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') leaveKey(); // the form still submits
-          }}
-        />
+        <div className="flex flex-wrap gap-2">
+          <Input
+            id="api-key"
+            type="password"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            className="min-w-40 flex-1"
+            placeholder={saved && needsKey && hasKey && !otherUrl ? '••••••••••••' : ''} // dots: a key is in use; the key itself never reaches the page
+            value={form.api_key}
+            aria-invalid={fieldErrors['llm.api_key'] ? true : undefined}
+            aria-describedby={ids(keyFact && 'key-tip', 'key-status', fieldErrors['llm.api_key'] && 'err-api-key')}
+            onChange={(e) => onEdit({ api_key: e.target.value }, 'llm.api_key')}
+            onBlur={leaveKey}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') leaveKey(); // the form still submits
+            }}
+          />
+          {(source === 'db' || source === 'unreadable') && (
+            <Button type="button" variant="outline" disabled={removing} onClick={onRemoveKey}>
+              Remove saved key
+            </Button>
+          )}
+        </div>
         <div id="key-status">
           <Live message={statusKind ? [statusKind, statusText] : null} />
         </div>
@@ -275,22 +286,21 @@ export function ProviderFields({ saved, form, fieldErrors, listing, removing, on
             {fieldErrors['llm.api_key']}
           </p>
         )}
-        {(source === 'db' || source === 'unreadable') && (
-          <Button type="button" variant="outline" className="w-fit" disabled={removing} onClick={onRemoveKey}>
-            Remove saved key
-          </Button>
-        )}
         <Live message={warn ? ['warning', 'Saving this address deletes the saved key, so it is never sent to another provider.'] : null} />
       </div>
 
-      <div className="space-y-2 border-t border-border pt-4">
-        <h3 className="text-sm font-medium">Check the connection</h3>
-        <p className="text-sm text-muted-foreground">Tests the base URL, model and key in the form. Sends no question to the model.</p>
-        <Button type="button" variant="outline" className="w-fit" disabled={testing} onClick={() => void runTest()}>
-          Test connection
-        </Button>
+      <div className="space-y-3 border-t border-border pt-4 md:col-span-2">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium">Check the connection</h3>
+            <p className="text-sm text-muted-foreground">Tests the base URL, model and key in the form. Sends no question to the model.</p>
+          </div>
+          <Button type="button" variant="outline" className="w-fit shrink-0" disabled={testing} onClick={() => void runTest()}>
+            Test connection
+          </Button>
+        </div>
         <Live message={connection} />
       </div>
-    </>
+    </div>
   );
 }

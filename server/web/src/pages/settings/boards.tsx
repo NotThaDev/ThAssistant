@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ConfirmDialog } from '@/components/confirm';
 import { Live } from '@/components/message';
+import { BoardsListSkeleton, Loading } from '@/components/skeletons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useApp } from '@/App';
+import { Section } from './section';
 import { ApiFailure, errorText } from '@/lib/api';
 import { getBoards, pairBoard, removeBoard, type Board } from '@/lib/boards';
 import { formatDate } from '@/lib/format';
@@ -85,66 +87,67 @@ export function BoardsSection() {
   }
 
   return (
-    <div className="space-y-4">
-      <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold outline-none">
-        Boards
-      </h2>
-      <form noValidate className="space-y-4" onSubmit={pair}>
-        <div className="space-y-2">
-          <Label htmlFor="pair-code">Pairing code</Label>
-          <Input
-            id="pair-code"
-            type="text"
-            inputMode="numeric"
-            maxLength={6}
-            autoComplete="off"
-            value={code}
-            aria-invalid={codeError ? true : undefined}
-            aria-describedby={codeError ? 'pair-hint err-pair' : 'pair-hint'}
-            onChange={(e) => {
-              setCode(e.target.value);
-              setCodeError('');
-            }}
-          />
-          <p id="pair-hint" className="text-sm text-muted-foreground">
-            The board shows this code on its screen.
-          </p>
-          {codeError && (
-            <p id="err-pair" className="text-sm text-destructive">
-              {codeError}
+    <Section title="Boards" description="The boards that can talk to Tha." headingRef={headingRef}>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <form noValidate onSubmit={pair}>
+          <div className="space-y-2">
+            <Label htmlFor="pair-code">Pairing code</Label>
+            <div className="flex gap-2">
+              <Input
+                id="pair-code"
+                className="min-w-0 flex-1"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                autoComplete="off"
+                value={code}
+                aria-invalid={codeError ? true : undefined}
+                aria-describedby="pair-hint"
+                onChange={(e) => {
+                  setCode(e.target.value);
+                  setCodeError('');
+                }}
+              />
+              <Button type="submit" variant="outline" disabled={pairing}>
+                Pair
+              </Button>
+            </div>
+            <p id="pair-hint" aria-live="polite" className={codeError ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+              {codeError || 'The board shows this code on its screen.'}
             </p>
+          </div>
+        </form>
+        <div className="min-w-0 space-y-2">
+          <Loading active={boards === null && !message}>
+            <BoardsListSkeleton />
+          </Loading>
+          {boards?.length === 0 && <p className="text-muted-foreground">No boards paired yet.</p>}
+          {boards && boards.length > 0 && (
+            <ul className="space-y-2">
+              {boards.map((b) => (
+                <li key={b.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
+                  <div className="min-w-0">
+                    <p className="font-medium break-all">{b.id}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {b.last_seen ? 'Last connection: ' + formatDate(b.last_seen) : 'Never connected'}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label={'Remove board ' + b.id}
+                    disabled={removing !== null}
+                    onClick={() => setRemoveId(b.id)}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
-        <Button type="submit" variant="outline" disabled={pairing}>
-          Pair
-        </Button>
-      </form>
-
+      </div>
       <Live message={message} />
-      {boards?.length === 0 && <p className="text-muted-foreground">No boards paired yet.</p>}
-      {boards && boards.length > 0 && (
-        <ul className="space-y-2">
-          {boards.map((b) => (
-            <li key={b.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
-              <div className="min-w-0">
-                <p className="font-medium break-all">{b.id}</p>
-                <p className="text-sm text-muted-foreground">
-                  {b.last_seen ? 'Last connection: ' + formatDate(b.last_seen) : 'Never connected'}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                aria-label={'Remove board ' + b.id}
-                disabled={removing !== null}
-                onClick={() => setRemoveId(b.id)}
-              >
-                Remove
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
 
       <ConfirmDialog
         open={removeId !== null}
@@ -158,6 +161,6 @@ export function BoardsSection() {
         }}
         onCancel={() => setRemoveId(null)}
       />
-    </div>
+    </Section>
   );
 }

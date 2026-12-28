@@ -1,45 +1,64 @@
-import { ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { formatDate, formatJson } from '@/lib/format';
 import type { Turn } from '@/lib/history';
 
 const SOURCE_LABELS = { ai: 'AI', local: 'Local' } as const;
 
+type Tool = Turn['tools'][number];
+
 export function TurnView({ turn }: { turn: Turn }) {
   const tools = Array.isArray(turn.tools) ? turn.tools : [];
   const label = turn.source ? SOURCE_LABELS[turn.source] : null;
+  const [open, setOpen] = useState(false);
+  // A copy, so a new exchange neither changes nor closes the open dialog.
+  const [shown, setShown] = useState<Tool[]>([]);
 
   return (
-    <article className="space-y-3">
-      <p className="text-sm text-muted-foreground">{formatDate(turn.created_at)}</p>
-      <p className="font-medium break-words">{turn.question ?? ''}</p>
-      <p className="whitespace-pre-wrap break-words">
-        {turn.answer || '(no answer)'}
+    <article className="min-w-0 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">{formatDate(turn.created_at)}</p>
         {label && (
-          <span className="ml-2 rounded-md border border-border px-1.5 py-0.5 align-middle text-xs text-muted-foreground">{label}</span>
+          <span className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">{label}</span>
         )}
-      </p>
-      <details className="group rounded-lg border border-border">
-        <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring">
-          <ChevronRight aria-hidden="true" className="mr-2 size-4 shrink-0 transition-transform group-open:rotate-90" />
-          Tools used ({tools.length})
-        </summary>
-        <div className="space-y-3 border-t border-border p-3">
-          {tools.length === 0 && <p className="text-sm text-muted-foreground">No tools were used.</p>}
-          {tools.map((tool, index) => (
-            <div key={index} className="space-y-1">
-              <p className="font-medium break-words">{tool.name}</p>
-              <p className="text-sm text-muted-foreground">Arguments</p>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-xs">
-                {formatJson(tool.arguments)}
-              </pre>
-              <p className="text-sm text-muted-foreground">Result</p>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-xs">
-                {formatJson(tool.result)}
-              </pre>
-            </div>
-          ))}
-        </div>
-      </details>
+      </div>
+      <div className="max-w-4xl space-y-3">
+        <p className="font-medium break-words">{turn.question ?? ''}</p>
+        <p className="whitespace-pre-wrap break-words">{turn.answer || '(no answer)'}</p>
+      </div>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (next) setShown(tools);
+          setOpen(next);
+        }}
+      >
+        {tools.length > 0 && <DialogTrigger render={<Button variant="outline" />}>Tools used ({tools.length})</DialogTrigger>}
+        <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-2xl">
+          <DialogTitle className="pr-12">Tools used</DialogTitle>
+          <div
+            role="region"
+            aria-label="Tools used"
+            tabIndex={0}
+            className="min-h-0 min-w-0 space-y-4 overflow-y-auto p-2 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring"
+          >
+            {shown.map((tool, index) => (
+              <div key={index} className="min-w-0 space-y-1">
+                <p className="font-medium break-words">{tool.name}</p>
+                <p className="text-sm text-muted-foreground">Arguments</p>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-md bg-muted p-2 text-xs">
+                  {formatJson(tool.arguments)}
+                </pre>
+                <p className="text-sm text-muted-foreground">Result</p>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-md bg-muted p-2 text-xs">
+                  {formatJson(tool.result)}
+                </pre>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </article>
   );
 }
