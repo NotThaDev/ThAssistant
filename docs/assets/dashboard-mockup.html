@@ -25,6 +25,8 @@
 <div class="grid" id="weather"></div>
 <h2>Table (AI usage)</h2>
 <div class="grid" id="table"></div>
+<h2>Table (board status)</h2>
+<div class="grid" id="status"></div>
 <h2>Weather drawings</h2>
 <div class="grid" id="icons"></div>
 <h2>Clock</h2>
@@ -365,6 +367,15 @@ table('Italian, usual values', usage(...IT, ['42', '86.4k', '$0.0312'], ['1310',
 table('English, longest values expected', usage(...EN, ['99999', '999.9k', '$0.9999+'], ['999999', '999.9M', '$9999.99+']));
 table('Italian, longest values expected', usage(...IT, ['99999', '999.9k', '$0.9999+'], ['999999', '999.9M', '$9999.99+']));
 table('Italian, price not known', usage(...IT, ['3', '999', 'n.d.'], ['3', '999', 'n.d.'], [0, 0, 0, 0, 0, 0, 3]));
+
+const status = (caption, title, labels, values) => add('status', caption, () => frame({ state: 'idle', place: 1, view: 'table',
+  data: { title, columns: [], rows: labels.map((l, i) => [l, values[i]]) } }, 0));
+const ST_EN = ['Board status', ['Brightness', 'Battery', 'Power']];
+const ST_IT = ['Stato scheda', ['Luminosità', 'Batteria', 'Consumo']];
+status('English, usual values', ...ST_EN, ['80%', '76%', '~0.6 W']);
+status('Italian, usual values', ...ST_IT, ['80%', '76%', '~0.6 W']);
+status('English, full brightness, battery not reported', ...ST_EN, ['100%', 'n/a', '~0.7 W']);
+status('Italian, minimum brightness, battery not reported', ...ST_IT, ['10%', 'n.d.', '~0.3 W']);
 
 for (const n of ['sun', 'moon', 'partly', 'cloud', 'fog', 'rain', 'snow', 'storm'])
   add('icons', n, () => `<rect width="120" height="120" fill="${C.ink}"/>` + weatherIcon(n, 60, 60), '0 0 120 120', 'sm');
