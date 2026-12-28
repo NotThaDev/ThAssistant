@@ -2,7 +2,7 @@
 
 Goal: Tha understands Italian sentences clearly better than today, also when its voice and answers are in English.
 
-Status: the setting and the options that add no time are done. Still open: real recordings, the choice of the model, and the trial on the board.
+Status: done, except the trial on the board. The final choice is in "Results on real recordings".
 
 ## What happens today
 
@@ -21,7 +21,31 @@ Status: the setting and the options that add no time are done. Still open: real 
 - **Real recordings decide.** Synthetic voices are too clean: they only discard bad candidates before the user records.
 - **No AI step that rewrites the transcript.**
 
+## Results on real recordings
+
+30 sentences said once by one person to the board, at the usual distance. The answers and the commands were switched off while recording.
+
+| Options | Sentences correct | Commands recognized | Median time |
+|---|---|---|---|
+| Before: `small`, guessed language | 12 of 30 | 12 of 20 | 1.0 s |
+| `small`, Italian, beam 5, prompt | 14 | 15 | not measured alone |
+| The same, level raised | 16 | 15 | 0.9 s |
+| `medium`, Italian, prompt, level raised | 22 | 18 | 2.6 s |
+| `large-v3-turbo`, Italian, prompt, 8 threads | 27 | 20 | 2.8 s |
+| The same, 15 s window | 25 | 19 | 1.4 s |
+| The same, 10 s window | 21 | 16 | 0.9 s |
+| **Chosen: 20 s window, beam 5** | **25** | **20** | **1.9 s** |
+| Chosen, in `auto` | 25 | 20 | 2.1 s |
+
+- **Chosen because** it is the most accurate option that adds less than 1 second.
+- **The window:** Whisper always reads 30 seconds, mostly silence. Shorter speech now gets 20 seconds; longer speech still gets 30. At 10 seconds it repeats words without end.
+- **The level is very low**, with peaks around 1% of the maximum. Raising it gained 2 sentences with `small` and none with `large-v3-turbo`, so it is not raised.
+- **The same sentence said twice in one question is written once.** Different sentences are all kept.
+- One voice and 30 sentences: a difference of 1 or 2 sentences can be chance.
+
 ## Results on synthetic voices
+
+Measured first, to choose what to try on the real recordings.
 
 60 Italian clips, 30 sentences in two macOS voices, with added echo and noise. They compare the options; they do not say how many real sentences will be right.
 
@@ -34,7 +58,7 @@ Status: the setting and the options that add no time are done. Still open: real 
 | Italian, no retries, prompt | 24 | 21 | 41% |
 | Italian, no retries, level raised | 18 | 16 | 46% |
 | Italian, no retries, without `speech_only` | 15 | 14 | 51% |
-| **Now: Italian, no retries, beam 5, prompt** | **27** | **23** | **36%** |
+| Italian, no retries, beam 5, prompt | 27 | 23 | 36% |
 | `medium`, no retries | 31 | 22 | 32% |
 | `large-v3-turbo`, no retries | 34 | 26 | 24% |
 | `large-v3-turbo`, no retries, prompt | 41 | 31 | 22% |
@@ -50,8 +74,8 @@ Time for 12 clips, one run at a time in Docker on a Mac that was also doing othe
 | Options | Median | Slowest | Memory of the process |
 |---|---|---|---|
 | Before | 2.3 s | 28.3 s | 1.1 GB |
-| Now | 1.8 s | 2.8 s | 0.7 GB |
-| Now, 8 threads | 2.6 s | 4.3 s | 0.7 GB |
+| `small`, beam 5, prompt | 1.8 s | 2.8 s | 0.7 GB |
+| `small`, beam 5, prompt, 8 threads | 2.6 s | 4.3 s | 0.7 GB |
 | `large-v3-turbo`, prompt, 4 threads | 4.0 s | 4.2 s | 1.7 GB |
 | `large-v3-turbo`, prompt, 8 threads | 3.4 s | 3.7 s | 1.7 GB |
 

@@ -1,10 +1,11 @@
 import asyncio
+import os
 
 import numpy as np
 from faster_whisper import WhisperModel
 from faster_whisper.audio import pad_or_trim
 
-from app.audio import speech_only
+from app.audio import RATE_IN, speech_only
 from app.config import settings
 
 
@@ -14,14 +15,21 @@ ITALIAN_PROMPT = (
 )
 
 
+# Whisper always reads 30 s, mostly silence after a short question: 20 s takes about a third less time.
+# Measured: at 10 s it starts repeating words.
+SHORT_WINDOW = 20
+
+
 class _Model(WhisperModel):
     """Remembers the last encoder pass, the slowest part: language detection and transcription share it."""
 
     _last = None
+    short = False  # the speech fits in SHORT_WINDOW
 
     def encode(self, features):
         if self._last is None or not np.array_equal(self._last[0], features):
-            self._last = (features, super().encode(features))
+            window = features[..., : SHORT_WINDOW * self.frames_per_second] if self.short else features
+            self._last = (features, super().encode(np.ascontiguousarray(window)))
         return self._last[1]
 
 
@@ -31,7 +39,10 @@ _lock = asyncio.Lock()
 
 def load():
     global _model
-    _model = _Model("small", device="cpu", compute_type="int8", download_root=settings.models_dir + "/whisper")
+    _model = _Model(
+        "large-v3-turbo", device="cpu", compute_type="int8", cpu_threads=min(8, os.cpu_count() or 4),
+        download_root=settings.models_dir + "/whisper",
+    )
 
 
 def _detect_language(audio: np.ndarray) -> str:
@@ -48,6 +59,7 @@ def _transcribe(audio: np.ndarray, language: str) -> str:
     audio = speech_only(audio)
     if not len(audio):
         return ""
+    _model.short = len(audio) < (SHORT_WINDOW - 1) * RATE_IN
     if language == "auto":
         language = _detect_language(audio)
     segments, _ = _model.transcribe(

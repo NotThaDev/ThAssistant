@@ -173,5 +173,6 @@ cd web && npm ci && npx tsc --noEmit
 ## Current limits
 
 - Traffic between board and server is not encrypted: someone already on the home network could read the voice and the token.
-- Speech is recognized with the `small` Whisper model, which can mishear short or unclear sentences. "Automatic" can take short Italian sentences for English: choose Italian if you speak only Italian. English is then written down badly.
+- Whisper (`large-v3-turbo`) can still mishear a word: in the last test, 25 of 30 Italian sentences said to the board were written down perfectly, and all 20 commands were recognized. It takes about 2 seconds for a short question and 1.7 GB of memory. Measurements: [italian-speech.md](plans/italian-speech.md).
+- With Italian chosen as the language you speak, English is written down badly, and the other way round.
 - Tha remembers recent messages, not everything ever said.
