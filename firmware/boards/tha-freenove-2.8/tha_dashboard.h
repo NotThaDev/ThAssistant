@@ -3,6 +3,8 @@
 
 #include <lvgl.h>
 
+#include "tha_motion.h"
+
 #include <string>
 
 // What the server sends with show_dashboard("meteo"). The words are already in Tha's language.
@@ -21,7 +23,9 @@ public:
     void Create(lv_obj_t* screen, const lv_font_t* text_font);  // everything starts hidden
     void SetTextFont(const lv_font_t* text_font);
     void SetWeather(const ThaWeather& weather);
-    void Show(View view);
+    void Show(View view, View leaving = View::kNone);  // leaving: still on the screen during a transition
+    // Puts the pieces of both views where they are u ms after the change started; past its end, all in place.
+    void Move(View from, View to, ThaMotion::Style style, float u);
     void UpdateClock();  // cheap to call at every frame
     // bell: the time is over. digits: false while 00:00 blinks. shake: sideways offset of the bell in px.
     void UpdateTimer(int remaining, int total, bool bell, bool digits, int shake);
@@ -41,8 +45,10 @@ private:
     lv_obj_t* Rect(lv_obj_t* parent, float cx, float cy, float w, float h, float r, uint32_t color);
     void SetLine(Line& line, lv_obj_t* parent, const float (*pts)[2], int n, uint32_t color, float width);
     void DrawIcon(const std::string& name);
+    template <typename F>
+    void ForEachPiece(View view, F place);
 
-    View view_ = View::kNone;
+    View view_ = View::kNone, leaving_ = View::kNone;
     lv_obj_t* weather_ = nullptr;
     lv_obj_t* clock_ = nullptr;
     lv_obj_t* timer_ = nullptr;
@@ -52,7 +58,9 @@ private:
     lv_obj_t* icon_ = nullptr;  // 80x72 box, redrawn by DrawIcon
     lv_obj_t* temp_ = nullptr;
     lv_obj_t* text_ = nullptr;
+    lv_obj_t* max_box_ = nullptr;  // mark and label
     lv_obj_t* max_ = nullptr;
+    lv_obj_t* min_box_ = nullptr;
     lv_obj_t* min_ = nullptr;
     lv_obj_t* rain_box_ = nullptr;  // drop and label, hidden when there is no chance of rain
     lv_obj_t* rain_ = nullptr;
@@ -65,6 +73,7 @@ private:
 
     lv_obj_t* cells_[kCells] = {};  // one label per character: Montserrat digits differ in width
     std::string shown_time_;
+    lv_obj_t* track_ = nullptr;
     lv_obj_t* bar_ = nullptr;
     lv_obj_t* bell_ = nullptr;
 };

@@ -71,7 +71,7 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **Done when:** the view shows the real brightness and battery level, and the consumption was compared with a USB power meter.
 - **Animations and improvements to Tha.** Three parts, which can be done one at a time:
   - **Face:** new expressions, smoother transitions, more movement of the eyes and the halo.
-  - **Dashboards:** transitions when Tha moves to the corner and when a view opens, changes or closes.
+  - **Dashboards:** written: three transitions picked at random when a view opens, changes or closes. Still to try on the real board.
   - **Conversation:** more natural and faster answers, more personality, better understanding of what the user says.
   - **To decide first:** which animations, on a mock-up approved before writing firmware, and which conversation problems to fix, starting from real examples.
   - **Done when:** the animations are smooth on the real board without disturbing the audio, and the chosen examples get a better answer, with the answer time measured before and after.

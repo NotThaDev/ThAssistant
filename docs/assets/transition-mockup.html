@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tha's dashboard transitions</title>
+<meta name="claude:search" content="Animated mock-up of a small purple robot face with a golden halo that moves when the screen changes between full face, weather, clock and timer. Shows three playful transitions, hop, halo hoop and peekaboo, and a screen that picks one at random. Buttons pick the view, play them in a loop or slow them down.">
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#F5F0FF, #150B28); --ink: light-dark(#1E1038, #F5F0FF);
+          --soft: light-dark(#544573, #C4B5FD); --line: light-dark(#8B7BB0, #7C6AA8); }
+  :root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+  * { box-sizing: border-box; min-width: 0 }
+  body { margin: 0; padding: 28px 16px 48px; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif }
+  main { max-width: 1000px; margin: auto }
+  h1 { font-size: 32px; line-height: 1.1; margin: 0 0 8px }
+  h2 { font-size: 20px; margin: 12px 0 2px }
+  p { margin: 0; color: var(--soft); max-width: 62ch }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 24px }
+  button { font: inherit; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--line);
+           background: transparent; color: var(--ink); cursor: pointer }
+  button[aria-pressed=true] { background: #7C3AED; border-color: #7C3AED; color: #F5F0FF }
+  button:focus-visible { outline: 3px solid var(--soft); outline-offset: 2px }
+  .gap { width: 12px }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 28px 24px }
+  svg { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; background: #1E1038 }
+</style>
+</head>
+<body>
+<main>
+<h1>Tha's dashboard transitions</h1>
+<p>The first board picks a style at random, the others always use the same one. Pick a view, or let them play.</p>
+<div class="bar" id="bar">
+  <button data-view="none">Full face</button>
+  <button data-view="weather">Weather</button>
+  <button data-view="clock">Clock</button>
+  <button data-view="timer">Timer</button>
+  <span class="gap"></span>
+  <button id="auto">Play in a loop</button>
+  <button id="slow" aria-pressed="false">Slow motion</button>
+</div>
+<div class="grid" id="grid"></div>
+</main>
+<script>
+{
+const C = { amethyst: '#7C3AED', lilac: '#C4B5FD', mist: '#F5F0FF', ink: '#1E1038', halo: '#F0AE00',
+            error: '#FDA29B', off: '#8B8499', track: '#4A4060' };
+
+// The drawing primitives, one per LVGL object type.
+const rect = (x, y, w, h, r, fill) =>
+  `<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${Math.min(r, w / 2, h / 2)}" fill="${fill}"/>`;
+const line = (pts, color, width) =>
+  `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+// Circular arc (lv_arc), angles in degrees, clockwise from 3 o'clock.
+const arc = (cx, cy, r, a0, a1, color, width) => {
+  const p = a => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+  return `<path d="M${p(a0)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${p(a1)}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;
+};
+// The halo is a polyline: LVGL has no elliptic arc.
+function halo(cx, cy, rx, ry, width, color, tilt = 0) {
+  const t = tilt * Math.PI / 180, pts = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = i / 48 * 2 * Math.PI, x = rx * Math.cos(a), y = ry * Math.sin(a);
+    pts.push([(cx + x * Math.cos(t) - y * Math.sin(t)).toFixed(1), (cy + x * Math.sin(t) + y * Math.cos(t)).toFixed(1)]);
+  }
+  return line(pts, color, width);
+}
+// Text. Only sizes 14, 16, 28, 48 exist on the board.
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const T = (x, y, size, color, body, anchor = 'start', extra = '') =>
+  `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" text-anchor="${anchor}" font-family="system-ui, sans-serif" ${extra}>${esc(body)}</text>`;
+const TN = 'style="font-variant-numeric: tabular-nums"';
+// Weather drawings: rect/line/arc primitives and filled circles (rect with r = half size).
+const cloud = (x, y, s, color) =>
+  rect(x, y + 8 * s, 50 * s, 18 * s, 9 * s, color) +
+  rect(x - 12 * s, y + 2 * s, 16 * s, 16 * s, 8 * s, color) +
+  rect(x, y - 6 * s, 24 * s, 24 * s, 12 * s, color) +
+  rect(x + 12 * s, y + 2 * s, 18 * s, 18 * s, 9 * s, color);
+const sun = (x, y, s) => {
+  let o = rect(x, y, 22 * s, 22 * s, 11 * s, C.halo);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, r0 = 16 * s, r1 = 24 * s;
+    o += line([[x + r0 * Math.cos(a), y + r0 * Math.sin(a)], [x + r1 * Math.cos(a), y + r1 * Math.sin(a)]], C.halo, 3 * s);
+  }
+  return o;
+};
+const cross = (x, y, r) => line([[x - r, y], [x + r, y]], C.lilac, 2.5) + line([[x, y - r], [x, y + r]], C.lilac, 2.5);
+function weatherIcon(name, cx, cy) {
+  const M = C.mist, L = C.lilac, H = C.halo;
+  switch (name) {
+    case 'sun': return sun(cx, cy, 1);
+    case 'moon': return rect(cx, cy, 36, 36, 18, M) + rect(cx + 10, cy - 6, 30, 30, 15, C.ink);
+    case 'partly': return sun(cx - 12, cy - 12, 0.7) + cloud(cx + 6, cy + 6, 0.85, M);
+    case 'cloud': return cloud(cx, cy, 1, M);
+    case 'fog': return cloud(cx, cy - 12, 0.7, M) +
+      line([[cx - 22, cy + 8], [cx + 22, cy + 8]], L, 4) +
+      line([[cx - 14, cy + 16], [cx + 18, cy + 16]], L, 4) +
+      line([[cx - 20, cy + 24], [cx + 10, cy + 24]], L, 4);
+    case 'rain': return cloud(cx, cy - 10, 0.8, M) +
+      [-12, 0, 12].map(dx => line([[cx + dx + 2, cy + 12], [cx + dx - 3, cy + 24]], L, 3)).join('');
+    case 'snow': return cloud(cx, cy - 10, 0.8, M) +
+      cross(cx - 12, cy + 16, 4) + cross(cx, cy + 22, 4) + cross(cx + 12, cy + 16, 4);
+    case 'storm': return cloud(cx, cy - 10, 0.8, M) +
+      line([[cx + 3, cy + 6], [cx - 4, cy + 14], [cx + 4, cy + 14], [cx - 3, cy + 26]], H, 3.5);
+    default: return '';
+  }
+}
+
+const triUp = (x, y, color) => line([[x, y - 6], [x + 6, y + 4], [x - 6, y + 4], [x, y - 6]], color, 3);
+const triDown = (x, y, color) => line([[x, y + 6], [x + 6, y - 4], [x - 6, y - 4], [x, y + 6]], color, 3);
+const drop = (x, y, color) => rect(x, y + 2, 10, 10, 5, color) + line([[x - 2.5, y - 1], [x, y - 6], [x + 2.5, y - 1], [x - 2.5, y - 1]], color, 2.5);
+
+// Only what the board can draw cheaply: things move and stretch, text never scales, the body never rotates.
+const clamp = v => Math.max(0, Math.min(1, v));
+const seg = (u, a, b) => clamp((u - a) / (b - a));
+const mix = (a, b, k) => a + (b - a) * k;
+const ease = k => k * k * (3 - 2 * k);
+const back = k => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;      // arrives a little too far, then settles
+const wobble = k => k <= 0 || k >= 1 ? 0 : Math.exp(-4 * k) * Math.sin(11 * k) * (1 - k);
+const hump = k => Math.sin(Math.PI * k);
+
+// Where Tha stands: x, y of the feet, and size. Same places as the firmware.
+const PLACE = { none: [160, 195, 0.85], weather: [50, 92, 0.4], clock: [160, 105.5, 0.5], timer: [160, 105.5, 0.5] };
+// Which edge Tha hides behind, and how far to show only the eyes.
+const HIDE = { none: [0, 205, 0.42], weather: [-112, 0, 0.42], clock: [0, -135, 0.33], timer: [0, -135, 0.33] };
+
+// A view is a list of pieces, [x, y, markup at 0,0]: each one moves alone.
+const M = C.mist, L = C.lilac;
+const ITEMS = {
+  none: () => [],
+  weather: () => [
+    [112, 38, T(0, 6, 16, M, 'Roma')], [112, 58, T(0, 6, 16, L, 'Oggi 27/12')],
+    [150, 112, weatherIcon('rain', 0, 0)], [200, 113, T(0, 17, 48, M, '12°', 'start', TN)],
+    [16, 168, T(0, 6, 16, M, 'Pioggia leggera')],
+    [23, 210, triUp(0, 0, C.halo) + T(14, 6, 16, M, '15°')],
+    [123, 210, triDown(0, 0, L) + T(14, 6, 16, M, '8°')],
+    [223, 210, drop(0, 0, L) + T(14, 6, 16, M, '70%')]],
+  clock: () => [[160, 155, T(0, 17, 48, M, '14:32', 'middle', TN)], [160, 200, T(0, 6, 16, L, '27/12/2026', 'middle')]],
+  timer: t => {
+    const left = 300 - t % 300, s = Math.ceil(left), w = 272 * left / 300;
+    const text = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    return [[160, 155, T(0, 17, 48, M, text, 'middle', TN)],
+            [160, 200, rect(0, 0, 272, 10, 5, C.track) + rect(-136 + w / 2, 0, w, 10, 5, L)]];
+  },
+};
+const draw = (items, move) => items.map(([x, y, body], i) => {
+  const m = move(i, y, x);
+  return m ? `<g transform="translate(${(x + m[0]).toFixed(1)} ${(y + m[1]).toFixed(1)})">${body}</g>` : '';
+}).join('');
+const still = () => [0, 0];
+
+// q: x, y (feet), k (size), sx, sy (stretch), look [x, y], eyes ('open' | 'happy' | 'wide'), mouth ('smile' | 'o' | 'grin'),
+//    halo: { dx, dy, tilt } around the head, or { at: [x, y, rx, ry, width, tilt] } on the screen
+function tha(q, t) {
+  const { x, y, k, sx = 1, sy = 1, look = [0, 0], eyes = 'open', mouth = 'smile', halo: h = {} } = q;
+  const cx = 160, eyeY = 110, mouthY = 164, [ox, oy] = look;
+  const blink = t % 4 > 3.85 ? 0.12 : 1;
+  let o = rect(cx, 124, 196, 142, 38, C.amethyst);
+  for (const s of [-1, 1]) {
+    const ex = cx + s * 40 + ox;
+    o += eyes === 'happy' ? arc(ex, eyeY + 10, 20, 215, 325, M, 12)
+       : eyes === 'wide' ? rect(ex, eyeY + oy, 34, 62, 17, M) : rect(ex, eyeY + oy, 28, 52 * blink, 14, M);
+  }
+  o += mouth === 'o' ? rect(cx + ox * 0.6, mouthY + 2, 26, 28, 13, M)
+     : mouth === 'grin' ? arc(cx, mouthY - 24, 34, 45, 135, M, 17) : arc(cx + ox * 0.4, mouthY - 22, 30, 55, 125, M, 10);
+  const body = `<g transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${(k * sx).toFixed(3)} ${(k * sy).toFixed(3)}) translate(-160 -195)">${o}</g>`;
+  if (h.at) return body + halo(...h.at.slice(0, 5), C.halo, h.at[5]);
+  const [hx, hy] = head(q);
+  return body + halo(hx + (h.dx ?? 0) * k, hy + ((h.dy ?? 0) + Math.sin(t * 1.6) * 3) * k, 54 * k, 15 * k, 11 * k, C.halo,
+    (h.tilt ?? 0) + Math.sin(t * 0.8) * 3);
+}
+const head = q => [q.x, q.y - 167 * q.k * (q.sy ?? 1)];
+
+// Each style: (from, to, u in ms) -> { q: Tha, out: how the old pieces move, in: how the new ones do }
+const STYLES = [
+  { name: 'Hop', text: 'Tha crouches, jumps to its new place and lands. The bump throws the new view up from below, and the halo falls back on last.',
+    run(from, to, u) {
+      const a = PLACE[from], b = PLACE[to], fly = seg(u, 180, 580), e = ease(fly), dir = Math.sign(b[0] - a[0]);
+      const crouch = ease(seg(u, 0, 160)) * (1 - seg(u, 180, 250));
+      const sy = 1 - 0.24 * crouch + 0.14 * hump(fly) - 0.42 * wobble(seg(u, 580, 1150));
+      const air = u > 160 && u < 580;
+      return {
+        q: { x: mix(a[0], b[0], e), y: mix(a[1], b[1], e) - hump(fly) * 40 * mix(a[2], b[2], e), k: mix(a[2], b[2], e), sy, sx: 1 + (1 - sy) * 0.7,
+             look: u < 640 ? [dir * 12 * seg(u, 0, 100), dir ? -4 : -10 * seg(u, 0, 100)] : [0, 0],
+             eyes: air ? 'wide' : u > 640 && u < 1350 ? 'happy' : 'open', mouth: air ? 'o' : u > 640 && u < 1350 ? 'grin' : 'smile',
+             halo: { dx: -dir * 26 * hump(fly), dy: -52 * hump(seg(u, 250, 820)) - 12 * hump(seg(u, 820, 980)),
+                     tilt: -dir * 14 * hump(fly) + 30 * wobble(seg(u, 820, 1500)) } },
+        out: (i, y) => [0, 260 * seg(u, 60 + i * 18, 340 + i * 18) ** 2],
+        in: (i, y) => { const k = seg(u, 580 + i * 45, 930 + i * 45); return k && [0, (1 - back(k)) * (270 - y)]; },
+      };
+    } },
+  { name: 'Halo hoop', text: 'The halo leaves the head, grows into a hoop and sweeps down the screen: the old view goes and the new one appears. Tha follows it with its eyes.',
+    run(from, to, u) {
+      const a = PLACE[from], b = PLACE[to], e = ease(seg(u, 260, 760));
+      const q = { x: mix(a[0], b[0], e), y: mix(a[1], b[1], e), k: mix(a[2], b[2], e) };
+      const nod = wobble(seg(u, 1230, 1700));
+      q.sy = 1 - 0.2 * hump(seg(u, 0, 240)) * (1 - seg(u, 160, 240)) - 0.3 * nod; q.sx = 1 + (1 - q.sy) * 0.6;
+      const grow = ease(seg(u, 100, 340)), sweep = seg(u, 340, 880), home = ease(seg(u, 880, 1230));
+      const size = grow * (1 - home), [hx, hy] = head(q);
+      const big = [160, mix(10, 234, sweep)];
+      const ring = [mix(hx, big[0], size), mix(hy, big[1], size) - hump(home) * 22, mix(54 * q.k, 148, size),
+                    mix(15 * q.k, 20, size) * (home > 0 && home < 1 ? Math.cos(home * Math.PI * 4) : 1), mix(11 * q.k, 9, size),
+                    Math.sin(u / 90) * 5 * size + 30 * nod];
+      if (u > 100 && u < 1700) q.halo = { at: ring };
+      const d = [ring[0] - q.x, ring[1] - q.y + 60 * q.k];
+      const on = seg(u, 100, 250) * (1 - seg(u, 1150, 1230));
+      q.look = [Math.max(-14, Math.min(14, d[0] / 5)) * on, Math.max(-14, Math.min(16, d[1] / 6)) * on];
+      q.mouth = u > 100 && u < 1200 ? 'o' : u >= 1200 && u < 1900 ? 'grin' : 'smile';
+      q.eyes = u >= 1230 && u < 1900 ? 'happy' : 'open';
+      const pass = y => 340 + 540 * (y - 10) / 224;   // when the hoop reaches this height
+      return { q, out: (i, y) => u < pass(y) && [0, 0],
+               in: (i, y) => u >= pass(y) && [0, -14 * (1 - back(seg(u, pass(y), pass(y) + 260)))] };
+    } },
+  { name: 'Peekaboo', text: 'Tha slips behind the edge of the screen and the halo hurries after it. Then it peeks out from the new side, checks the view and pops in.',
+    run(from, to, u) {
+      const a = PLACE[from], b = PLACE[to], leaving = u < 560, [p, h] = leaving ? [a, HIDE[from]] : [b, HIDE[to]];
+      const gone = v => v < 560 ? seg(v, 90, 360) ** 2 - 0.06 * hump(seg(v, 0, 120))
+        : v < 1050 ? mix(1, h[2], ease(seg(v, 600, 780))) : h[2] * (1 - back(seg(v, 1050, 1330)));
+      // The halo lags, except when Tha moves up: there it would cross the face.
+      const lag = leaving ? (h[1] < 0 ? 0 : 150) : (h[1] > 0 ? 0 : 110);
+      const g = gone(u), late = gone(Math.max(leaving ? 0 : 560, u - lag));
+      const glance = u > 780 && u < 1050 ? Math.sin((u - 780) / 270 * Math.PI * 2) * 12 : 0;
+      const pop = wobble(seg(u, 1200, 1700));
+      return {
+        q: { x: p[0] + h[0] * g, y: p[1] + h[1] * g, k: p[2], sy: 1 - 0.22 * pop, sx: 1 + 0.16 * pop,
+             look: leaving ? [Math.sign(h[0]) * 12, Math.sign(h[1]) * 12] : [glance, 0],
+             eyes: u > 1230 && u < 1900 ? 'happy' : u > 600 && u < 1230 ? 'wide' : 'open', mouth: u > 1100 && u < 1900 ? 'grin' : 'smile',
+             halo: { dx: h[0] * (late - g) / p[2], dy: h[1] * (late - g) / p[2], tilt: 40 * wobble(seg(u, 1300, 1900)) } },
+        out: i => [340 * seg(u, 40 + i * 20, 340 + i * 20) ** 2, 0],
+        in: i => { const k = seg(u, 480 + i * 45, 840 + i * 45); return k && [320 * (1 - back(k)), 0]; },
+      };
+    } },
+];
+// What the board does: a random style each time.
+let pick = 0;
+const SCREENS = [{ name: 'Random', text: 'What the board does: one of the three styles at each change.',
+                   run: (...a) => STYLES[pick].run(...a) }, ...STYLES];
+const LONGEST = 2000;
+
+const VIEWS = ['none', 'weather', 'clock', 'timer'];
+let from = 'none', to = 'none', u = LONGEST, next = null, rest = 0, t = 0, last = 0;
+let auto = !matchMedia('(prefers-reduced-motion: reduce)').matches, slow = false;
+
+const grid = document.getElementById('grid');
+grid.innerHTML = SCREENS.map(s => `<section><svg viewBox="0 0 320 240" role="img" aria-label="${s.name}: Tha's screen"></svg><h2>${s.name}</h2><p>${s.text}</p></section>`).join('');
+const screens = [...grid.querySelectorAll('svg')];
+
+function frame(style) {
+  const s = style.run(from, to, u), done = u >= LONGEST;
+  let o = done ? draw(ITEMS[to](t), still) : draw(ITEMS[from](t), s.out) + draw(ITEMS[to](t), s.in);
+  o += tha(s.q, t);
+  if (to === 'none' && done) o += T(6, 18, 14, M, '14:32');
+  return o + `<rect x="272" y="5" width="28.8" height="16" fill="${C.amethyst}"/><rect x="271" y="4" width="38" height="18" rx="4" fill="none" stroke="${M}" stroke-width="2"/><rect x="311" y="9" width="3" height="8" rx="1" fill="${M}"/>` + T(290, 18, 14, M, '80%', 'middle');
+}
+
+const buttons = [...document.querySelectorAll('[data-view]')];
+const autoButton = document.getElementById('auto'), slowButton = document.getElementById('slow');
+function mark() {
+  for (const b of buttons) b.setAttribute('aria-pressed', b.dataset.view === (next ?? to));
+  autoButton.setAttribute('aria-pressed', auto);
+  slowButton.setAttribute('aria-pressed', slow);
+}
+function go(view) {                       // a request during a transition waits for its end
+  if (u < LONGEST) next = view;
+  else if (view !== to) { from = to; to = view; u = 0; rest = 0; pick = Math.floor(Math.random() * STYLES.length); }
+  mark();
+}
+for (const b of buttons) b.onclick = () => { auto = false; go(b.dataset.view); };
+autoButton.onclick = () => { auto = !auto; rest = 1e9; mark(); };
+slowButton.onclick = () => { slow = !slow; mark(); };
+
+function step(ms) {
+  if (slow) ms *= 0.3;
+  t += ms / 1000;
+  u = Math.min(u + ms, LONGEST);
+  if (u >= LONGEST) {
+    rest += ms;
+    if (next !== null) { const v = next; next = null; go(v); }
+    else if (auto && rest > 900) go(VIEWS[(VIEWS.indexOf(to) + 1) % 4]);
+  }
+  screens.forEach((svg, i) => svg.innerHTML = frame(SCREENS[i]));
+}
+function tick(now) { step(Math.min(now - last, 100)); last = now; requestAnimationFrame(tick); }
+mark();
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

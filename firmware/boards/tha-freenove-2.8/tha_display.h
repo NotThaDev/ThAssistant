@@ -3,6 +3,7 @@
 
 #include "display/lcd_display.h"
 #include "tha_dashboard.h"
+#include "tha_motion.h"
 #include "tha_timer.h"
 
 #include <cstdint>
@@ -102,15 +103,17 @@ private:
     ThaDashboard::View requested_ = ThaDashboard::View::kNone;
     ThaTimer timer_;
     int64_t close_at_ms_ = 0;  // when the requested view closes by itself, 0 for never
-    // Where the face is: screen point = (x, y) + k * face point.
+    // Where the face is: screen point = (x, y) + (kx, ky) * face point.
     struct Place {
-        float k, x, y;
+        float kx, ky, x, y;
     };
-    static constexpr Place kFull = {0.85f, 24, 29.25f};
-    static constexpr Place kCorner = {0.4f, -14, 14};  // beside the weather
-    static constexpr Place kCentre = {0.5f, 80, 8};    // above the clock and the timer
-    Place face_ = kFull, face_from_ = kFull;
-    const Place* face_to_ = &kFull;
+    static constexpr Place kNoPlace = {1, 1, 0, 0};
+    Place face_ = kNoPlace;  // set at every tick, from motion_
+    // The transition from from_view_ to view_; when it is over, motion_ keeps Tha in its place.
+    ThaDashboard::View view_ = ThaDashboard::View::kNone, from_view_ = ThaDashboard::View::kNone;
+    bool moving_ = false;
+    ThaMotion::Style style_ = ThaMotion::kHop;  // picked at random at each change
+    ThaMotion::Frame motion_;
     uint32_t move_start_ = 0;
     lv_timer_t* tick_timer_ = nullptr;
     lv_obj_t* chip_label_ = nullptr;  // the time left, at the top, outside the timer view
