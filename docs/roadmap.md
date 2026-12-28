@@ -69,6 +69,14 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **To decide first:** how to get the power consumption (an external sensor or an estimate), whether brightness can also be changed by voice, and how the view is opened.
   - **Already known:** the board's battery reading comes from the voltage, which gives the level but not the consumption.
   - **Done when:** the view shows the real brightness and battery level, and the consumption was compared with a USB power meter.
+- **Control the computer.** Tha, connected to a PC, carries out commands on it, for example opening an app or changing the volume. Dashboards on Tha's screen show what can be controlled and its state. Builds on step 4.
+  - **To decide first:** how Tha connects to the PC (USB or home network), which operating systems, which actions are allowed and which need a confirmation, what the dashboards show, and whether they are only to look at or also react to touch.
+  - **Already known:** the server runs in Docker and cannot control the computer around it, so a small program on the PC is needed. It must accept commands only from Tha's server and run only actions from a fixed list, never free commands written by the language model.
+  - **Done when:** asked by voice, Tha opens an app and changes the volume on the real PC, the dashboard shows the new state, and an action outside the list is refused.
+- **Choose the apps in the dashboards from the web page.** The user picks which apps the computer dashboards show, and can add, edit, reorder and remove them without a new firmware. Builds on "Control the computer".
+  - **To decide first:** what can be edited for each app (name, icon, action), how many apps fit on the screen, and whether the other dashboards, such as weather and clock, can be changed too.
+  - **Already known:** settings are stored in the database, and the server can send the data when it opens a view, as it does for the weather. Icons need a format and a size that the board can draw.
+  - **Done when:** an app added, edited or removed in the web page changes on the board the next time the dashboard opens.
 - **Animations and improvements to Tha.** Three parts, which can be done one at a time:
   - **Face:** new expressions, smoother transitions, more movement of the eyes and the halo.
   - **Dashboards:** written: three transitions picked at random when a view opens, changes or closes. Still to try on the real board.
