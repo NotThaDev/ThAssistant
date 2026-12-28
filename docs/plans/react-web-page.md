@@ -219,7 +219,7 @@ Work in one worktree, on `feat/react-web-page` from `main`. Each task ends with 
 2. **Rules.** Move the types, the client, the calls and the rules of `app.ts` to the files of `src/lib/` listed above. The results stay the same, but today some of the rules read the page. In `settings-form.ts` they get their data as arguments:
 
    ```ts
-   type Form = { language: string; base_url: string; model: string; api_key: string; city: string };
+   type Form = { language: string; speech_language: string; base_url: string; model: string; api_key: string; city: string };
    normalizeUrl(url: string): string
    providerFor(url: string, presets: Preset[]): string
    cityTyped(form: Form, saved: Settings, picked: WeatherCity | null): boolean
