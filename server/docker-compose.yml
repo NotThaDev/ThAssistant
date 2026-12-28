@@ -19,6 +19,8 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://tha:${POSTGRES_PASSWORD}@db:5432/tha
+      # Only Caddy needs it: env_file would pass on the real one.
+      CLOUDFLARE_API_TOKEN: ""
     ports:
       - "127.0.0.1:8000:8000"
       # Open on the home network on purpose: answers only to boards, with their token.
@@ -32,6 +34,27 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  caddy:
+    # HTTPS for the web page, only with COMPOSE_PROFILES=https in .env.
+    profiles: [https]
+    build: caddy
+    environment:
+      WEB_DOMAIN: ${WEB_DOMAIN:-}
+      WEB_CERT: ${WEB_CERT:-local}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+    ports:
+      # IPv4 only: with IPv6 some home networks would expose them to the internet.
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - caddy_data:/data
+    depends_on: [server]
+    restart: unless-stopped
+
 volumes:
   pgdata:
   models:
+  caddy_data:

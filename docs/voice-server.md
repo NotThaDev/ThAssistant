@@ -126,14 +126,15 @@ The board has no charging pin. `usb` says for certain that a computer is connect
 
 Audio is never stored.
 
-## Two ports
+## Ports
 
 | Port | Open to | Answers to |
 |---|---|---|
 | 8000 | this computer only | the web page, `/health`, the test client |
 | 8001 | the home network | boards only; everything else is 404 |
+| 80, 443 | the home network, only with HTTPS turned on | Caddy: 443 passes the web page on to port 8000, 80 only redirects to it |
 
-They are separate because the web page has no HTTPS yet, so it must not be reachable from the network, while the board must reach the server.
+The web page and the boards have separate ports because port 8000 has no encryption, so it must not be reachable from the network, while the board must reach the server. Other devices open the page through [Caddy](../README.md#open-the-page-from-other-devices), which adds HTTPS. The WebSocket of port 8000 asks for no token, so it answers only to local names and not to the domain.
 
 ### Pairing a board
 

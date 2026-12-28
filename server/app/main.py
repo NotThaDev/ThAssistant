@@ -73,7 +73,15 @@ async def http_error(request: Request, exc: StarletteHTTPException):
     return _error(exc.status_code, code)
 
 
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "server"])
+LOCAL_HOSTS = ["localhost", "127.0.0.1", "server"]
+
+
+def allowed_hosts(web_domain: str) -> list[str]:
+    # An empty name in the list would allow an empty Host.
+    return LOCAL_HOSTS + ([web_domain] if web_domain else [])
+
+
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts(settings.web_domain))
 
 
 @app.middleware("http")
@@ -113,7 +121,8 @@ async def health() -> dict:
 @app.websocket("/xiaozhi/v1/")
 async def xiaozhi(ws: WebSocket) -> None:
     # Browsers always send Origin, the board never does: a web page must not reach localhost.
-    if "origin" in ws.headers:
+    # No token here, so it must not answer on the domain, which is open to the home network.
+    if "origin" in ws.headers or ws.url.hostname not in LOCAL_HOSTS:
         await ws.close()
         return
     await ws.accept()

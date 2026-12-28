@@ -1,0 +1,20 @@
+{
+	admin off
+}
+
+(cert_cloudflare) {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1
+	}
+}
+
+(cert_local) {
+	tls internal
+}
+
+{$WEB_DOMAIN} {
+	import cert_{$WEB_CERT}
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy server:8000
+}

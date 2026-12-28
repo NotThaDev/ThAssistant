@@ -180,6 +180,13 @@ async def test_origin_rejected(url):
         await websockets.connect(url, origin="http://evil.example")
 
 
+@pytest.mark.parametrize("host", ["tha.example.com", "tha.example.com:443", "THA.EXAMPLE.COM"])
+async def test_websocket_refused_on_web_domain(url, host):
+    port = url.rsplit(":", 1)[1].split("/")[0]
+    with pytest.raises(websockets.InvalidStatus):
+        await websockets.connect(f"ws://{host}/xiaozhi/v1/", host="127.0.0.1", port=int(port))
+
+
 async def test_full_turn_order_and_history(url):
     c = await connect(url)
     await c.send(type="nonsense")

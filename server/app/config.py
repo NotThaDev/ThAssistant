@@ -23,6 +23,7 @@ class Settings:
         self.llm_model = _env("LLM_MODEL", "openai/gpt-oss-120b")
         self.secret_key = os.environ.get("SECRET_KEY", "")
         self.admin_password = os.environ.get("ADMIN_PASSWORD", "")
+        self.web_domain = os.environ.get("WEB_DOMAIN", "").lower()
         self.database_url = _env("DATABASE_URL", "postgresql://tha:tha@localhost:5432/tha")
         self.weather_city = _env("WEATHER_CITY", "Roma")
         self.weather_lat = float(_env("WEATHER_LAT", "41.9"))

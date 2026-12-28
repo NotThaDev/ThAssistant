@@ -95,10 +95,12 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **Conversation:** more natural and faster answers, more personality, better understanding of what the user says.
   - **To decide first:** which animations, on a mock-up approved before writing firmware, and which conversation problems to fix, starting from real examples.
   - **Done when:** the animations are smooth on the real board without disturbing the audio, and the chosen examples get a better answer, with the answer time measured before and after.
-- **HTTPS for the web page.** Plan: [https.md](plans/https.md). Today the password and the session travel unencrypted, which is acceptable only because the page is open just on the computer that runs the server. Do this before opening the page to the home network.
-  - **To decide first:** how to get a certificate that browsers accept on a home network, and whether the board uses the encrypted connection too.
-  - **Already known:** the session cookie needs the `Secure` flag, and the server accepts only the host names listed in `server/app/main.py`.
-  - **Done when:** the page opens over HTTPS from another device without a browser warning, and plain HTTP no longer accepts the password.
+- **HTTPS for the web page.** In progress. Plan: [https.md](plans/https.md). How to turn it on: [Open the page from other devices](../README.md#open-the-page-from-other-devices).
+  - **Done when:** the page opens over HTTPS from another device without a browser warning, and the server accepts no password over plain HTTP from the network.
+- **Encryption for the board.** The voice and the token of the board travel unencrypted on the home network, on port 8001.
+  - **To decide first:** how the board checks the certificate, with a domain and without one.
+  - **Already known:** it needs new firmware and a new server address on the board, and the memory and the audio must be measured again.
+  - **Done when:** the board connects only over an encrypted connection, and the audio has no gaps.
 - **User registration.** Today there is one user, with the password in `ADMIN_PASSWORD`. Do it after HTTPS.
   - **To decide first:** who can register (anyone on the network, or only with an invitation), whether settings, history and API key are shared or separate for each user, which user a board belongs to, and how to recover a password.
   - **Already known:** it needs a users table with hashed passwords, and the sign-in limit, now shared by everyone, must count each user separately.

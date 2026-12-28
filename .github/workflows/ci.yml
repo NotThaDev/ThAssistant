@@ -35,6 +35,35 @@ jobs:
           docker compose run --rm -T server pytest -q -p no:cacheprovider
           --deselect tests/test_weather.py::test_real_open_meteo_call
 
+  caddy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create .env
+        run: echo "POSTGRES_PASSWORD=ci" > .env
+      # Without the profile Caddy must not start; with COMPOSE_PROFILES=https it must.
+      - name: Check that Caddy starts only with its profile
+        run: |
+          if docker compose config --services | grep -qx caddy; then
+            echo "caddy starts without its profile" >&2; exit 1
+          fi
+          if ! docker compose --profile https config --services | grep -qx caddy; then
+            echo "caddy missing with the https profile" >&2; exit 1
+          fi
+      - name: Build the image
+        run: docker build -t tha-caddy caddy
+      - name: Validate both kinds of certificate
+        run: |
+          for cert in cloudflare local; do
+            docker run --rm -e WEB_DOMAIN=tha.example.com -e WEB_CERT=$cert \
+              -e CLOUDFLARE_API_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+              tha-caddy caddy validate --config /etc/caddy/Caddyfile || { echo "certificate $cert failed" >&2; exit 1; }
+          done
+
   firmware-rules:
     runs-on: ubuntu-latest
     timeout-minutes: 5

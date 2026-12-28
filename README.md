@@ -121,9 +121,57 @@ To understand what happens in between, read [How the voice server works](docs/vo
 
 ### Web page
 
-Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http://localhost:8000>. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. The page is reachable only from the computer that runs the server.
+Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http://localhost:8000>. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. The page is reachable only from the computer that runs the server, unless you turn on [HTTPS](#open-the-page-from-other-devices).
 
-The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Two ports](docs/voice-server.md#two-ports).
+The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Ports](docs/voice-server.md#ports).
+
+### Open the page from other devices
+
+Optional. The page can open from phones and computers on your home network, over HTTPS. Everything is set in `server/.env`. Choose a long `ADMIN_PASSWORD` first: every device at home can then reach the login. Do not open ports on your router for this.
+
+**With a domain on Cloudflare**, there is nothing to install on the devices:
+
+1. In Cloudflare, create an API token limited to that domain, with the permissions `Zone.Zone: Read` and `Zone.DNS: Edit`. Keep it safe: it can change every DNS record of the domain.
+2. Add an `A` record for a subdomain, with the address of the server on your home network and the proxy off (**DNS only**). The name and this address are public, so choose a name that says nothing private.
+3. In your router, reserve that address for the server, so it does not change.
+4. Fill in `.env`:
+
+   ```bash
+   COMPOSE_PROFILES=https
+   WEB_DOMAIN=tha.example.com
+   WEB_CERT=cloudflare
+   CLOUDFLARE_API_TOKEN=your-token
+   ```
+
+5. Run `docker compose up -d --build` and open `https://tha.example.com`. The first certificate can take a few minutes.
+
+**Without a domain**, you install a certificate once on each device:
+
+1. Choose a name that your devices can find, such as the server computer's own name followed by `.local`. On a Mac, `scutil --get LocalHostName` prints it.
+2. Fill in `.env`:
+
+   ```bash
+   COMPOSE_PROFILES=https
+   WEB_DOMAIN=my-computer.local
+   WEB_CERT=local
+   ```
+
+3. Run `docker compose up -d --build`, then copy the certificate out:
+
+   ```bash
+   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
+   ```
+
+4. Install `root.crt` on each device as a trusted root certificate, then open `https://my-computer.local`. On iPhone and iPad, also turn it on in **Settings → General → About → Certificate Trust Settings**. Share only this file, never `root.key`.
+
+| Problem | Try |
+|---|---|
+| The browser cannot connect | `docker compose logs caddy` gives the reason, for example a wrong token |
+| The name is not found, only at home | Your router may block public names that point to private addresses: allow the domain in its settings |
+| The browser shows a warning | With `local`, the certificate is not installed or not trusted on that device |
+| A device with an open session is lost | Change `ADMIN_PASSWORD` and run `docker compose up -d`: every session ends |
+
+`http://localhost:8000` keeps working on the server computer.
 
 ### Develop without rebuilding the image
 

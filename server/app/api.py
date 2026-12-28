@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, StrictInt, field_validator, model_validat
 
 from app import board_status, boards, db, live, weather
 from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
-from app.config import LANGUAGES, SPEECH_LANGUAGES, get_language, get_llm_config, get_speech_language, key_for
+from app.config import LANGUAGES, SPEECH_LANGUAGES, get_language, get_llm_config, get_speech_language, key_for, settings
 from app.providers import PRESETS, normalize_url, reports_daily_limit, summarize_usage
 from app.usage import board_data as usage_board_data
 
@@ -145,10 +145,12 @@ async def _settings_body() -> dict:
 
 
 @public.post("/login", status_code=204)
-async def login(body: LoginIn) -> Response:
+async def login(body: LoginIn, request: Request) -> Response:
     check_login(body.password)
     response = Response(status_code=204)
-    response.set_cookie(COOKIE, new_cookie_value(), max_age=TTL, httponly=True, samesite="strict", path="/")
+    # Not always: Safari refuses Secure cookies on http://localhost.
+    response.set_cookie(COOKIE, new_cookie_value(), max_age=TTL, httponly=True, samesite="strict", path="/",
+                        secure=request.url.hostname == settings.web_domain)
     return response
 
 

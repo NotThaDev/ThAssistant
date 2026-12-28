@@ -8,7 +8,7 @@ from fastapi.routing import APIRoute
 from starlette.requests import Request
 from httpx import ASGITransport, AsyncClient
 
-from app import api, auth, boards, db
+from app import api, auth, boards, db, main
 from app.api import public, router
 from app.auth import ApiError
 from app.config import settings
@@ -423,3 +423,35 @@ async def test_usage_other_url_has_no_limits(client, monkeypatch):
     await db.add_usage("m", other, 1, 1, 42, 100)
     data = (await client.get("/api/usage")).json()
     assert [data[k] for k in LIMITS] == [None, None, None]
+
+
+async def test_login_cookie_secure_only_on_web_domain(client):
+    r = await login(client)
+    assert "secure" not in r.headers["set-cookie"].lower()
+
+    domain = "https://tha.example.com"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=domain) as c:
+        r = await c.post("/api/login", json={"password": PASSWORD}, headers={"Origin": domain})
+        assert r.status_code == 204
+        assert "secure" in r.headers["set-cookie"].lower()
+
+
+async def test_login_on_web_domain_with_port_and_uppercase_is_secure(client):
+    domain = "https://THA.example.com:443"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=domain) as c:
+        r = await c.post("/api/login", json={"password": PASSWORD},
+                         headers={"Host": "THA.example.com:443", "Origin": domain})
+        assert r.status_code == 204
+        assert "secure" in r.headers["set-cookie"].lower()
+
+
+async def test_post_from_other_origin_on_web_domain_is_refused():
+    domain = "https://tha.example.com"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=domain) as c:
+        r = await c.post("/api/login", json={"password": PASSWORD}, headers={"Origin": "https://evil.example"})
+    assert (r.status_code, r.json()) == (403, {"error": "bad_origin"})
+
+
+def test_allowed_hosts_include_domain_only_when_set():
+    assert "" not in main.allowed_hosts("")
+    assert "tha.example.com" in main.allowed_hosts("tha.example.com")

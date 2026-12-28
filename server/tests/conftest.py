@@ -1,3 +1,8 @@
+import os
+
+# Read when app is imported: the tests must not use the domain in the user's .env.
+os.environ["WEB_DOMAIN"] = "tha.example.com"
+
 import secrets
 
 import psycopg

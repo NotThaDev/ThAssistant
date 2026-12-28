@@ -17,6 +17,7 @@ processes:
       - DATABASE_URL=postgresql://tha:${POSTGRES_PASSWORD}@127.0.0.1:5432/tha
       - MAIN_HOST=127.0.0.1
       - MODELS_DIR=${HOME}/.cache/tha
+      - CLOUDFLARE_API_TOKEN=
     depends_on:
       db:
         condition: process_completed_successfully
@@ -25,3 +26,5 @@ processes:
     # The page with live reload, on http://localhost:5173. Port 8000 has no page here: only Docker builds it.
     working_dir: web
     command: npm ci && npm run dev
+    environment:
+      - CLOUDFLARE_API_TOKEN=
