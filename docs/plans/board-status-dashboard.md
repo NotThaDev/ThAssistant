@@ -80,8 +80,8 @@ sequenceDiagram
 
 | Kind | English | Italian |
 |---|---|---|
-| By name, stays open | "show the board status", "board status dashboard" | "mostrami lo stato della board / scheda", "dashboard dello stato" |
-| Question, 30 seconds | "how much battery is left", "how is the board doing" | "quanta batteria hai", "come sta la board" |
+| By name, stays open | "show the board status", "board status dashboard", "show the power usage" | "mostrami lo stato della board / scheda", "dashboard dello stato", "mostrami i consumi" |
+| Question, 30 seconds | "how much battery is left", "how is the board doing", "how much power is the board using" | "quanta batteria hai", "come sta la board", "quanta energia consuma la scheda", "quanto sta consumando la scheda" |
 | Brightness, 30 seconds | "brightness at 50 percent", "set the brightness to 50", "maximum / minimum brightness" | "luminosità al 50 per cento", "metti la luminosità a 50", "luminosità al massimo / minimo" |
 | Close | "close the board status" | "chiudi lo stato" |
 

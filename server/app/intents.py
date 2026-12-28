@@ -97,13 +97,25 @@ _USAGE_ASK = re.compile(
     r")(?: please| per favore)?")
 
 # Board status and brightness: whole sentence only. The clean-up of the sentence has already removed "%".
+# Energy, watts, battery and "consumi" alone are about the board; AI, tokens and money are the AI usage above.
+_BOARD = r"(?:la |il |the )?(?:board|scheda|dispositivo)"
+_ENERGY = r"(?:energia|corrente|elettricità|batteria)"
+_POWER = r"(?:power|energy|electricity|battery)"
+_CONSUMES = r"(?:consumi|consuma|usi|usa|(?:stai|sta) (?:consumando|usando))"
 _STATUS_BY_NAME = re.compile(
-    _PREFIX + r"(?:(?:show(?: me)?|open) (?:the )?board status(?: " + _DASHBOARD + r")?"
+    _PREFIX + r"(?:(?:show(?: me)?|open) (?:the )?(?:board status|" + _POWER + r" (?:usage|consumption|status))(?: " + _DASHBOARD + r")?"
     r"|(?:the )?board status " + _DASHBOARD +
-    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:lo stato della (?:board|scheda)|(?:la )?" + _DASHBOARD + r" dello stato)"
-    r"|(?:la )?" + _DASHBOARD + r" dello stato)(?: please| per favore)?")
+    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:lo stato della (?:board|scheda|batteria)|la batteria|(?:la )?" + _DASHBOARD + r" dello stato"
+    r"|(?:(?:la )?" + _DASHBOARD + r" dei |i |il )?consum[io](?: (?:energetic[io]|elettric[io]|di " + _ENERGY + r"))?(?: della (?:board|scheda))?)"
+    r"|(?:la )?" + _DASHBOARD + r" (?:dello stato|dei consumi)|consumi " + _DASHBOARD + r")(?: please| per favore)?")
 _STATUS_QUESTION = re.compile(
-    _PREFIX + r"(?:how much battery is left|how is the board doing|quanta batteria hai|come sta la (?:board|scheda))")
+    _PREFIX + r"(?:how much battery is left|how is the board doing|quanta batteria hai|come sta la (?:board|scheda)"
+    r"|(?:quanto|quanta " + _ENERGY + r"|quanti watt) " + _CONSUMES + r"(?: " + _BOARD + r")?"
+    r"|" + _BOARD + r" (?:quanto|quanta " + _ENERGY + r"|quanti watt) " + _CONSUMES +
+    r"|(?:qual è|quant'è) il consumo(?: di " + _ENERGY + r")? della (?:board|scheda)"
+    r"|how (?:much(?: " + _POWER + r")?|many watts) (?:is " + _BOARD + r" (?:using|consuming)|are you (?:using|consuming)"
+    r"|does " + _BOARD + r" (?:use|consume)|do you (?:use|consume))"
+    r")(?: (?:adesso|ora|in questo momento|now|right now))?(?: please| per favore)?")
 _STATUS_CLOSE = re.compile(
     _PREFIX + r"(?:(?:close|hide) (?:the )?board status|(?:chiudi|nascondi) lo stato)(?: please| per favore)?")
 _PERCENT = r"(?: ?percent| per cento| percento)?"

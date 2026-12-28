@@ -9,6 +9,8 @@ TEXTS = {
             "Use the tools when they help. "
             "For weather questions, call get_weather: the weather then appears on the screen by itself. "
             "For a timer, convert the time to seconds and call the timer tool. If a tool answers with an error, tell the user. "
+            "Questions about energy, power, watts or battery are about the board: show the dashboard 'stato'. "
+            "Questions about AI usage, tokens or money spent: show the dashboard 'consumi'. "
             "Never say you did something without calling the tool."
         ),
         "fallback": "Sorry, I didn't catch that. Can you repeat?",
@@ -76,6 +78,8 @@ TEXTS = {
             "Usa gli strumenti quando sono utili. "
             "Per domande sul meteo chiama get_weather: il meteo appare da solo sullo schermo. "
             "Per un timer, converti il tempo in secondi e chiama lo strumento del timer. Se uno strumento risponde con un errore, dillo all'utente. "
+            "Le domande su energia, corrente, watt o batteria riguardano la scheda: mostra la dashboard 'stato'. "
+            "Per l'uso dell'AI, i token o i soldi spesi mostra la dashboard 'consumi'. "
             "Non dire mai di aver fatto qualcosa senza aver chiamato lo strumento. "
             "Anche se l'utente ti parla in un'altra lingua, rispondi sempre in italiano."
         ),

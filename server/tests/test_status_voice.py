@@ -27,6 +27,8 @@ def fresh_report(brightness=80):
 @pytest.mark.parametrize("text", [
     "show the board status", "board status dashboard", "mostrami lo stato della board",
     "mostrami lo stato della scheda", "dashboard dello stato",
+    "Mostrami i consumi.", "apri i consumi", "dashboard dei consumi", "mostrami il consumo di energia della scheda",
+    "mostrami i consumi della scheda", "fammi vedere la batteria", "show me the power usage",
 ])
 def test_status_by_name(text):
     intent = intents.match(text)
@@ -35,10 +37,25 @@ def test_status_by_name(text):
 
 @pytest.mark.parametrize("text", [
     "how much battery is left", "how is the board doing", "quanta batteria hai", "come sta la board",
+    "Quanta energia consuma la scheda?", "Quanto sta consumando la scheda?", "la scheda quanto consuma", "quanto consumi",
+    "quanta corrente stai usando adesso", "quanti watt consuma la board", "qual è il consumo della scheda",
+    "How much power is the board using?", "how much energy does the board use", "how many watts are you using right now",
 ])
 def test_status_question(text):
     intent = intents.match(text)
     assert intent.kind == "status" and intent.by_name is False
+
+
+@pytest.mark.parametrize("text", ["quanta energia consuma un frigorifero", "quanto costa la scheda", "how much power does a fridge use"])
+def test_status_not_local(text):
+    assert intents.match(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "mostrami i consumi dell'ai", "quanto consuma l'ai", "quanti token consumi", "quanto costi", "quanto ho speso oggi",
+])
+def test_ai_and_money_stay_ai_usage(text):
+    assert intents.match(text).kind == "usage"
 
 
 @pytest.mark.parametrize("text", ["close the board status", "chiudi lo stato"])
