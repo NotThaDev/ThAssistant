@@ -18,6 +18,11 @@ constexpr int kColonW = 16;
 constexpr int kTimeBaseline = 172;
 constexpr int kMinYear = 2025 - 1900;  // earlier means SNTP and OTA have not set the clock
 constexpr float kPi = 3.14159265f;
+constexpr int kLevelW = 200;  // 2 px for each point
+constexpr int kLevelH = 32;
+constexpr int kLevelY = 10;
+constexpr int kLevelInMs = 200;
+constexpr int kLevelMoveMs = 500;
 
 enum class Align { kStart, kMiddle, kEnd };
 
@@ -64,6 +69,23 @@ void SetHidden(lv_obj_t* obj, bool hidden) {
     } else {
         lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+void SetWidth(void* obj, int32_t width) { lv_obj_set_width(static_cast<lv_obj_t*>(obj), width); }
+void SetY(void* obj, int32_t y) { lv_obj_set_y(static_cast<lv_obj_t*>(obj), y); }
+
+// Replaces a running animation of the same property.
+void Animate(lv_obj_t* obj, lv_anim_exec_xcb_t set, int from, int to, int ms, int delay, lv_anim_completed_cb_t done) {
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, obj);
+    lv_anim_set_exec_cb(&anim, set);
+    lv_anim_set_values(&anim, from, to);
+    lv_anim_set_duration(&anim, ms);
+    lv_anim_set_delay(&anim, delay);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+    lv_anim_set_completed_cb(&anim, done);
+    lv_anim_start(&anim);
 }
 
 }  // namespace
@@ -179,6 +201,8 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     const float bolt[4][2] = {{16, 2}, {10, 11}, {16, 9}, {11, 18}};
     SetLine(bolt_line_, gauge_icons_[2], bolt, 4, kLilac, 3);
 
+    CreateLevel(screen);
+
     SetTextFont(text_font);
 }
 
@@ -270,6 +294,69 @@ void ThaDashboard::LayoutTable() {
 void ThaDashboard::SetGauges(const ThaGauges& gauges) {
     gauges_data_ = gauges;
     LayoutGauges();
+}
+
+void ThaDashboard::SetGaugeBrightness(int percent) {
+    gauges_data_.items[0].percent = percent;
+    gauges_data_.items[0].text = std::to_string(percent) + "%";
+    LayoutGauges();
+}
+
+void ThaDashboard::CreateLevel(lv_obj_t* screen) {
+    level_ = NewBox(screen, (kScreenW - kLevelW) / 2, -kLevelH, kLevelW, kLevelH);
+    lv_obj_set_style_bg_color(level_, lv_color_hex(ThaColors::kTrack), 0);
+    lv_obj_set_style_bg_opa(level_, LV_OPA_70, 0);
+    lv_obj_set_style_radius(level_, kLevelH / 2, 0);
+    lv_obj_set_style_clip_corner(level_, true, 0);
+    SetHidden(level_, true);
+    for (int i = 0; i < 2; i++) {
+        const uint32_t color = i == 0 ? ThaColors::kLilac : ThaColors::kInk;
+        lv_obj_t* parent = level_;
+        if (i == 1) {
+            level_fill_ = parent = NewBox(level_, 0, 0, 0, kLevelH);
+            lv_obj_set_style_bg_color(level_fill_, lv_color_hex(ThaColors::kLilac), 0);
+            lv_obj_set_style_bg_opa(level_fill_, LV_OPA_COVER, 0);
+        }
+        const lv_font_t* font = &lv_font_montserrat_14;
+        level_speakers_[i] = Label(parent, font, color);
+        PlaceLabel(level_speakers_[i], font, 11, kLevelH / 2 + font->line_height / 2 - font->base_line, 24, Align::kStart);
+        level_suns_[i] = NewBox(parent, 8, 4, 24, 24);  // centre at (20, 16) of the pill
+        Rect(level_suns_[i], 12, 12, 8, 8, 4, color);
+        for (int ray = 0; ray < kRays; ray++) {
+            const float a = ray * 2 * kPi / kRays;
+            const float c = std::cos(a), s = std::sin(a);
+            const float pts[2][2] = {{12 + 7 * c, 12 + 7 * s}, {12 + 9 * c, 12 + 9 * s}};
+            SetLine(level_rays_[i][ray], level_suns_[i], pts, 2, color, 2);
+        }
+    }
+}
+
+void ThaDashboard::ShowLevel(ThaLevel::Kind kind, int from, int to) {
+    const bool volume = kind == ThaLevel::Kind::kVolume;
+    const bool restart = !level_shown_ || kind != level_kind_;
+    for (int i = 0; i < 2; i++) {
+        lv_label_set_text(level_speakers_[i], to > 0 ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_MUTE);
+        SetHidden(level_speakers_[i], !volume);
+        SetHidden(level_suns_[i], volume);
+    }
+    const int start = restart ? from * kLevelW / 100 : lv_obj_get_style_width(level_fill_, LV_PART_MAIN);
+    Animate(level_fill_, SetWidth, start, to * kLevelW / 100, kLevelMoveMs, level_shown_ ? 0 : kLevelInMs, nullptr);
+    if (!level_shown_) {
+        SetHidden(level_, false);
+        lv_obj_move_foreground(level_);
+        Animate(level_, SetY, lv_obj_get_style_y(level_, LV_PART_MAIN), kLevelY, kLevelInMs, 0, nullptr);
+    }
+    level_kind_ = kind;
+    level_shown_ = true;
+}
+
+void ThaDashboard::HideLevel() {
+    if (!level_shown_) {
+        return;
+    }
+    level_shown_ = false;
+    Animate(level_, SetY, lv_obj_get_style_y(level_, LV_PART_MAIN), -kLevelH, kLevelInMs, 0,
+            [](lv_anim_t* anim) { SetHidden(static_cast<lv_obj_t*>(anim->var), true); });
 }
 
 void ThaDashboard::LayoutGauges() {

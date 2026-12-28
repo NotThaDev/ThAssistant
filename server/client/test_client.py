@@ -44,6 +44,7 @@ TOOLS = [
     _tool("self.set_timer", "Start a countdown timer.", seconds={"type": "integer"}),
     _tool("self.cancel_timer", "Cancel the running timer."),
     _tool("self.screen.set_brightness", "Set the brightness of the screen.", brightness={"type": "integer"}),
+    _tool("self.audio_speaker.set_volume", "Set the volume of the audio speaker.", volume={"type": "integer"}),
 ]
 
 
@@ -68,7 +69,7 @@ class Board:
         self.overflow = False
         self.answer: list[np.ndarray] = []
         self.events: asyncio.Queue = asyncio.Queue()
-        self.brightness = 80  # sent in the status report
+        self.volume, self.brightness = 70, 80  # sent in the status report
 
     async def send(self, **message) -> None:
         await self.ws.send(json.dumps(message))
@@ -133,6 +134,8 @@ class Board:
             print(f"TOOL {params['name']} {json.dumps(params.get('arguments', {}))}", flush=True)
             if params["name"] == "self.screen.set_brightness":
                 self.brightness = params["arguments"]["brightness"]
+            elif params["name"] == "self.audio_speaker.set_volume":
+                self.volume = params["arguments"]["volume"]
             result = {"content": [{"type": "text", "text": "ok"}]}
         await self.send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "result": result})
 
@@ -218,7 +221,7 @@ async def report_status(ws_url: str, headers: dict, board: Board) -> None:
     url = ws_url.replace("ws", "http", 1).replace("/xiaozhi/v1/", "/xiaozhi/status")
     async with httpx.AsyncClient(timeout=15) as http:
         while True:
-            report = {"volume": 70, "brightness": board.brightness, "battery": 76,
+            report = {"volume": board.volume, "brightness": board.brightness, "battery": 76,
                       "firmware": "test-client", "ringing": False}
             try:
                 (await http.post(url, headers=headers, json=report)).raise_for_status()

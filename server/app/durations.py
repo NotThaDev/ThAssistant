@@ -34,6 +34,15 @@ def _number_words() -> dict[str, int]:
 
 
 _NUMBERS = _number_words()
+_ARTICLES = {"un", "una", "a", "an"}
+_PERCENTS = {"zero": 0, "cento": 100, "hundred": 100, "a hundred": 100, "one hundred": 100}
+
+
+def percent(text: str) -> int | None:
+    """A number from 0 to 100, in digits or words; higher only in digits. None if it is not a number."""
+    if text.isascii() and text.isdigit():
+        return int(text)
+    return None if text in _ARTICLES else _PERCENTS.get(text, _NUMBERS.get(text))
 
 
 def parse(text: str) -> int | None:

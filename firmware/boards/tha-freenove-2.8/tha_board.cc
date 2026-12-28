@@ -6,6 +6,7 @@
 #include "wifi_board.h"
 #include "codecs/es8311_audio_codec.h"
 #include "display/lcd_display.h"
+#include "tha_backlight.h"
 #include "tha_dashboard.h"
 #include "tha_display.h"
 #include "application.h"
@@ -648,7 +649,7 @@ public:
     virtual Display *GetDisplay() override { return display_; }
 
     virtual Backlight *GetBacklight() override {
-        static PwmBacklight backlight(DISPLAY_BACKLIGHT_PIN, DISPLAY_BACKLIGHT_OUTPUT_INVERT);
+        static ThaBacklight backlight(DISPLAY_BACKLIGHT_PIN, DISPLAY_BACKLIGHT_OUTPUT_INVERT);
         return &backlight;
     }
 

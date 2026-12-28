@@ -174,12 +174,6 @@ function frame(cfg, t, bg) {
 
   // Face at 85% around (160, 195), so the halo stays on screen. Text and the warning triangle stay full size.
   out = out.slice(0, head) + '<g transform="translate(160 195) scale(0.85) translate(-160 -195)">' + out.slice(head) + '</g>';
-  // Status items, never scaled: clock top-left, battery top-right (fake 14:32 and 80%).
-  out += `<text x="6" y="18" font-size="14" fill="${M}" font-family="system-ui, sans-serif">14:32</text>`;
-  out += `<rect x="272" y="5" width="${36 * 0.8}" height="16" fill="${C.amethyst}"/>`;
-  out += `<rect x="271" y="4" width="38" height="18" rx="4" fill="none" stroke="${M}" stroke-width="2"/>`;
-  out += `<rect x="311" y="9" width="3" height="8" rx="1" fill="${M}"/>`;
-  out += `<text x="290" y="18" text-anchor="middle" font-size="14" fill="${M}" font-family="system-ui, sans-serif">80%</text>`;
 
   if (text) {
     const color = state === 'error' ? C.error : M;   // error on amethyst is too weak, see variant B

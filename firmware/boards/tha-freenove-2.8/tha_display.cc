@@ -1,9 +1,11 @@
 #include "tha_display.h"
 
 #include "application.h"
+#include "audio_codec.h"
 #include "board.h"
 #include "device_state.h"
 #include "display/lvgl_display/lvgl_theme.h"
+#include "tha_backlight.h"
 #include "tha_colors.h"
 #include "assets/lang_config.h"
 
@@ -12,9 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
-#include <ctime>
 
 namespace {
 constexpr float kPi = 3.14159265f;
@@ -23,7 +23,6 @@ constexpr float kEyeY = kCy - 14, kDx = 40, kMouthY = kCy + 40, kFeetY = kCy + 7
 constexpr uint32_t kIdleMs = 120000;    // no interaction for this long -> sleeping
 constexpr uint32_t kFlipMs = 800;       // halo coin flip when the voice starts
 constexpr uint32_t kFrameMs = 40;
-constexpr uint32_t kBatteryMs = 10000; // battery read at most this often
 constexpr uint32_t kRingEveryMs = 2000; // the timer's sound while it rings
 constexpr uint32_t kMoveFrameMs = 20;   // more frames while it moves
 
@@ -110,13 +109,6 @@ void ThaDisplay::SetupUI() {
     dashboard_.Create(screen, font_);
     dashboard_ready_ = true;
 
-    // Status items: clock top-left, battery top-right. Hidden until a valid time / battery reading.
-    clock_label_ = lv_label_create(screen);
-    lv_obj_set_style_text_font(clock_label_, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(clock_label_, lv_color_hex(ThaColors::kMist), 0);
-    lv_obj_set_pos(clock_label_, 6, 4);
-    lv_obj_add_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
-
     chip_label_ = lv_label_create(screen);  // the timer's time left, top centre
     lv_obj_set_style_text_font(chip_label_, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(chip_label_, lv_color_hex(ThaColors::kMist), 0);
@@ -124,38 +116,6 @@ void ThaDisplay::SetupUI() {
     lv_obj_set_style_text_align(chip_label_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(chip_label_, 110, 4);
     lv_obj_add_flag(chip_label_, LV_OBJ_FLAG_HIDDEN);
-
-    batt_label_ = lv_label_create(screen);
-    lv_obj_set_style_text_font(batt_label_, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(batt_label_, 270, 5);  // centred inside the battery outline
-    lv_obj_set_width(batt_label_, 40);
-    lv_obj_set_style_text_align(batt_label_, LV_TEXT_ALIGN_CENTER, 0);
-    batt_body_ = lv_obj_create(screen);  // outline: 40x20, 2 px border
-    lv_obj_set_pos(batt_body_, 270, 3);
-    lv_obj_set_size(batt_body_, 40, 20);
-    lv_obj_set_style_bg_opa(batt_body_, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(batt_body_, 2, 0);
-    lv_obj_set_style_radius(batt_body_, 3, 0);
-    lv_obj_set_style_pad_all(batt_body_, 0, 0);
-    lv_obj_remove_flag(batt_body_, LV_OBJ_FLAG_SCROLLABLE);
-    batt_nub_ = lv_obj_create(screen);  // terminal nub
-    lv_obj_set_pos(batt_nub_, 311, 9);
-    lv_obj_set_size(batt_nub_, 3, 8);
-    lv_obj_set_style_bg_opa(batt_nub_, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(batt_nub_, 0, 0);
-    lv_obj_set_style_radius(batt_nub_, 1, 0);
-    lv_obj_remove_flag(batt_nub_, LV_OBJ_FLAG_SCROLLABLE);
-    batt_fill_ = lv_obj_create(screen);  // charge level, width set in UpdateBattery
-    lv_obj_set_pos(batt_fill_, 272, 5);
-    lv_obj_set_size(batt_fill_, 36, 16);
-    lv_obj_set_style_bg_opa(batt_fill_, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(batt_fill_, 0, 0);
-    lv_obj_set_style_radius(batt_fill_, 0, 0);
-    lv_obj_remove_flag(batt_fill_, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_move_foreground(batt_label_);  // the number sits on top of the fill
-    for (lv_obj_t* obj : {batt_label_, batt_body_, batt_nub_, batt_fill_}) {
-        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
-    }
 
     motion_ = ThaMotion::At(style_, SpotOf(view_), SpotOf(view_), ThaMotion::kLengthMs[style_]);  // still
     start_ms_ = lv_tick_get();
@@ -443,13 +403,6 @@ void ThaDisplay::Tick() {
         text = info_text_;
     }
 
-    UpdateClock();
-    if (!battery_read_ || static_cast<uint32_t>(now - battery_read_ms_) >= kBatteryMs) {
-        battery_read_ = true;
-        battery_read_ms_ = now;
-        UpdateBattery();
-    }
-
     // Which view: the timer when it is over, else the one asked for; disconnected and info texts need the full screen.
     if (close_at_ms_ != 0 && now_ms >= close_at_ms_ && !speaking) {  // the answer is always heard with its view
         close_at_ms_ = 0;
@@ -500,14 +453,6 @@ void ThaDisplay::Tick() {
     }
     dashboard_.Show(view_, moving_ ? from_view_ : ThaDashboard::View::kNone);  // after the update, so stale content never shows
 
-    // The corner clock is only for the full face: a dashboard needs the room.
-    const bool corner_hidden = lv_obj_has_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
-    if (!full_face && !corner_hidden) {
-        lv_obj_add_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
-    } else if (full_face && corner_hidden && clock_min_ != -1) {
-        lv_obj_remove_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
-    }
-
     // The time left, while the timer view is not shown: top centre, or top left when Tha's halo is there.
     const bool chip_on = (ts == ThaTimer::State::kRunning || over) && view_ != ThaDashboard::View::kTimer;
     if (chip_on) {
@@ -530,11 +475,25 @@ void ThaDisplay::Tick() {
     }
 
     Ring(ringing, now);
+    UpdateLevel(device, now_ms);
 
     // Face text and the warning triangle only with the full face.
     UpdateText(full_face ? text : std::string(), color, full_face && warn);  // first, so the warning triangle uses this tick's layout
     const float t = static_cast<float>(now - start_ms_) / 1000.0f;
     DrawFrame(t, pose, face, flip);
+}
+
+void ThaDisplay::UpdateLevel(DeviceState device, int64_t now_ms) {
+    // The codec does not exist yet, or has not read the saved volume.
+    if (device == kDeviceStateUnknown || device == kDeviceStateStarting) return;
+    auto& board = Board::GetInstance();
+    const int brightness = static_cast<ThaBacklight*>(board.GetBacklight())->target();
+    if (level_.Update(now_ms, board.GetAudioCodec()->output_volume(), brightness)) {
+        dashboard_.ShowLevel(level_.kind(), level_.from(), level_.to());
+        dashboard_.SetGaugeBrightness(brightness);
+    } else if (!level_.visible()) {
+        dashboard_.HideLevel();
+    }
 }
 
 void ThaDisplay::Ring(bool ringing, uint32_t now) {
@@ -590,59 +549,6 @@ void ThaDisplay::UpdateText(const std::string& text, uint32_t color, bool warn) 
         lv_text_get_size(&size, first.c_str(), font_, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         warn_x_ = 170 - size.x / 2.0f - 16;
         warn_y_ = two_lines ? 207 : 218;
-    }
-}
-
-void ThaDisplay::UpdateClock() {
-    // Valid only after the OTA answer or SNTP set the clock (same year check as lvgl_display.cc).
-    const time_t now_s = time(nullptr);
-    struct tm tm_now;
-    localtime_r(&now_s, &tm_now);
-    if (tm_now.tm_year < 2025 - 1900) {
-        if (clock_min_ != -1) {
-            clock_min_ = -1;
-            lv_obj_add_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
-        }
-        return;
-    }
-    const int min = tm_now.tm_hour * 60 + tm_now.tm_min;
-    if (min == clock_min_) {  // text changes once a minute only
-        return;
-    }
-    clock_min_ = min;
-    char buf[8];
-    strftime(buf, sizeof(buf), "%H:%M", &tm_now);
-    lv_label_set_text(clock_label_, buf);
-    lv_obj_remove_flag(clock_label_, LV_OBJ_FLAG_HIDDEN);
-}
-
-void ThaDisplay::UpdateBattery() {
-    int level = 0;
-    bool charging = false, discharging = false;
-    if (!Board::GetInstance().GetBatteryLevel(level, charging, discharging)) {
-        for (lv_obj_t* obj : {batt_label_, batt_body_, batt_nub_, batt_fill_}) {
-            lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
-        }
-        return;
-    }
-    level = level < 0 ? 0 : (level > 100 ? 100 : level);
-    const bool low = !charging && level <= 15;
-    const uint32_t color = low ? ThaColors::kError : ThaColors::kMist;
-
-    char buf[8];
-    snprintf(buf, sizeof(buf), "%d%%", level);
-    lv_label_set_text(batt_label_, buf);
-    for (lv_obj_t* obj : {batt_label_, batt_body_, batt_nub_, batt_fill_}) {
-        lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
-    }
-    lv_obj_set_style_text_color(batt_label_, lv_color_hex(color), 0);
-    lv_obj_set_style_border_color(batt_body_, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_color(batt_nub_, lv_color_hex(color), 0);
-    // Amethyst, so the mist number stays readable on it.
-    lv_obj_set_style_bg_color(batt_fill_, lv_color_hex(ThaColors::kAmethyst), 0);
-    lv_obj_set_width(batt_fill_, lroundf(36 * level / 100.0f));  // inner width is 36 px
-    if (level == 0) {
-        lv_obj_add_flag(batt_fill_, LV_OBJ_FLAG_HIDDEN);
     }
 }
 

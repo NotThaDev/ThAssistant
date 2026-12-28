@@ -3,6 +3,7 @@
 
 #include <lvgl.h>
 
+#include "tha_level.h"
 #include "tha_motion.h"
 
 #include <string>
@@ -47,6 +48,11 @@ public:
     void SetWeather(const ThaWeather& weather);
     void SetTable(const ThaTable& table);
     void SetGauges(const ThaGauges& gauges);
+    void SetGaugeBrightness(int percent);  // keeps the gauge right when the brightness changes under it
+    // The volume and brightness slider, above everything. Moves from the value on the screen, or from `from`
+    // when it was hidden or showed the other kind.
+    void ShowLevel(ThaLevel::Kind kind, int from, int to);
+    void HideLevel();
     void Show(View view, View leaving = View::kNone);  // leaving: still on the screen during a transition
     // Puts the pieces of both views where they are u ms after the change started; past its end, all in place.
     void Move(View from, View to, ThaMotion::Style style, float u);
@@ -75,6 +81,7 @@ private:
     void DrawIcon(const std::string& name);
     void LayoutTable();  // places and fills the table from table_data_ with text_font_
     void LayoutGauges();  // places and fills the gauges from gauges_data_ with text_font_
+    void CreateLevel(lv_obj_t* screen);
     template <typename F>
     void ForEachPiece(View view, F place);
 
@@ -103,6 +110,14 @@ private:
     lv_obj_t* battery_fill_ = nullptr;
     Line sun_rays_[kRays];
     Line bolt_line_;
+
+    lv_obj_t* level_ = nullptr;       // the pill
+    lv_obj_t* level_fill_ = nullptr;  // cuts its own copy of the icon, so the color changes where it ends
+    lv_obj_t* level_speakers_[2] = {};  // on the background, on the fill
+    lv_obj_t* level_suns_[2] = {};
+    Line level_rays_[2][kRays];
+    ThaLevel::Kind level_kind_ = ThaLevel::Kind::kVolume;
+    bool level_shown_ = false;
 
     lv_obj_t* city_ = nullptr;
     lv_obj_t* day_ = nullptr;
