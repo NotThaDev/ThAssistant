@@ -95,7 +95,7 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **Conversation:** more natural and faster answers, more personality, better understanding of what the user says.
   - **To decide first:** which animations, on a mock-up approved before writing firmware, and which conversation problems to fix, starting from real examples.
   - **Done when:** the animations are smooth on the real board without disturbing the audio, and the chosen examples get a better answer, with the answer time measured before and after.
-- **HTTPS for the web page.** Today the password and the session travel unencrypted, which is acceptable only because the page is open just on the computer that runs the server. Do this before opening the page to the home network.
+- **HTTPS for the web page.** Plan: [https.md](plans/https.md). Today the password and the session travel unencrypted, which is acceptable only because the page is open just on the computer that runs the server. Do this before opening the page to the home network.
   - **To decide first:** how to get a certificate that browsers accept on a home network, and whether the board uses the encrypted connection too.
   - **Already known:** the session cookie needs the `Secure` flag, and the server accepts only the host names listed in `server/app/main.py`.
   - **Done when:** the page opens over HTTPS from another device without a browser warning, and plain HTTP no longer accepts the password.
