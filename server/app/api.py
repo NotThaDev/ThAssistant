@@ -1,12 +1,16 @@
+import asyncio
 import json
 import logging
 import math
 import re
+from collections.abc import AsyncIterable
 from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import APIRouter, Depends, Query, Response
+import psycopg
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
 from app import board_status, boards, db, live, weather
@@ -21,6 +25,7 @@ public = APIRouter(prefix="/api")  # login only
 router = APIRouter(prefix="/api", dependencies=[Depends(require_session)])
 
 KEY_RE = re.compile(r"[\x21-\x7e]{1,500}")
+STREAM_SECONDS = 1
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 GEMINI_HOST = "generativelanguage.googleapis.com"
 ANTHROPIC_HOST = "api.anthropic.com"
@@ -162,6 +167,54 @@ async def status() -> dict:
     config = await get_llm_config()
     last = await db.get_last_answer_at()
     return {"db": "ok", "key_source": config.key_source, "last_answer_at": last.isoformat() if last else None}
+
+
+def _with_power(report: dict) -> dict:
+    return {**report, "power": round(board_status.power(report["brightness"]), 1),
+            "power_max": round(board_status.MAX_WATTS, 1)}
+
+
+def _board_live(device_id: str) -> dict | None:
+    snapshot = live.snapshot(device_id)
+    return None if snapshot is None else _with_power(snapshot)
+
+
+def _board_last(device_id: str) -> dict | None:
+    last = live.last(device_id)
+    return None if last is None else _with_power(last)
+
+
+def _db_down() -> dict:
+    return {"status": {"db": "error", "key_source": None, "last_answer_at": None}, "boards": None}
+
+
+async def _live_state() -> dict:
+    # Once the stream has answered, no exception handler can act: the error becomes the answer.
+    try:
+        state = await status()
+        if state["db"] == "error":
+            return _db_down()
+        rows = await db.list_boards()
+        for board in rows:
+            await boards.restore(board["id"])
+    except psycopg.Error:
+        return _db_down()
+    return {"status": state, "boards": [
+        {**board, "live": _board_live(board["id"]), "last": _board_last(board["id"]),
+         "samples": live.samples(board["id"])} for board in rows
+    ]}
+
+
+@router.get("/status/stream", response_class=EventSourceResponse)
+async def status_stream(request: Request) -> AsyncIterable[dict]:
+    with live.watch():
+        while not live.closing:
+            try:
+                require_session(request)  # it can expire while the page stays open
+            except ApiError:
+                return
+            yield await _live_state()
+            await asyncio.sleep(STREAM_SECONDS)
 
 
 @router.get("/settings")

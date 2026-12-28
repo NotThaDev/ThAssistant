@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KEY_TEXT, compactInt, costText, formatDay, formatDate, formatInt, formatJson, timerText, wifiText } from './format.ts';
+import { KEY_TEXT, batteryKind, chargeText, compactInt, costText, formatDate, formatDay, formatInt, formatJson, kbText, linePoints, memoryKind, resetText, spanText, temperatureKind, timerText, uptimeText, wifiKind, wifiText } from './format.ts';
 import type { BoardLive } from './boards.ts';
 import type { UsageRow } from './usage.ts';
 
@@ -22,6 +22,16 @@ const live = (over: Partial<BoardLive> = {}): BoardLive => ({
   timer: null,
   ringing: false,
   awake: true,
+  charging: null,
+  usb: null,
+  uptime: null,
+  reset_reason: null,
+  heap_free: null,
+  heap_min: null,
+  heap_total: null,
+  temperature: null,
+  ssid: null,
+  ip: null,
   ...over,
 });
 
@@ -45,8 +55,30 @@ test('costText shows unknown, 4 decimals below 1 USD, 2 decimals otherwise, and 
 test('wifiText gives the level with the 60 and 75 dBm thresholds', () => {
   assert.equal(wifiText(null), '—');
   assert.equal(wifiText(-60), 'Strong (-60 dBm)');
-  assert.equal(wifiText(-75), 'Good (-75 dBm)');
+  assert.equal(wifiText(-61), 'Fair (-61 dBm)');
+  assert.equal(wifiText(-75), 'Fair (-75 dBm)');
   assert.equal(wifiText(-76), 'Weak (-76 dBm)');
+});
+
+test('wifiKind uses -60 and -75 dBm as the limits', () => {
+  assert.equal(wifiKind(-60), 'ok');
+  assert.equal(wifiKind(-61), 'warning');
+  assert.equal(wifiKind(-75), 'warning');
+  assert.equal(wifiKind(-76), 'failed');
+});
+
+test('temperatureKind uses 70 and 85 degrees as the limits', () => {
+  assert.equal(temperatureKind(69), 'ok');
+  assert.equal(temperatureKind(70), 'warning');
+  assert.equal(temperatureKind(84), 'warning');
+  assert.equal(temperatureKind(85), 'failed');
+});
+
+test('memoryKind uses 40 KB and 20 KB as the limits', () => {
+  assert.equal(memoryKind(40 * 1024), 'ok');
+  assert.equal(memoryKind(40 * 1024 - 1), 'warning');
+  assert.equal(memoryKind(20 * 1024), 'warning');
+  assert.equal(memoryKind(20 * 1024 - 1), 'failed');
 });
 
 test('timerText covers no board, ringing, no timer, time over and minutes with seconds', () => {
@@ -73,4 +105,66 @@ test('formatDay gives the day and month without moving the date', () => {
 
 test('compactInt shortens big numbers', () => {
   assert.equal(compactInt(54040), '54k'); // en-GB writes the thousands suffix in lower case
+});
+
+test('uptimeText picks the largest unit that fits', () => {
+  assert.equal(uptimeText(null), '—');
+  assert.equal(uptimeText(45), 'Less than a minute');
+  assert.equal(uptimeText(300), '5 min');
+  assert.equal(uptimeText(7500), '2 h 5 min');
+  assert.equal(uptimeText(90000), '1 d 1 h');
+});
+
+test('kbText rounds bytes to kilobytes', () => {
+  assert.equal(kbText(null), '—');
+  assert.equal(kbText(86016), '84 KB');
+});
+
+test('resetText maps known firmware reasons and capitalizes unknown ones', () => {
+  assert.deepEqual(resetText(null), ['', '—']);
+  assert.deepEqual(resetText('power-on'), ['info', 'Powered on']);
+  assert.deepEqual(resetText('task watchdog'), ['warning', 'Got stuck and restarted']);
+  assert.deepEqual(resetText('brownout'), ['warning', 'Power was too low']);
+  assert.deepEqual(resetText('constructor'), ['info', 'Constructor']);
+  assert.deepEqual(resetText('something new'), ['info', 'Something new']);
+});
+
+test('batteryKind uses 15 and 35 percent as the limits', () => {
+  assert.equal(batteryKind(15), 'failed');
+  assert.equal(batteryKind(16), 'warning');
+  assert.equal(batteryKind(35), 'warning');
+  assert.equal(batteryKind(36), 'ok');
+});
+
+test('linePoints is empty without values and fills the width', () => {
+  assert.deepEqual(linePoints([], 300, 50), []);
+  assert.deepEqual(linePoints([[0, null]], 300, 50), []);
+  assert.deepEqual(linePoints([[0, 5], [50, 5], [100, 5]], 300, 50), ['0,25 150,25 300,25']); // flat: middle
+  assert.deepEqual(linePoints([[7, 5]], 300, 50), ['300,25']);
+});
+
+test('linePoints puts the lowest value at the bottom and the highest at the top', () => {
+  assert.deepEqual(linePoints([[0, 1], [150, 3], [300, 2]], 300, 50), ['0,48 150,2 300,25']);
+});
+
+test('linePoints keeps a small change small', () => {
+  assert.deepEqual(linePoints([[0, 39], [300, 40]], 300, 50, 10), ['0,27.3 300,22.7']);
+  assert.deepEqual(linePoints([[0, 30], [300, 50]], 300, 50, 10), ['0,48 300,2']);
+});
+
+test('linePoints starts a new line after each missing value', () => {
+  assert.deepEqual(linePoints([[0, 1], [100, null], [200, 2], [300, 3]], 300, 50), ['0,48', '200,25 300,2']);
+});
+
+test('spanText says how much data there is', () => {
+  assert.equal(spanText(20), 'Last 20 seconds of data');
+  assert.equal(spanText(60), 'Last minute of data');
+  assert.equal(spanText(298), 'Last 5 minutes of data');
+});
+
+test('chargeText trusts USB before the estimate', () => {
+  assert.equal(chargeText(true, false), 'Connected to a computer by USB');
+  assert.equal(chargeText(false, true), 'Charging (estimated)');
+  assert.equal(chargeText(null, false), 'Not charging (estimated)');
+  assert.equal(chargeText(null, null), '');
 });

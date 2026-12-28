@@ -21,7 +21,7 @@ const EMPTY: Form = { language: 'en', speech_language: 'auto', base_url: '', mod
 const NO_LIST: Listing = { models: [], loading: false, message: null, fact: '' };
 
 export function SettingsPage() {
-  const { refreshStatus, snack } = useApp();
+  const { snack } = useApp();
   const [saved, setSaved] = useState<Settings | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const [picked, setPicked] = useState<WeatherCity | null>(null);
@@ -142,7 +142,6 @@ export function SettingsPage() {
       if (barRef.current?.contains(document.activeElement)) titleRef.current?.focus(); // the Save button leaves with the bar
       applySaved(data);
       snack('Saved');
-      refreshStatus().catch(() => {});
     } catch (err) {
       if (err instanceof ApiFailure && err.status === 422) {
         const known = err.fields.filter((f) => Object.hasOwn(FIELD_ERRORS, f));
@@ -194,7 +193,6 @@ export function SettingsPage() {
       const data = await saveSettings({ llm: { base_url: saved.llm.base_url, model: saved.llm.model, api_key: null } });
       applySaved(data);
       snack('Saved key removed');
-      refreshStatus().catch(() => {});
     } catch (err) {
       setSaveMessage(['failed', errorText(err)]);
     } finally {

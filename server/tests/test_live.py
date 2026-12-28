@@ -2,11 +2,12 @@ import asyncio
 import json
 import time
 
+import psycopg
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from app import api, auth, boards, db, live
+from app import api, auth, board_status, boards, db, live
 from app.config import settings
 from app.main import app
 
@@ -17,6 +18,8 @@ CLIENT = "client-1"
 PASSWORD = "correct horse"
 REPORT = {"volume": 70, "brightness": 100, "battery": 80, "rssi": -55, "firmware": "2.6.1",
           "timer": None, "ringing": False}
+NEW_FIELDS = {key: None for key in ("charging", "usb", "uptime", "reset_reason", "heap_free", "heap_min",
+                                    "heap_total", "temperature", "ssid", "ip")}
 
 
 @pytest.fixture(autouse=True)
@@ -25,10 +28,14 @@ def short_times(monkeypatch):
     live._devices.clear()
     boards._pending.clear()
     boards._sockets.clear()
+    live._pages = 0
+    live.closing = False
     yield
     live._devices.clear()
     boards._pending.clear()
     boards._sockets.clear()
+    live._pages = 0
+    live.closing = False
 
 
 @pytest_asyncio.fixture
@@ -239,7 +246,7 @@ async def test_boards_list_shows_live_data(page, device, test_db, monkeypatch):
     token = await pair(device)
     assert (await page.get("/api/boards")).json()[0]["live"] is None
     waiting = await held(device, token, monkeypatch)
-    assert (await page.get("/api/boards")).json()[0]["live"] == {**REPORT, "awake": False}
+    assert (await page.get("/api/boards")).json()[0]["live"] == {**REPORT, **NEW_FIELDS, "awake": False}
     live.drop(DEVICE)
     await waiting
 
@@ -344,3 +351,143 @@ async def test_bad_message_is_refused(page, device, test_db, text):
     await pair(device)
     r = await page.post(f"/api/boards/{DEVICE}/message", json={"text": text})
     assert r.status_code == 422 and r.json()["error"] == "invalid_input"
+
+
+async def test_hold_is_shorter_while_a_status_page_is_open(monkeypatch):
+    monkeypatch.setattr(live, "WATCHED_SECONDS", 0.05)
+    monkeypatch.setattr(live, "HOLD_SECONDS", 0.5)
+    start = time.monotonic()
+    await live.wait(DEVICE, REPORT)
+    plain = time.monotonic() - start
+    with live.watch():
+        start = time.monotonic()
+        await live.wait(DEVICE, REPORT)
+        watched = time.monotonic() - start
+    assert watched < 0.3 <= plain
+
+
+async def test_opening_a_page_frees_the_held_request_and_commands_arrive_once(monkeypatch):
+    monkeypatch.setattr(live, "HOLD_SECONDS", 10)
+    waiting = asyncio.create_task(live.wait(DEVICE, REPORT))
+    await asyncio.sleep(0)
+    with live.watch():
+        ticket = await asyncio.wait_for(waiting, 1)
+    assert live.take(DEVICE, ticket) == {}
+    live.queue(DEVICE, {"volume": 30})
+    ticket = await live.wait(DEVICE, REPORT)
+    assert live.take(DEVICE, ticket) == {"volume": 30}
+    assert live.take(DEVICE, ticket) == {}
+
+
+async def test_samples_window_ends_at_the_newest_sample():
+    now = int(time.time())
+    live._live(DEVICE).samples.extend([(now - 3600, -90, 29, 1000), (now - 301, -80, 30, 1000), (now - 299, -60, 31, 900)])
+    assert [sample[1] for sample in live.samples(DEVICE)] == [-80, -60]
+
+
+async def test_drop_clears_the_samples():
+    live.take(DEVICE, await live.wait(DEVICE, REPORT))
+    live.drop(DEVICE)
+    assert live.samples(DEVICE) == []
+
+
+async def test_report_without_the_new_fields_is_accepted(device, test_db):
+    token = await pair(device)
+    assert (await report(device, token)).status_code == 200
+    assert live.snapshot(DEVICE) == {**REPORT, **NEW_FIELDS, "awake": False}
+
+
+async def test_invalid_new_fields_become_none_and_the_report_is_kept(device, test_db):
+    token = await pair(device)
+    r = await report(device, token, uptime=-1, ssid="x" * 100, temperature="hot", charging="yes",
+                     reset_reason="r" * 33, heap_free=-1, heap_min=-1, heap_total=-1, ip="1" * 46)
+    assert r.status_code == 200
+    assert live.snapshot(DEVICE) == {**REPORT, **NEW_FIELDS, "awake": False}
+
+
+# --- what survives a restart
+
+def allow_save() -> None:
+    live._live(DEVICE).saved_at = float("-inf")  # the next report may save at once
+
+
+async def restart() -> None:
+    live._devices.clear()
+
+
+async def test_last_report_and_samples_survive_a_restart(device, test_db):
+    token = await pair(device)
+    await report(device, token, volume=40)
+    allow_save()
+    await report(device, token, volume=45)  # saves the state up to this report, which is the first one
+    await restart()
+
+    state = await api._live_state()
+    board = state["boards"][0]
+    assert board["live"] is None
+    assert board["last"]["volume"] == 40
+    assert board["last"]["power_max"] == round(board_status.MAX_WATTS, 1)
+    assert len(board["samples"]) == 1
+
+
+async def test_first_report_after_a_restart_keeps_the_saved_samples(device, test_db):
+    token = await pair(device)
+    await report(device, token)
+    allow_save()
+    await report(device, token)
+    await restart()
+
+    await report(device, token, volume=50)
+    assert live.snapshot(DEVICE)["volume"] == 50
+    assert len(live.samples(DEVICE)) == 2
+    saved = await db.get_state(DEVICE)
+    assert len(saved["samples"]) == 1
+
+
+async def test_restored_board_is_not_online(device, test_db):
+    token = await pair(device)
+    await report(device, token, volume=40)
+    allow_save()
+    await report(device, token)
+    await restart()
+
+    await api._live_state()
+    assert not live.online(DEVICE)
+    assert live.last(DEVICE)["volume"] == 40
+
+
+async def test_no_private_fields_in_the_stored_json(device, test_db):
+    token = await pair(device)
+    await report(device, token, ssid="TestNet", ip="10.9.8.7")
+    allow_save()
+    await report(device, token, ssid="TestNet", ip="10.9.8.7")
+    with psycopg.connect(settings.database_url) as conn:
+        stored = conn.execute("SELECT last_state::text FROM boards WHERE device_id = %s", (DEVICE,)).fetchone()[0]
+    assert '"ssid"' not in stored and "TestNet" not in stored
+    assert '"ip"' not in stored and "10.9.8.7" not in stored
+    assert '"volume": 70' in stored
+
+
+async def test_state_is_saved_at_most_once_per_save_seconds():
+    live._live(DEVICE).report = REPORT
+    live._live(DEVICE).saved_at = float("-inf")
+    assert live.state_to_save(DEVICE) is not None
+    assert live.state_to_save(DEVICE) is None
+    live._live(DEVICE).saved_at = time.monotonic() - live.SAVE_SECONDS
+    assert live.state_to_save(DEVICE) is not None
+
+
+async def test_new_pairing_clears_the_saved_state(device, test_db):
+    token = await pair(device)
+    await report(device, token)
+    allow_save()
+    await report(device, token)
+    assert await db.get_state(DEVICE) is not None
+    await pair(device, client="client-2")
+    assert await db.get_state(DEVICE) is None
+
+
+async def test_last_is_none_while_online():
+    live.take(DEVICE, await live.wait(DEVICE, REPORT))
+    assert live.online(DEVICE)
+    assert live.last(DEVICE) is None

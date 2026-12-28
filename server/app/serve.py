@@ -3,6 +3,7 @@ import socket
 
 import uvicorn
 
+from app import live
 from app.boards import device_app
 from app.main import app as main_app
 
@@ -19,6 +20,12 @@ async def app(scope, receive, send) -> None:
         await main_app(scope, receive, send)
 
 
+class Server(uvicorn.Server):
+    def handle_exit(self, sig, frame) -> None:
+        live.closing = True  # the status streams end, so they do not hold the stop
+        super().handle_exit(sig, frame)
+
+
 def main() -> None:
     sockets = []
     # Outside Docker, MAIN_HOST=127.0.0.1 keeps the web page off the home network.
@@ -28,7 +35,8 @@ def main() -> None:
         sock.bind((host, port))
         sockets.append(sock)
     # Imported by name, so uvicorn loads this module's app; its state lives in app.main and app.boards.
-    uvicorn.Server(uvicorn.Config("app.serve:app", ws="websockets")).run(sockets=sockets)
+    # Safety net: a board's request is held up to 8 s, Docker kills the container after 10 s.
+    Server(uvicorn.Config("app.serve:app", ws="websockets", timeout_graceful_shutdown=8)).run(sockets=sockets)
 
 
 if __name__ == "__main__":
