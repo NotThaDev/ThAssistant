@@ -214,7 +214,7 @@ export function BoardPage() {
             <Tile label="Connection">
               <MessageText kind={live ? 'ok' : 'failed'}>{live ? 'Connected' : 'Not connected'}</MessageText>
             </Tile>
-            <Tile label="Tha">{live ? (live.awake ? 'In a conversation' : 'Waiting for "Jarvis"') : '—'}</Tile>
+            <Tile label="Tha">{live ? (live.awake ? 'In a conversation' : 'Waiting for "Thavis"') : '—'}</Tile>
             <Tile label="Battery">{live && live.battery !== null ? live.battery + '%' : '—'}</Tile>
             <Tile label="Wi-Fi">{wifiText(live ? live.rssi : null)}</Tile>
             <Tile label="Firmware">{live ? live.firmware || '—' : '—'}</Tile>
