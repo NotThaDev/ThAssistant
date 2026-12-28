@@ -59,12 +59,18 @@ def _summary(rows: list[dict]) -> dict:
     }
 
 
+def first_day(today: date) -> date:
+    """The first day the usage is read from: the 30-day window, or the whole month if it is longer."""
+    return min(today - timedelta(days=29), today.replace(day=1))
+
+
 def summarize_usage(rows: list[dict], today: date) -> dict:
     """rows: one per (day, model, base_url) with requests, prompt_tokens, completion_tokens."""
     days = [today - timedelta(days=i) for i in range(29, -1, -1)]
     in_window = [r for r in rows if r["day"] in days]
     return {
         "today": _summary([r for r in rows if r["day"] == today]),
+        "this_month": _summary([r for r in rows if today.replace(day=1) <= r["day"] <= today]),
         "last_30_days": _summary(in_window),
         "days": [
             {"date": day.isoformat(), **_summary([r for r in in_window if r["day"] == day])}

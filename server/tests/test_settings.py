@@ -6,7 +6,7 @@ from cryptography.fernet import Fernet
 
 from app import db, weather
 from app.config import get_llm_config, key_for, settings
-from app.providers import summarize_usage
+from app.providers import first_day, summarize_usage
 
 GROQ = "https://api.groq.com/openai/v1"
 MODEL = "openai/gpt-oss-120b"
@@ -206,6 +206,32 @@ def test_usage_partial_cost_counts_known_prices_only():
     assert summary["today"]["requests"] == 3
     assert summary["today"]["cost_usd"] == pytest.approx(0.33)  # 1M prompt tokens at 0.33 USD per 1M
     assert summary["today"]["cost_partial"] is True
+
+
+def test_first_day_is_window_or_month_start_whichever_is_earlier():
+    assert first_day(date(2026, 12, 1)) == date(2026, 11, 2)
+    assert first_day(date(2026, 12, 30)) == date(2026, 12, 1)
+    assert first_day(date(2026, 12, 31)) == date(2026, 12, 1)
+    assert first_day(date(2027, 3, 1)) == date(2027, 1, 31)
+    assert first_day(date(2027, 3, 15)) == date(2027, 2, 14)
+
+
+def test_this_month_counts_whole_month_beyond_30_days():
+    today = date(2026, 12, 31)
+    rows = [{"day": date(2026, 12, 1), "model": MODEL, "base_url": GROQ, "requests": 1, "prompt_tokens": 1, "completion_tokens": 1}]
+    summary = summarize_usage(rows, today)
+    assert summary["this_month"]["requests"] == 1
+    assert summary["last_30_days"]["requests"] == 0
+
+
+def test_this_month_equals_today_on_first_of_month():
+    today = date(2027, 3, 1)
+    rows = [
+        {"day": today, "model": MODEL, "base_url": GROQ, "requests": 1, "prompt_tokens": 1, "completion_tokens": 1},
+        {"day": date(2027, 2, 28), "model": MODEL, "base_url": GROQ, "requests": 2, "prompt_tokens": 1, "completion_tokens": 1},
+    ]
+    summary = summarize_usage(rows, today)
+    assert summary["this_month"] == summary["today"]
 
 
 async def test_remaining_requests_from_latest_row(test_db):

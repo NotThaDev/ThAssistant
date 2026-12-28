@@ -34,6 +34,7 @@ public:
     // Dashboard views; the timer view is also what shows when nothing else is requested.
     // seconds: how long the view stays, 0 until something else closes it.
     void ShowWeather(const ThaWeather& weather, int seconds = 0);
+    void ShowTable(const ThaTable& table, int seconds = 0);
     void ShowClock(int seconds = 0);
     void CloseDashboard();
     bool ShowTimer();  // false if no timer is running

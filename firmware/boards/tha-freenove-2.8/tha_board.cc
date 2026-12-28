@@ -406,9 +406,8 @@ private:
             DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 
-    // Weather JSON from the server. Strings are cut to 200 bytes, never inside a UTF-8 character.
-    static bool ReadString(cJSON* root, const char* key, std::string& out) {
-        cJSON* item = cJSON_GetObjectItem(root, key);
+    // Weather and table JSON from the server. Strings are cut to 200 bytes, never inside a UTF-8 character.
+    static bool ReadText(cJSON* item, std::string& out) {
         if (!cJSON_IsString(item) || item->valuestring == nullptr) return false;
         out = item->valuestring;
         if (out.size() > 200) {
@@ -416,6 +415,19 @@ private:
             while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) cut--;  // continuation byte
             out.resize(cut);
         }
+        return true;
+    }
+
+    static bool ReadString(cJSON* root, const char* key, std::string& out) {
+        return ReadText(cJSON_GetObjectItem(root, key), out);
+    }
+
+    // A count for the chart: finite, 0 to 1e9.
+    static bool ReadCount(cJSON* item, int& out) {
+        if (!cJSON_IsNumber(item)) return false;
+        const double v = item->valuedouble;
+        if (!std::isfinite(v) || v < 0 || v > 1e9) return false;
+        out = static_cast<int>(std::lround(v));
         return true;
     }
 
@@ -447,6 +459,51 @@ private:
         return ok;
     }
 
+    // {"title", "columns": [0..2], "rows": [[label, value, value?] x1..3], "chart": {"label", "values": [1..7]}}
+    // chart is optional.
+    static bool ParseTableJson(cJSON* root, ThaTable& out) {
+        if (!cJSON_IsObject(root) || !ReadString(root, "title", out.title)) return false;
+        cJSON* columns = cJSON_GetObjectItem(root, "columns");
+        if (!cJSON_IsArray(columns) || cJSON_GetArraySize(columns) > 2) return false;
+        for (cJSON* item = columns->child; item; item = item->next) {
+            std::string column;
+            if (!ReadText(item, column)) return false;
+            out.columns.push_back(column);
+        }
+        cJSON* rows = cJSON_GetObjectItem(root, "rows");
+        if (!cJSON_IsArray(rows) || cJSON_GetArraySize(rows) < 1 || cJSON_GetArraySize(rows) > 3) return false;
+        for (cJSON* row = rows->child; row; row = row->next) {
+            if (!cJSON_IsArray(row) || cJSON_GetArraySize(row) < 2 || cJSON_GetArraySize(row) > 3) return false;
+            std::vector<std::string> cells;
+            for (cJSON* item = row->child; item; item = item->next) {
+                std::string cell;
+                if (!ReadText(item, cell)) return false;
+                cells.push_back(cell);
+            }
+            out.rows.push_back(cells);
+        }
+        cJSON* chart = cJSON_GetObjectItem(root, "chart");
+        if (chart == nullptr || cJSON_IsNull(chart)) return true;
+        cJSON* values = cJSON_GetObjectItem(chart, "values");
+        if (!cJSON_IsObject(chart) || !ReadString(chart, "label", out.chart_label) || !cJSON_IsArray(values) ||
+            cJSON_GetArraySize(values) < 1 || cJSON_GetArraySize(values) > 7) {
+            return false;
+        }
+        for (cJSON* item = values->child; item; item = item->next) {
+            int count;
+            if (!ReadCount(item, count)) return false;
+            out.chart.push_back(count);
+        }
+        return true;
+    }
+
+    static bool ParseTable(const std::string& data, ThaTable& out) {
+        cJSON* root = cJSON_Parse(data.c_str());
+        const bool ok = ParseTableJson(root, out);
+        cJSON_Delete(root);
+        return ok;
+    }
+
     // For the tool and for the web page's command. Returns the error, empty if it worked.
     std::string ShowDashboard(const std::string& name, const std::string& data, int seconds = 0) {
         auto* display = static_cast<ThaDisplay*>(display_);
@@ -460,8 +517,12 @@ private:
             ThaWeather weather;
             if (!ParseWeather(data, weather)) return "Missing or invalid weather data.";
             display->ShowWeather(weather, seconds);
+        } else if (name == "consumi") {
+            ThaTable table;
+            if (!ParseTable(data, table)) return "Missing or invalid table data.";
+            display->ShowTable(table, seconds);
         } else {
-            return "Unknown dashboard '" + name + "'. Use one of: meteo, orologio, timer, none.";
+            return "Unknown dashboard '" + name + "'. Use one of: meteo, orologio, timer, consumi, none.";
         }
         return "";
     }
@@ -491,7 +552,7 @@ private:
             });
         McpServer::GetInstance().AddTool(
             "self.show_dashboard",
-            "Show a dashboard on the screen: 'meteo' (weather), 'orologio' (clock), 'timer' (the running timer) or 'none' to close it and show only Tha's face.",
+            "Show a dashboard on the screen: 'meteo' (weather), 'orologio' (clock), 'timer' (the running timer), 'consumi' (AI usage table) or 'none' to close it and show only Tha's face.",
             PropertyList({Property("name", kPropertyTypeString), Property("data", kPropertyTypeString, std::string("")),
                 Property("seconds", kPropertyTypeInteger, 0, 0, 3600)}),
             [this](const PropertyList& properties) -> ToolResult {

@@ -69,8 +69,32 @@ _SHOW_KIND = {"weather": "weather", "meteo": "weather", "clock": "time", "time":
               "orologio": "time", "orario": "time", "ora": "time", "timer": "timer"}
 # The timer is not here: "chiudi il timer" may mean cancel it or hide it, so the model answers.
 _CLOSE = re.compile(
-    _PREFIX + r"(?:(?:close|hide) (?:the )?(?:weather|clock|" + _DASHBOARD + r"|screen)"
-    r"|(?:chiudi|nascondi) (?:il meteo|l'orologio|la " + _DASHBOARD + r"|lo schermo))(?: please| per favore)?")
+    _PREFIX + r"(?:(?:close|hide) (?:the )?(?:weather|clock|usage|" + _DASHBOARD + r"|screen)"
+    r"|(?:chiudi|nascondi) (?:il meteo|l'orologio|i consumi|i costi|i token|la " + _DASHBOARD + r"|lo schermo))(?: please| per favore)?")
+# AI usage: asked by name (stays open), or as a question (answered with the numbers, the board shows them for a while).
+# The sentence must name the AI, tokens, requests or money: "consumi" alone is the electricity of the board.
+_AI = r"(?:ai|ia|intelligenza artificiale)"
+_OF_AI = r"(?:(?:dell' ?|della |di |dei )?(?:" + _AI + r"|token))"
+_AI_TOPIC = (r"(?:(?:i |il |l')?(?:consum[io]|uso|utilizzo) " + _OF_AI +
+             r"|(?:i |il |le )?(?:cost[io]|spese|token)(?: " + _OF_AI + r")?)")
+_WHEN = r"(?:oggi|questo mese)"
+_USAGE_SHOW = re.compile(
+    _PREFIX + r"(?:show (?:me )?(?:the )?(?:(?:ai |token )?usage|(?:ai )?costs?|tokens)|(?:ai )?usage " + _DASHBOARD +
+    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:la " + _DASHBOARD + r" (?:dei |del |delle |dell' ?|di )?)?" + _AI_TOPIC +
+    r"|(?:(?:mostra(?:mi)?|apri|fammi vedere) )?(?:la )?" + _DASHBOARD + r" (?:(?:dei |del |delle |dell')?" + _AI_TOPIC + r"|" + _OF_AI + r")"
+    r"|" + _AI_TOPIC + " " + _DASHBOARD + r")(?: please| per favore)?")
+_USAGE_ASK = re.compile(
+    _PREFIX + r"(?:"
+    r"(?:" + _WHEN + r" )?(?:"
+    r"quan[td]o ho speso(?: (?:di|per l'|con l') ?" + _AI + r")?"  # Whisper often writes "quando ho speso"
+    r"|quanti token (?:(?:ho|hai|abbiamo) (?:usato|consumato|speso)|consumi|stai (?:usando|consumando))"
+    r"|quante richieste (?:ho|hai|abbiamo) (?:usato|fatto)"
+    r"|quanto (?:mi )?(?:costi|sei costato|(?:costa|sta costando|è costata|consuma|sta consumando) l' ?" + _AI + r")"
+    r"|quanto ho (?:usato|consumato) (?:l'|di ) ?" + _AI + r"|quanta " + _AI + r" ho (?:usato|consumato)"
+    r")(?: " + _WHEN + r")?"
+    r"|(?:how much have i spent(?: on (?:the )?ai)?|how much (?:do you|does the ai) cost(?: me)?|how much ai have i used"
+    r"|how many (?:tokens|requests) have (?:i|you|we) used)(?: (?:today|this month))?"
+    r")(?: please| per favore)?")
 
 _TIMER = r"(?:timer|countdown|conto alla rovescia)"
 _ASK = _PREFIX + r"(?:(?:puoi|mi|can you|could you|please|per favore) )*"
@@ -101,7 +125,7 @@ _FACE_IT = {"felice": "happy", "triste": "sad", "sorpresa": "surprised", "arrabb
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # time | weather | timer (show it) | set_timer | cancel_timer | close | sleep | thanks | face
+    kind: str  # time | weather | timer | usage (show it) | set_timer | cancel_timer | close | sleep | thanks | face
     city: str | None = None  # weather only: the city named in the sentence, None for the saved one
     day: int | None = None  # weather only: days from today, UNSUPPORTED_DAY if it is not in the forecast
     emotion: str | None = None  # face only: one of the names show_face accepts
@@ -169,6 +193,10 @@ def match(text: str, today: date | None = None) -> Intent | None:
     sentence = normalize(text)
     if _CLOSE.fullmatch(sentence):
         return Intent("close")
+    if _USAGE_SHOW.fullmatch(sentence):
+        return Intent("usage", by_name=True)
+    if _USAGE_ASK.fullmatch(sentence):
+        return Intent("usage")
     m = _SHOW.fullmatch(sentence)
     if m:
         kind = _SHOW_KIND[next(g for g in m.groups() if g)]

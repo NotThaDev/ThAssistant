@@ -235,3 +235,57 @@ def test_cancel_timer(text):
 ])
 def test_other_timer_sentences_go_to_the_model(text):
     assert intents.match(text) is None
+
+
+@pytest.mark.parametrize("text, by_name", [
+    ("show usage", True),
+    ("show the ai usage", True),
+    ("usage dashboard", True),
+    ("show me the costs", True),
+    ("Mostrami i consumi dell'AI.", True),
+    ("mostrami l'uso dell'intelligenza artificiale", True),
+    ("mostrami i consumi dei token", True),
+    ("apri i costi", True),
+    ("mostrami i token", True),
+    ("dashboard dei consumi ai", True),
+    ("mostrami la dashboard dei costi", True),
+    ("mostrami la dashboard dell'ai", True),
+    ("Show the AI usage, please", True),
+    ("tha mostrami i costi per favore", True),
+    ("how much have i spent", False),
+    ("how much have i spent today", False),
+    ("how many tokens have i used this month", False),
+    ("how many requests have i used", False),
+    ("quanto ho speso", False),
+    ("quanto ho consumato di ai questo mese", False),
+    ("Quando ho speso oggi?", False),
+    ("quanto mi costa l'AI", False),
+    ("quanto consuma l'ai", False),
+    ("quanti token hai consumato oggi", False),
+    ("how much does the ai cost", False),
+    ("quanti token ho usato", False),
+    ("quante richieste ho usato oggi", False),
+    ("oggi quanto ho speso", False),
+    ("quanto ho speso oggi", False),
+    ("jarvis quanto ho speso questo mese", False),
+])
+def test_usage_matches(text, by_name):
+    assert intents.match(text) == intents.Intent("usage", by_name=by_name)
+
+
+@pytest.mark.parametrize("text", ["close the usage", "chiudi i consumi", "chiudi i costi"])
+def test_usage_is_closed(text):
+    assert intents.match(text) == intents.Intent("close")
+
+
+@pytest.mark.parametrize("text", [
+    "quanto ho speso al supermercato",
+    "quanto costa la scheda",
+    "mostrami i consumi",
+    "quanto ho consumato",
+    "quanto tempo ci vuole",
+    "show usage of the word",
+])
+def test_usage_non_matches(text):
+    intent = intents.match(text)
+    assert intent is None or intent.kind != "usage"
