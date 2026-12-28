@@ -147,6 +147,16 @@ async def test_422_names_fields_and_never_echoes_values(client):
     assert "secret-value" not in r.text
     r = await client.put("/api/settings", json={"language": None}, headers=ORIGIN)
     assert r.json() == {"error": "invalid_input", "fields": ["language"]}
+    for value in (None, "fr"):
+        r = await client.put("/api/settings", json={"speech_language": value}, headers=ORIGIN)
+        assert (r.status_code, r.json()) == (422, {"error": "invalid_input", "fields": ["speech_language"]})
+
+
+async def test_speech_language_is_saved_apart_from_the_voice_language(client):
+    await login(client)
+    assert (await client.get("/api/settings")).json()["speech_language"] == "auto"
+    r = await client.put("/api/settings", json={"speech_language": "it"}, headers=ORIGIN)
+    assert (r.json()["speech_language"], r.json()["language"]) == ("it", "en")
 
 
 async def test_empty_put_changes_nothing(client):

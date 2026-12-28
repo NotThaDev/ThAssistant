@@ -68,16 +68,28 @@ async def test_kokoro_speech_is_detected_and_transcribed(language, sentence, wor
         assert word in text, text
 
 
+async def test_a_fixed_language_is_not_guessed(monkeypatch):
+    monkeypatch.setattr(stt, "_detect_language", lambda audio: pytest.fail("guessed the language"))
+    text = (await stt.transcribe(await _speech(ITALIAN, "it"), "it")).lower()
+    assert "che tempo fa" in text, text
+
+
+async def test_speech_longer_than_the_short_window_is_not_cut():
+    speech = (await _speech("What time is it?", "en"))[: -int(1.5 * 16000)]
+    audio = np.concatenate([speech] * (int(24 * 16000 / len(speech)) + 1) + [(await _speech("Turn on the lights.", "en"))])[-29 * 16000:]
+    assert "lights" in (await stt.transcribe(audio, "en")).lower()
+
+
 async def test_transcribe_silence_returns_empty_string():
     assert await stt.transcribe(np.zeros(3 * 16000, dtype=np.float32)) == ""
 
 
 async def test_long_silence_around_and_between_speech_adds_no_words():
-    pcm = await tts.synthesize("What time is it?", "en")
-    speech = resample(pcm, 24000, 16000).astype(np.float32) / 32768
+    # Two different sentences: Whisper writes an identical one only once.
+    first, second = await _speech("What time is it?", "en"), await _speech("Turn the volume down.", "en")
     silence = np.zeros(6 * 16000, dtype=np.float32)
-    text = (await stt.transcribe(np.concatenate([silence, speech, silence, speech, silence]))).lower()
-    assert text.count("what time is it") == 2 and len(text.split()) == 8, text
+    text = (await stt.transcribe(np.concatenate([silence, first, silence, second, silence]))).lower()
+    assert "what time is it" in text and "turn the volume down" in text and len(text.split()) == 8, text
 
 
 async def test_language_detection_and_transcription_share_one_encoder_pass(monkeypatch):

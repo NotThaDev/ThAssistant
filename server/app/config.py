@@ -8,6 +8,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_LANGUAGE = "en"
 LANGUAGES = ("en", "it")
+SPEECH_LANGUAGES = ("auto", "it", "en")  # what the user speaks; "auto" guesses it for each sentence
 
 
 def _env(name: str, default: str) -> str:
@@ -91,3 +92,15 @@ async def get_language() -> str:
         log.warning("cannot read the language setting, using %s", DEFAULT_LANGUAGE)
         return DEFAULT_LANGUAGE
     return language if language in LANGUAGES else DEFAULT_LANGUAGE
+
+
+async def get_speech_language() -> str:
+    # Imported here: db.py imports settings from this module.
+    from app import db
+
+    try:
+        language = await db.get_setting("speech_language")
+    except Exception:
+        log.warning("cannot read the speech language setting, using auto")
+        return "auto"
+    return language if language in SPEECH_LANGUAGES else "auto"

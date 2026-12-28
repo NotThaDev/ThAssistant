@@ -148,13 +148,24 @@
       <form id="settings-form" class="stack" novalidate>
 
         <div class="field">
-          <label for="language">Language</label>
+          <label for="language">Tha's language</label>
           <select id="language" name="language" aria-describedby="err-language">
             <option value="en">English</option>
             <option value="it">Italian</option>
           </select>
-          <p class="hint">Used from the next question.</p>
+          <p class="hint">Voice and answers. Used from the next question.</p>
           <p id="err-language" class="field-error" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="speech-language">Language you speak</label>
+          <select id="speech-language" name="speech_language" aria-describedby="speech-language-hint err-speech-language">
+            <option value="auto">Automatic</option>
+            <option value="it">Italian</option>
+            <option value="en">English</option>
+          </select>
+          <p id="speech-language-hint" class="hint">Tha understands you better if you choose one, but only in that language. Automatic guesses it for each sentence.</p>
+          <p id="err-speech-language" class="field-error" hidden></p>
         </div>
 
         <div class="field">
