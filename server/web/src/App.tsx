@@ -8,12 +8,10 @@ import { Button } from '@/components/ui/button';
 import { ApiFailure, errorText, onSessionExpired } from '@/lib/api';
 import { signOut } from '@/lib/auth';
 import type { Message } from '@/lib/message';
-import { getStatus, type Status } from '@/lib/status';
+import { getStatus } from '@/lib/status';
 import { LoginPage } from '@/pages/login';
 
 export type AppContext = {
-  status: Status | null;
-  refreshStatus: () => Promise<void>;
   snack: (text: string) => void;
 };
 
@@ -23,16 +21,8 @@ export function useApp() {
 
 type View = 'loading' | 'error' | 'login' | 'app';
 
-let loadedAt = 0;
-
-// The status page skips its own request right after the app loaded the status.
-export function statusIsFresh() {
-  return Date.now() - loadedAt < 1000;
-}
-
 export function App() {
   const [view, setView] = useState<View>('loading');
-  const [status, setStatus] = useState<Status | null>(null);
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
   const [alert, setAlert] = useState<Message | null>(null);
@@ -62,10 +52,8 @@ export function App() {
     const current = ++ticket.current;
     setView('loading');
     getStatus().then(
-      (next) => {
+      () => {
         if (current !== ticket.current) return;
-        loadedAt = Date.now();
-        setStatus(next);
         setNotice('');
         setAlert(null);
         setView('app');
@@ -85,12 +73,6 @@ export function App() {
   useEffect(() => {
     start();
   }, [start]);
-
-  const refreshStatus = useCallback(async () => {
-    const current = ++ticket.current;
-    const next = await getStatus();
-    if (current === ticket.current) setStatus(next);
-  }, []);
 
   async function onSignOut() {
     setSigningOut(true);
@@ -122,7 +104,7 @@ export function App() {
 
   if (view === 'login') return <LoginPage notice={notice} onSignedIn={start} />;
 
-  const context: AppContext = { status, refreshStatus, snack };
+  const context: AppContext = { snack };
 
   return (
     <>

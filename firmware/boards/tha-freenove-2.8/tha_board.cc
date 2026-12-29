@@ -33,6 +33,10 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <esp_timer.h>
+#include <esp_system.h>
+#include <esp_heap_caps.h>
+#include <driver/temperature_sensor.h>
+#include <driver/usb_serial_jtag.h>
 
 #include "led/single_led.h"
 #include "system_reset.h"
@@ -112,6 +116,19 @@ private:
         }
     };
 
+    // Die temperature in whole °C. The sensor is installed once; if that fails it is not retried.
+    static bool ReadTemperature(int& celsius) {
+        static temperature_sensor_handle_t sensor = nullptr;
+        static const bool ready = [] {
+            temperature_sensor_config_t cfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
+            return temperature_sensor_install(&cfg, &sensor) == ESP_OK && temperature_sensor_enable(sensor) == ESP_OK;
+        }();
+        float value = 0;
+        if (!ready || temperature_sensor_get_celsius(sensor, &value) != ESP_OK) return false;
+        celsius = static_cast<int>(std::lround(value));
+        return true;
+    }
+
     // The board's state for the server: what the server shows and what it needs to decide.
     static std::string BuildReport(ThaDisplay* display) {
         auto& board = Board::GetInstance();
@@ -123,8 +140,10 @@ private:
         bool charging = false, discharging = false;
         if (board.GetBatteryLevel(level, charging, discharging)) {
             cJSON_AddNumberToObject(root, "battery", level);
+            cJSON_AddBoolToObject(root, "charging", charging);
         } else {
             cJSON_AddNullToObject(root, "battery");
+            cJSON_AddNullToObject(root, "charging");
         }
         int rssi = WifiManager::GetInstance().GetRssi();
         cJSON_AddNumberToObject(root, "rssi", std::clamp(rssi, -127, 0));
@@ -138,6 +157,26 @@ private:
             cJSON_AddNullToObject(root, "timer");
         }
         cJSON_AddBoolToObject(root, "ringing", timer.ringing);
+        // Only a computer is seen: a wall charger or a power bank sends no USB signal.
+        cJSON_AddBoolToObject(root, "usb", usb_serial_jtag_is_connected());
+        cJSON_AddNumberToObject(root, "uptime", esp_timer_get_time() / 1000000);
+        cJSON_AddStringToObject(root, "reset_reason", Board::ResetReasonName(esp_reset_reason()));
+        // Internal RAM only: the total with the PSRAM hides a shortage.
+        cJSON_AddNumberToObject(root, "heap_free", heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        cJSON_AddNumberToObject(root, "heap_min", heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+        cJSON_AddNumberToObject(root, "heap_total", heap_caps_get_total_size(MALLOC_CAP_INTERNAL));
+        int celsius = 0;
+        if (ReadTemperature(celsius)) {
+            cJSON_AddNumberToObject(root, "temperature", celsius);
+        } else {
+            cJSON_AddNullToObject(root, "temperature");
+        }
+        // A name can hold bytes that are not valid text, and would break the JSON.
+        std::string ssid = WifiManager::GetInstance().GetSsid();
+        std::replace_if(ssid.begin(), ssid.end(), [](unsigned char c) { return c < 0x20 || c > 0x7E; }, '?');
+        cJSON_AddStringToObject(root, "ssid", ssid.c_str());
+        std::string ip = WifiManager::GetInstance().GetIpAddress();
+        cJSON_AddStringToObject(root, "ip", ip.c_str());
         char* text = cJSON_PrintUnformatted(root);
         std::string body = text ? text : "{}";
         cJSON_free(text);

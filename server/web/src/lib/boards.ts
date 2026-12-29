@@ -9,6 +9,16 @@ export interface BoardLive {
   timer: number | null; // seconds left; 0 = time is over; null = no timer
   ringing: boolean;
   awake: boolean;
+  charging: boolean | null;
+  usb: boolean | null; // a computer is connected; false with a wall charger
+  uptime: number | null; // seconds
+  reset_reason: string | null;
+  heap_free: number | null; // bytes
+  heap_min: number | null;
+  heap_total: number | null;
+  temperature: number | null; // °C
+  ssid: string | null;
+  ip: string | null;
 }
 
 export interface Board {

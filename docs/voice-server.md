@@ -104,6 +104,17 @@ A command or a text that the board does not pick up in 15 seconds is dropped. Th
 
 `GET /xiaozhi/status`, without data and commands, still works for a board with an older firmware. Update the server before the board: the new firmware needs the `POST`.
 
+## Status page
+
+The **Status** page updates by itself, and a badge says whether it is live. It shows the database, the API key, the latest answer and, for each paired board, battery, estimated power, memory, Wi-Fi, chip temperature, network, uptime and the reason of the last restart. The charts cover the last 5 minutes. A copy goes to the `boards` table at most every 30 seconds, so they survive a restart, and a board that is off still shows its last data.
+
+1. The page opens `GET /api/status/stream` and keeps it open. The server writes the whole state in it every second, as Server-Sent Events. A page in a hidden tab closes it.
+2. While at least one page is open, the server holds the board's `POST /xiaozhi/status` for 1.5 seconds instead of 8, so the board sends new values about every 2 seconds.
+
+The board's report has optional fields: `charging`, `usb`, `uptime`, `reset_reason`, `heap_free`, `heap_min`, `heap_total`, `temperature`, `ssid` and `ip`. An older firmware does not send them, and the page shows `—`. A value that is not valid is ignored, because refusing the report would make the board look disconnected. The network name and address are not stored or logged.
+
+The board has no charging pin. `usb` says for certain that a computer is connected, but does not see a wall charger or a power bank. "Charging" is estimated from the battery readings: it can be late, and is wrong when the battery is almost full. The memory is the internal RAM, without the PSRAM.
+
 ## What is stored
 
 | Table | Content |

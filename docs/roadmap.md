@@ -67,6 +67,13 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 - **Board status dashboard.** A view on Tha's screen with brightness, battery and estimated power consumption of the board, and the brightness changed by voice. Builds on step 4.
   - **Plan:** [board-status-dashboard.md](plans/board-status-dashboard.md).
   - **Done when:** the view shows the real brightness and battery level, and the consumption was compared with a USB power meter.
+- **Live board status in the web page.** The Status page shows how the board is doing right now, with new data such as charging, uptime, free memory and chip temperature.
+  - **Plan:** [live-status.md](plans/live-status.md).
+  - **Done when:** on the real board the values change by themselves about every 2 seconds, and the audio of a conversation has no gaps while the page is open.
+- **History of the board status.** Charts of battery and Wi-Fi over the last 24 hours, and how many times the board disconnected. Builds on the live board status, which keeps only the last 5 minutes, in memory.
+  - **To decide first:** how often to save a value, and how long to keep it.
+  - **Already known:** it needs a new table in the database, and old rows must be deleted.
+  - **Done when:** after a day of use the charts cover the last 24 hours, also after a restart of the server.
 - **Control the computer.** By voice, Tha opens and closes apps, changes volume and music, and locks, suspends, restarts or shuts down a PC. Dashboards on its screen show the state of the PC. Builds on step 4.
   - **Decided:**
     - a small program on the PC, for macOS, Windows and Linux, connects to Tha's server over the home network. A USB cable alone could only act as a keyboard: it cannot read the state of the PC, and opening apps that way is not reliable

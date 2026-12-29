@@ -12,7 +12,7 @@ import psycopg
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, StrictBool, StrictInt
+from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -161,6 +161,31 @@ class StatusIn(BaseModel):
     firmware: str = Field(max_length=32)
     timer: StrictInt | None = Field(default=None, ge=0, le=86400)
     ringing: StrictBool
+    charging: StrictBool | None = None
+    usb: StrictBool | None = None
+    uptime: StrictInt | None = Field(default=None, ge=0)
+    reset_reason: str | None = Field(default=None, max_length=32)
+    heap_free: StrictInt | None = Field(default=None, ge=0)
+    heap_min: StrictInt | None = Field(default=None, ge=0)
+    heap_total: StrictInt | None = Field(default=None, ge=0)
+    temperature: StrictInt | None = Field(default=None, ge=-50, le=150)
+    ssid: str | None = Field(default=None, max_length=32)
+    ip: str | None = Field(default=None, max_length=45)
+
+    @field_validator("charging", "usb", "uptime", "reset_reason", "heap_free", "heap_min", "heap_total",
+                     "temperature", "ssid", "ip", mode="wrap")
+    @classmethod
+    def _optional(cls, value, handler):
+        # A refused report makes the board show the disconnected face, so extra data must never cause it.
+        try:
+            return handler(value)
+        except ValueError:  # pydantic's ValidationError is one
+            return None
+
+
+async def restore(device_id: str) -> None:
+    if live.needs_restore(device_id):
+        live.restore(device_id, await db.get_state(device_id))
 
 
 @device_app.post("/xiaozhi/status")
@@ -169,6 +194,9 @@ async def status_report(request: Request, body: StatusIn) -> dict:
     if not await verify(device_id, request.headers.get("authorization")):
         raise HTTPException(401, "unauthorized")
     await db.touch_board(device_id)
+    await restore(device_id)
+    if state := live.state_to_save(device_id):  # up to the previous report, which is intended
+        await db.save_state(device_id, state)
     ticket = await live.wait(device_id, body.model_dump())
     try:
         configured = (await get_llm_config()).api_key
