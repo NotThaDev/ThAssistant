@@ -99,6 +99,10 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **To decide first:** how to get a certificate that browsers accept on a home network, and whether the board uses the encrypted connection too.
   - **Already known:** the session cookie needs the `Secure` flag, and the server accepts only the host names listed in `server/app/main.py`.
   - **Done when:** the page opens over HTTPS from another device without a browser warning, and plain HTTP no longer accepts the password.
+- **Easy install and updates over Wi-Fi.** Anyone with the same board starts Tha with one command, does the rest from the web page, and updates the board without a cable.
+  - **Plan:** [easy-install.md](plans/easy-install.md).
+  - **To decide first:** the license of the repository, before the first firmware is published.
+  - **Done when:** a board erased completely becomes a paired Tha by following only the README, and a later update needs no cable.
 - **User registration.** Today there is one user, with the password in `ADMIN_PASSWORD`. Do it after HTTPS.
   - **To decide first:** who can register (anyone on the network, or only with an invitation), whether settings, history and API key are shared or separate for each user, which user a board belongs to, and how to recover a password.
   - **Already known:** it needs a users table with hashed passwords, and the sign-in limit, now shared by everyone, must count each user separately.
