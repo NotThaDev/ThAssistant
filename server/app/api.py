@@ -14,14 +14,16 @@ from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
 from app import board_status, boards, db, live, weather
-from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
+from app.auth import (
+    COOKIE, TTL, ApiError, check_login, choose_password, new_cookie_value, require_session, secret_key_ok, setup_needed,
+)
 from app.config import LANGUAGES, get_language, get_llm_config, key_for
 from app.providers import PRESETS, normalize_url, reports_daily_limit, summarize_usage
 from app.usage import board_data as usage_board_data
 
 log = logging.getLogger(__name__)
 
-public = APIRouter(prefix="/api")  # login only
+public = APIRouter(prefix="/api")  # login and the first-start setup only
 router = APIRouter(prefix="/api", dependencies=[Depends(require_session)])
 
 KEY_RE = re.compile(r"[\x21-\x7e]{1,500}")
@@ -33,6 +35,10 @@ ANTHROPIC_HOST = "api.anthropic.com"
 
 class LoginIn(BaseModel):
     password: str
+
+
+class SetupIn(BaseModel):
+    password: str = Field(min_length=8, max_length=200)
 
 
 class LLMIn(BaseModel):
@@ -142,12 +148,30 @@ async def _settings_body() -> dict:
     }
 
 
-@public.post("/login", status_code=204)
-async def login(body: LoginIn) -> Response:
-    check_login(body.password)
+def _session() -> Response:
     response = Response(status_code=204)
     response.set_cookie(COOKIE, new_cookie_value(), max_age=TTL, httponly=True, samesite="strict", path="/")
     return response
+
+
+@public.post("/login", status_code=204)
+async def login(body: LoginIn) -> Response:
+    await check_login(body.password)
+    return _session()
+
+
+@public.get("/setup")
+async def setup_status() -> dict:
+    return {"needed": setup_needed()}
+
+
+@public.post("/setup", status_code=204)
+async def setup(body: SetupIn, request: Request) -> Response:
+    # When the page is open on the network, nobody else can choose the password first.
+    if request.url.hostname not in ("localhost", "127.0.0.1"):
+        raise ApiError(403, "local_only")
+    await choose_password(body.password)
+    return _session()
 
 
 @router.post("/logout", status_code=204)

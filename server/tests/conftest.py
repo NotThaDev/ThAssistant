@@ -23,6 +23,8 @@ async def test_db(monkeypatch):
     monkeypatch.setattr(settings, "llm_api_key", "env-key")
     monkeypatch.setattr(settings, "llm_model", "env-model")
     monkeypatch.setattr(settings, "weather_city", "Roma")  # the tests expect it, whatever .env says
+    monkeypatch.setattr(settings, "admin_password", "")  # a developer's values never matter
+    monkeypatch.setattr(settings, "password_hash", "")
 
     await db.init_db()
     yield schema
