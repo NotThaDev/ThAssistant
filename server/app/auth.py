@@ -1,5 +1,7 @@
+import asyncio
 import hashlib
 import hmac
+import os
 import time
 from collections import deque
 from urllib.parse import urlsplit
@@ -7,6 +9,7 @@ from urllib.parse import urlsplit
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Request
 
+from app import db
 from app.config import settings
 
 COOKIE = "tha_session"
@@ -15,6 +18,7 @@ MAX_FAILURES = 5
 FAILURE_WINDOW = 60  # seconds
 
 _failures: deque[float] = deque()  # one user, so the limit is global
+_SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 
 
 class ApiError(Exception):
@@ -37,12 +41,32 @@ def secret_key_ok() -> bool:
 
 def _digest() -> bytes:
     # Changing the password changes the digest, so every session ends.
-    return hmac.new(settings.secret_key.encode(), settings.admin_password.encode(), hashlib.sha256).digest()
+    return hmac.new(settings.secret_key.encode(), (settings.admin_password or settings.password_hash).encode(),
+                    hashlib.sha256).digest()
 
 
-def check_login(password: str) -> None:
-    if not settings.admin_password:
-        raise ApiError(503, "login_disabled")
+def hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    return f"{salt.hex()}${hashlib.scrypt(password.encode(), salt=salt, **_SCRYPT).hex()}"
+
+
+def _matches(password: str) -> bool:
+    if settings.admin_password:
+        return hmac.compare_digest(password.encode(), settings.admin_password.encode())
+    if not settings.password_hash:
+        return False
+    salt_hex, _, digest_hex = settings.password_hash.partition("$")
+    digest = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt_hex), **_SCRYPT)
+    return hmac.compare_digest(digest, bytes.fromhex(digest_hex))
+
+
+def setup_needed() -> bool:
+    return not settings.admin_password and not settings.password_hash
+
+
+async def check_login(password: str) -> None:
+    if setup_needed():
+        raise ApiError(409, "setup_needed")
     if fernet() is None:
         raise ApiError(503, "bad_secret_key")
     now = time.monotonic()
@@ -50,10 +74,21 @@ def check_login(password: str) -> None:
         _failures.popleft()
     if len(_failures) >= MAX_FAILURES:
         raise ApiError(429, "too_many_attempts")  # also with the right password
-    if not hmac.compare_digest(password.encode(), settings.admin_password.encode()):
-        _failures.append(now)
+    _failures.append(now)  # before the slow check: parallel attempts count too
+    if not await asyncio.to_thread(_matches, password):
         raise ApiError(401, "wrong_password")
     _failures.clear()
+
+
+async def choose_password(password: str) -> None:
+    if fernet() is None:
+        raise ApiError(503, "bad_secret_key")
+    if not setup_needed():
+        raise ApiError(409, "already_set")
+    value = await asyncio.to_thread(hash_password, password)
+    if not await db.add_password_hash(value):
+        raise ApiError(409, "already_set")
+    settings.password_hash = value
 
 
 def new_cookie_value() -> str:
@@ -63,7 +98,7 @@ def new_cookie_value() -> str:
 def require_session(request: Request) -> None:
     token = request.cookies.get(COOKIE)
     key = fernet()
-    if not token or key is None or not settings.admin_password:
+    if not token or key is None or (not settings.admin_password and not settings.password_hash):
         raise ApiError(401, "not_authenticated")
     try:
         payload = key.decrypt(token.encode(), ttl=TTL)  # the cookie is untrusted input

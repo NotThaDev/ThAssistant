@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
+import psycopg
 from cryptography.fernet import Fernet, InvalidToken
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
@@ -51,10 +52,22 @@ ALTER TABLE boards ADD COLUMN IF NOT EXISTS last_state jsonb;  -- last report an
 
 async def init_db() -> None:
     global _pool
+    try:  # one direct connection: the pool hides why a connection fails
+        async with await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=5):
+            pass
+    except psycopg.OperationalError as e:
+        if "password authentication failed" in str(e):
+            log.error(
+                "The database refuses the password: POSTGRES_PASSWORD was set or changed after the first start. "
+                "Put the old password back, or set the new one in the database with "
+                "`docker compose exec db psql -U tha -d tha -c '\\password'`."
+            )
+        raise
     _pool = AsyncConnectionPool(settings.database_url, open=False, min_size=1, max_size=5, timeout=5)
     await _pool.open()
     async with _pool.connection() as conn:
         await conn.execute(SCHEMA)
+    settings.password_hash = await get_setting("admin_password_hash") or ""
 
 
 async def close_db() -> None:
@@ -109,6 +122,16 @@ async def save_settings(values: dict[str, str | None]) -> None:
 
 async def set_setting(key: str, value: str) -> None:
     await save_settings({key: value})
+
+
+async def add_password_hash(value: str) -> bool:
+    # False when a password is already there: of two requests at once only one wins.
+    async with _pool.connection() as conn:
+        cur = await conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('admin_password_hash', %s) ON CONFLICT (key) DO NOTHING",
+            (value,),
+        )
+        return cur.rowcount == 1
 
 
 def _fernet() -> Fernet:

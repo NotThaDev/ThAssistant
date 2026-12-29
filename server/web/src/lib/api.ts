@@ -16,8 +16,10 @@ export class ApiFailure extends Error {
 export const MESSAGES: Record<string, string> = {
   wrong_password: 'Wrong password',
   too_many_attempts: 'Too many attempts, try again in a minute',
-  login_disabled: 'Sign-in is disabled. Set ADMIN_PASSWORD in server/.env and restart the server.',
-  bad_secret_key: 'SECRET_KEY is missing or not valid. Set it in server/.env (see .env.example) and restart the server.',
+  bad_secret_key: 'SECRET_KEY in server/.env is not valid. Correct it, or leave it empty, and restart the server.',
+  setup_needed: 'No password yet. Reload the page to choose one.',
+  already_set: 'A password is already set. Reload the page to sign in.',
+  local_only: 'The first password can be chosen only on the computer that runs the server, at http://localhost:8000.',
   db_unavailable: 'The database is not reachable.',
   city_search_unavailable: 'City search is not available right now.',
   invalid_input: 'Some fields are not valid.',
