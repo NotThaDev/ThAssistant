@@ -92,7 +92,7 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 - **Animations and improvements to Tha.** Three parts, which can be done one at a time:
   - **Face:** new expressions, smoother transitions, more movement of the eyes and the halo.
   - **Dashboards:** written: three transitions picked at random when a view opens, changes or closes. Still to try on the real board.
-  - **Conversation:** more natural and faster answers, more personality, better understanding of what the user says.
+  - **Conversation:** more natural and faster answers, more personality, better understanding of what the user says. Plan for the speed, which comes first: [answer-speed.md](plans/answer-speed.md).
   - **To decide first:** which animations, on a mock-up approved before writing firmware, and which conversation problems to fix, starting from real examples.
   - **Done when:** the animations are smooth on the real board without disturbing the audio, and the chosen examples get a better answer, with the answer time measured before and after.
 - **HTTPS for the web page.** Today the password and the session travel unencrypted, which is acceptable only because the page is open just on the computer that runs the server. Do this before opening the page to the home network.
