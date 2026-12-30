@@ -4,7 +4,7 @@ Goal: Tha starts to speak much sooner after the user stops, also on a small home
 
 First part of "Animations and improvements to Tha" in the [roadmap](../roadmap.md). Expressions and personality are separate parts, with their own plans.
 
-Status: to approve.
+Status: approved by the user on 30 December 2026.
 
 ## Where the time goes today
 
@@ -55,6 +55,7 @@ Proposed here:
 - **`faster-whisper` stays in the requirements**, because the voice detector (Silero) comes from it. Only the Whisper model goes away.
 - **The first piece of the voice becomes shorter.** Today a first sentence is cut at a comma only above 60 characters; it will be cut above 30. The user listens before the merge, because a cut can sound unnatural.
 - **Direct commands accept the endings that Parakeet confuses**, such as "mostre" and "mostro" for "mostra". "Dimmilo ora" asks for the time only when it is the whole sentence: inside a longer one, such as "se lo sai dimmilo ora", it means something else. The transcript itself is never changed.
+- **The setting "Language you speak" goes away** (chosen by the user). Parakeet takes no language, so the setting would do nothing.
 - **The 800 ms at the end of a question stay.** A shorter wait cuts people who think while they speak.
 
 Dropped, after measuring:
@@ -94,7 +95,7 @@ flowchart TB
 | `app/stt.py` | downloads the five files of the model from a fixed revision, checks their hashes, loads them and transcribes. The Whisper code, its prompt and the language guess go away. Empty speech still gives an empty text, and the lock stays |
 | `app/session.py` | no longer reads the spoken language, nor passes it to `transcribe` |
 | `app/intents.py` | one shared pattern for "mostra", used by all the show commands, with the confused endings; "dimmilo ora" as a whole sentence, outside `_TIME` |
-| `app/config.py`, `app/api.py`, `web/src/` | the setting "Language you speak", see "To decide" |
+| `app/config.py`, `app/api.py`, `web/src/` | the setting "Language you speak" is removed |
 | `tests/` | `test_speech.py`, the fake `transcribe` in `test_session.py`, `test_intents.py`, `test_api.py`, `test_base.py`, `settings-form.test.ts` |
 
 ## Errors
@@ -107,9 +108,9 @@ flowchart TB
 
 ## Tasks
 
-1. **The model, server side**: `download.py`, `stt.py`, `session.py`, the requirements and the setting as decided in `config.py` and `api.py`. Tests: a corrupt download is refused, speech in both languages, silence gives an empty text, a saved `speech_language` is ignored.
+1. **The model, server side**: `download.py`, `stt.py`, `session.py`, the requirements, and the setting removed from `config.py` and `api.py`. Tests: a corrupt download is refused, speech in both languages, silence gives an empty text, a saved `speech_language` is ignored.
 2. **`intents.py`**, with tests: the new endings are accepted, "se lo sai dimmilo ora" and other normal sentences do not become commands.
-3. **The setting in the web page**, as decided, with tests. The description of its section changes too.
+3. **The setting removed from the web page**, with tests. The description of its section changes too.
 4. **The first piece of the voice**, with tests, and samples before and after for the user to listen to.
 5. **Recordings again** on the final code, in Docker with 4 cores: at least 25 of 30 sentences, 20 of 20 commands with the new endings, median below 0.5 s. Recordings and script stay on the user's computer, outside the repository, and are deleted after the merge.
 6. **On the board**: 10 questions, in Italian and English. Write the times here.
@@ -118,10 +119,6 @@ flowchart TB
 Tests, Docker build and a browser check of the Settings page close the work.
 
 **When Tha moves to the Ryzen**, repeat tasks 5 and 6 there. If the voice makes the user wait, or leaves gaps between sentences, a lighter voice is the next step.
-
-## To decide
-
-**The setting "Language you speak".** Parakeet takes no language, so the setting would do nothing. Proposal: remove it from the page and from the server. The alternative is to keep Whisper only for a fixed language, with its 2 seconds and its memory.
 
 ## Out of scope
 
