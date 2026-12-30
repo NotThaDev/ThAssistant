@@ -12,6 +12,7 @@ from app.providers import first_day
 log = logging.getLogger(__name__)
 
 _pool: AsyncConnectionPool | None = None
+ENCRYPTED = {"llm_api_key", "computer_tls_key"}  # stored encrypted with SECRET_KEY
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (
@@ -106,7 +107,7 @@ async def get_settings(keys: list[str]) -> dict[str, str | None]:
         ).fetchall()
     values: dict[str, str | None] = dict.fromkeys(keys)
     for key, value in rows:
-        values[key] = _decrypt(value) if key == "llm_api_key" else value
+        values[key] = _decrypt(key, value) if key in ENCRYPTED else value
     return values
 
 
@@ -121,7 +122,7 @@ async def save_settings(values: dict[str, str | None]) -> None:
                 if value is None:
                     await cur.execute("DELETE FROM settings WHERE key = %s", (key,))
                     continue
-                if key == "llm_api_key":
+                if key in ENCRYPTED:
                     value = _fernet().encrypt(value.encode()).decode()
                 await cur.execute(
                     "INSERT INTO settings (key, value) VALUES (%s, %s) "
@@ -150,11 +151,11 @@ def _fernet() -> Fernet:
     return Fernet(settings.secret_key.encode())
 
 
-def _decrypt(token: str) -> str:
+def _decrypt(key: str, token: str) -> str:
     try:
         return _fernet().decrypt(token.encode()).decode()
     except (ValueError, InvalidToken):  # ValueError: SECRET_KEY unset or invalid
-        log.warning("llm_api_key cannot be decrypted: SECRET_KEY missing or changed")
+        log.warning("%s cannot be decrypted: SECRET_KEY missing or changed", key)
         return ""  # "" means stored but unreadable; None means not stored
 
 

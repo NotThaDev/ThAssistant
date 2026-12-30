@@ -38,6 +38,8 @@ services:
       - "127.0.0.1:8000:8000"
       # Open on the home network on purpose: answers only to boards, with their token.
       - "8001:8001"
+      # Encrypted (TLS), for the paired computers only.
+      - "8002:8002"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
