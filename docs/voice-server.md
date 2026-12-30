@@ -16,7 +16,7 @@ sequenceDiagram
     D->>S: listen start, then audio every 60 ms
     Note over S: 0.8 s of silence: the question is over
     S->>D: emotion "thinking"
-    Note over S: Whisper: audio to text
+    Note over S: Parakeet: audio to text
     S->>L: question, recent messages, tools
     L-->>S: call get_weather
     S->>D: show_dashboard("meteo", data)
@@ -27,9 +27,9 @@ sequenceDiagram
 ```
 
 1. **Listening.** Audio arrives as Opus packets. A voice detector (Silero) notices when the user starts and stops speaking. The limit is 30 seconds per question. After 10 seconds without a question, counted from the end of the answer, the server closes the conversation, and the board waits for the wake word again. A noise without words does not restart the 10 seconds.
-2. **Speech to text.** Whisper gets only the parts with speech, because on silence it invents sentences. It understands English and Italian. **Settings → Language you speak** chooses one of them, or "Automatic", which guesses it for each sentence. This is separate from the language Tha answers in. In Italian, Whisper also gets a short list of usual commands as a hint.
+2. **Speech to text.** Parakeet gets only the parts with speech, and writes down what was said. It recognizes the language by itself, separately from the language Tha answers in, and cannot be told which one to expect.
 3. **Thinking.** Simple commands are answered without the model. Weather: any question about the weather, in Italian or English (e.g. "che tempo fa", "meteo", "piove", "will it rain", "quanti gradi ci sono"), for one day up to 14 days from now ("domani", "venerdì", "il 30", "on the 30th"), in any city (the city after "a", "in", "per", "for"; without one, the saved city). Time and sleep ("go to sleep", "vai a dormire", "buonanotte") match inside a sentence of up to 6 extra words, so "senti, che ore sono?" works, but "go to sleep and wake me at seven" goes to the model. Timers are set and cancelled when the whole sentence is about that, with a length in digits or words ("metti un timer di un'ora e mezza", "set a 5 minute timer", "ferma il timer"). Volume and brightness are set to a value ("volume al 50", "maximum brightness") or moved by 10 points ("alza il volume", "turn down the brightness"), with the whole sentence; moving down stops at 10, so Tha can still be heard and seen. Faces ("make a happy face" / "fai la faccia felice": happy, sad, surprised, angry, neutral) must be the whole sentence. An optional "thavis", "jarvis" or "tha" can come first. If the sentence is not a command and starts with one word and a stop, the rest is tried alone: it is often the wake word misheard ("Degis. Luminosità all'80%"). A dashboard asked for by name ("meteo dashboard", "mostra l'orologio", "show me the timer") or closed ("chiudi il meteo", "close the dashboard") must be the whole sentence too. Anything else goes to the model: it receives the question, up to 6 recent messages and the list of tools. It can call tools, then answers. At most three requests per question, 10 seconds each, no retries.
-4. **Speaking.** The answer is spoken one sentence at a time, so the first words play while the rest is being prepared. Packets are sent in real time, because the board can queue only 20.
+4. **Speaking.** The answer is spoken one sentence at a time, so the first words play while the rest is being prepared. A first sentence of more than 30 characters is cut at a comma, so that the voice starts sooner. Packets are sent in real time, because the board can queue only 20.
 
 If the user interrupts, the board sends `abort`: the server drops the answer and always replies `tts stop`, otherwise the board would stay in the speaking state.
 
@@ -43,7 +43,8 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 | `session.py` | One connected board: the flow above, interruptions, errors |
 | `live.py` | What the boards reported and the commands waiting for them, in memory |
 | `audio.py` | Opus, resampling, end of the question |
-| `stt.py`, `tts.py` | Whisper and Kokoro |
+| `stt.py`, `tts.py` | Parakeet and Kokoro |
+| `download.py` | Downloads the speech models and checks their hashes |
 | `llm.py` | Requests to the model and the tool loop |
 | `mcp.py` | Asks the board for its tools and calls them |
 | `intents.py`, `durations.py` | Questions answered without the model, lengths of time in words |
@@ -194,6 +195,6 @@ cd web && npm ci && npm test && npm run build
 ## Current limits
 
 - Traffic between board and server is not encrypted: someone already on the home network could read the voice and the token.
-- Whisper (`large-v3-turbo`) can still mishear a word: in the last test, 25 of 30 Italian sentences said to the board were written down perfectly, and all 20 commands were recognized. It takes about 2 seconds for a short question and 1.7 GB of memory. Measurements: [italian-speech.md](plans/italian-speech.md).
-- With Italian chosen as the language you speak, English is written down badly, and the other way round.
+- Parakeet can mishear a word, often the last vowel ("mostre il timer"): the direct commands accept the endings seen so far. In the last test, on 30 real Italian recordings, 25 sentences were written down perfectly and all 20 commands were recognized. A short question takes about 0.2 seconds with 4 cores of a recent Mac, and the model about 1.1 GB of memory. Measurements: [answer-speed.md](plans/answer-speed.md).
+- Parakeet knows 25 languages, so it can take a short or unclear sentence for another one.
 - Tha remembers recent messages, not everything ever said.

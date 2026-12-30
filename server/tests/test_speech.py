@@ -6,6 +6,7 @@ import pytest
 
 from app import stt, tts
 from app.audio import EndOfUtterance, resample
+from app.download import fetch
 
 ITALIAN = "Ciao, mi chiamo Tha. Che tempo fa oggi?"
 ENGLISH = "Hi, I'm Tha. It is fourteen degrees and clear outside."
@@ -62,22 +63,15 @@ async def test_end_of_utterance_and_transcript_after_kokoro_speech():
 async def test_kokoro_speech_is_detected_and_transcribed(language, sentence, words):
     audio = await _speech(sentence, language)
 
-    assert stt._detect_language(audio) == language
     text = (await stt.transcribe(audio)).lower()
     for word in words:
         assert word in text, text
 
 
-async def test_a_fixed_language_is_not_guessed(monkeypatch):
-    monkeypatch.setattr(stt, "_detect_language", lambda audio: pytest.fail("guessed the language"))
-    text = (await stt.transcribe(await _speech(ITALIAN, "it"), "it")).lower()
-    assert "che tempo fa" in text, text
-
-
-async def test_speech_longer_than_the_short_window_is_not_cut():
+async def test_long_speech_is_not_cut():
     speech = (await _speech("What time is it?", "en"))[: -int(1.5 * 16000)]
     audio = np.concatenate([speech] * (int(24 * 16000 / len(speech)) + 1) + [(await _speech("Turn on the lights.", "en"))])[-29 * 16000:]
-    assert "lights" in (await stt.transcribe(audio, "en")).lower()
+    assert "lights" in (await stt.transcribe(audio)).lower()
 
 
 async def test_transcribe_silence_returns_empty_string():
@@ -85,21 +79,10 @@ async def test_transcribe_silence_returns_empty_string():
 
 
 async def test_long_silence_around_and_between_speech_adds_no_words():
-    # Two different sentences: Whisper writes an identical one only once.
     first, second = await _speech("What time is it?", "en"), await _speech("Turn the volume down.", "en")
     silence = np.zeros(6 * 16000, dtype=np.float32)
     text = (await stt.transcribe(np.concatenate([silence, first, silence, second, silence]))).lower()
     assert "what time is it" in text and "turn the volume down" in text and len(text.split()) == 8, text
-
-
-async def test_language_detection_and_transcription_share_one_encoder_pass(monkeypatch):
-    passes = []
-    encode = stt.WhisperModel.encode
-    monkeypatch.setattr(stt.WhisperModel, "encode", lambda self, f: passes.append(1) or encode(self, f))
-    for sentence, language in ((ENGLISH, "en"), (ITALIAN, "it")):
-        passes.clear()
-        assert await stt.transcribe(await _speech(sentence, language))
-        assert len(passes) == 1
 
 
 def test_split_sentences_cuts_only_a_long_first_sentence_at_a_comma():
@@ -108,6 +91,10 @@ def test_split_sentences_cuts_only_a_long_first_sentence_at_a_comma():
         "The weather in town is clear,", "with a temperature around 15 degrees, and no rain.", long,
     ]
     assert tts.split_sentences("Hi, how are you?") == ["Hi, how are you?"]
+    # 43 characters: a long first piece, cut after the comma that follows 25 characters.
+    assert tts.split_sentences("Certo, ci penso io adesso, dammi un attimo.") == [
+        "Certo, ci penso io adesso,", "dammi un attimo.",
+    ]
 
 
 def test_split_sentences_keeps_decimals_together():
@@ -124,9 +111,9 @@ def test_corrupt_download_is_rejected(tmp_path):
     dest = tmp_path / "model.bin"
 
     with pytest.raises(RuntimeError, match="SHA-256"):
-        tts._download(source.as_uri(), dest, hashlib.sha256(b"whole model").hexdigest())
+        fetch(source.as_uri(), dest, hashlib.sha256(b"whole model").hexdigest())
     assert not dest.exists()
     assert not (tmp_path / "model.bin.part").exists()
 
-    tts._download(source.as_uri(), dest, hashlib.sha256(b"truncated model").hexdigest())
+    fetch(source.as_uri(), dest, hashlib.sha256(b"truncated model").hexdigest())
     assert dest.read_bytes() == b"truncated model"

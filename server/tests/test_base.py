@@ -2,7 +2,7 @@ from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 
 from app import db
-from app.config import get_language, get_llm_config, get_speech_language, settings
+from app.config import get_language, get_llm_config, settings
 from app.main import app
 
 
@@ -111,17 +111,9 @@ async def test_unknown_language_falls_back_to_english(test_db):
     assert await get_language() == "en"
 
 
-async def test_speech_language_is_auto_unless_a_known_one_is_saved(test_db):
-    assert await get_speech_language() == "auto"
-    for saved, used in (("it", "it"), ("en", "en"), ("fr", "auto")):
-        await db.set_setting("speech_language", saved)
-        assert await get_speech_language() == used
-
-
 async def test_database_failure_falls_back_to_english(monkeypatch):
     async def broken(key):
         raise ConnectionError("db down")
 
     monkeypatch.setattr(db, "get_setting", broken)
     assert await get_language() == "en"
-    assert await get_speech_language() == "auto"

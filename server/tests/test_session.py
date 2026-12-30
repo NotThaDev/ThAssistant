@@ -48,10 +48,8 @@ class Fakes:
         self.tool = None
         self.tool_result = None
         self.seconds = SENTENCE
-        self.heard_in = None
 
-    async def transcribe(self, audio, language):
-        self.heard_in = language
+    async def transcribe(self, audio):
         return self.text
 
     async def synthesize(self, sentence, language):
@@ -366,17 +364,6 @@ async def test_alert_and_speech_follow_the_language_setting(url, fakes):
     assert alert["message"] == TEXTS["it"]["rate_limited"]
     await c.until("tts", "stop")
     assert c.sentences()[0].startswith("Ho raggiunto il limite")
-    await c.ws.close()
-
-
-async def test_speech_language_does_not_change_the_voice_language(url, fakes):
-    fakes.llm_error = llm.RateLimited()
-    c = await connect(url)
-    await db.set_setting("speech_language", "it")
-    await c.listen()
-    await c.say()
-    assert (await c.until("alert"))["message"] == TEXTS["en"]["rate_limited"]
-    assert fakes.heard_in == "it"
     await c.ws.close()
 
 
@@ -933,7 +920,7 @@ async def test_text_while_speaking_cuts_and_waits_for_listen_start(url, fakes, r
 async def test_text_while_thinking_replaces_the_turn(url, fakes, registered, monkeypatch):
     gate = asyncio.Event()
 
-    async def slow(audio, language):
+    async def slow(audio):
         await gate.wait()
         return "primo"
 
