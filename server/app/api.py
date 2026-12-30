@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
-from app import board_status, boards, db, firmware, live, updates, weather
+from app import board_status, boards, computers, db, firmware, live, updates, weather
 from app.auth import (
     COOKIE, TTL, ApiError, check_login, choose_password, new_cookie_value, require_session, secret_key_ok, setup_needed,
 )
@@ -101,6 +101,28 @@ class MessageIn(BaseModel):
         if not 1 <= len(text) <= 500:
             raise ValueError("length")
         return text
+
+
+class ComputerIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    name: str | None = None
+    is_default: Literal[True] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, name: str | None) -> str | None:
+        if name is None:
+            return None
+        name = name.strip()
+        if computers.clean_name(name) != name:  # empty, too long or with other characters
+            raise ValueError("name")
+        return name
+
+    @model_validator(mode="after")
+    def _one_field(self):
+        if self.name is None and self.is_default is None:
+            raise ValueError("no change")
+        return self
 
 
 def _invalid(fields: list[str]) -> ApiError:
@@ -392,6 +414,43 @@ async def _reachable(device_id: str) -> None:
         raise ApiError(404, "not_found")
     if board["token_hash"] is None or not live.online(device_id):
         raise ApiError(409, "board_offline")
+
+
+@router.get("/computers")
+async def list_computers() -> dict:
+    return {
+        "available": bool(computers.certificate),  # False: SECRET_KEY is not set, nobody can pair
+        "computers": [
+            {
+                "id": c["id"],
+                "name": c["name"],
+                "is_default": c["is_default"],
+                "online": computers.online(c["id"]),
+                "last_seen": c["last_seen"],
+            }
+            for c in await db.list_computers()
+        ],
+    }
+
+
+@router.patch("/computers/{computer_id}", status_code=204)
+async def update_computer(computer_id: str, body: ComputerIn) -> Response:
+    if body.name is not None:
+        result = await db.rename_computer(computer_id, body.name)
+        if result == "missing":
+            raise ApiError(404, "not_found")
+        if result == "taken":
+            raise ApiError(409, "name_taken")
+    if body.is_default and not await db.set_default_computer(computer_id):
+        raise ApiError(404, "not_found")
+    return Response(status_code=204)
+
+
+@router.delete("/computers/{computer_id}", status_code=204)
+async def remove_computer(computer_id: str) -> Response:
+    if not await computers.remove(computer_id):
+        raise ApiError(404, "not_found")
+    return Response(status_code=204)
 
 
 @router.post("/boards/{device_id}/command", status_code=204)
