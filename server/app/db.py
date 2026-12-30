@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS boards (
     last_seen timestamptz
 );
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS last_state jsonb;  -- last report and last 5 minutes, overwritten
+ALTER TABLE boards ADD COLUMN IF NOT EXISTS updating boolean NOT NULL DEFAULT false;
 """
 
 
@@ -311,7 +312,7 @@ async def save_board(device_id: str, client_id: str) -> None:
         await conn.execute(
             "INSERT INTO boards (device_id, client_id) VALUES (%s, %s) "
             "ON CONFLICT (device_id) DO UPDATE SET client_id = EXCLUDED.client_id, token_hash = NULL, "
-            "created_at = now(), last_seen = NULL, last_state = NULL",
+            "created_at = now(), last_seen = NULL, last_state = NULL, updating = false",
             (device_id, client_id),
         )
 
@@ -350,6 +351,17 @@ async def get_state(device_id: str) -> dict | None:
 async def save_state(device_id: str, state: dict) -> None:
     async with _pool.connection() as conn:
         await conn.execute("UPDATE boards SET last_state = %s WHERE device_id = %s", (Jsonb(state), device_id))
+
+
+async def set_updating(device_id: str, updating: bool) -> None:
+    async with _pool.connection() as conn:
+        await conn.execute("UPDATE boards SET updating = %s WHERE device_id = %s", (updating, device_id))
+
+
+async def updating_ids() -> list[str]:
+    async with _pool.connection() as conn:
+        rows = await (await conn.execute("SELECT device_id FROM boards WHERE updating")).fetchall()
+    return [row[0] for row in rows]
 
 
 async def list_boards() -> list[dict]:

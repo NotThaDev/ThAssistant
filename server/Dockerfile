@@ -8,6 +8,13 @@ RUN npm ci
 COPY web .
 RUN npm test && npm run build
 
+FROM python:3.13-slim AS firmware
+
+WORKDIR /firmware
+
+COPY firmware .
+RUN python fetch.py
+
 FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 HF_HOME=/models/hf
@@ -23,6 +30,7 @@ COPY app app
 COPY client client
 COPY tests tests
 COPY --from=web /web/dist web
+COPY --from=firmware /firmware firmware
 COPY pytest.ini .
 
 USER tha

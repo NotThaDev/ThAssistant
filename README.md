@@ -173,6 +173,8 @@ cd firmware
 
 Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The wake word is "Thavis", said like "Davis".
 
+Later updates need no cable, once a firmware is published: [Update over Wi-Fi](docs/firmware.md#update-over-wi-fi).
+
 ## Roadmap
 
 - [x] **1. Voice server**: speech to text, LLM, text to speech, PostgreSQL and the PC test client

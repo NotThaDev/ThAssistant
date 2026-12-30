@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { FirmwareCard } from '@/components/firmware-card';
 import { Live, MessageText } from '@/components/message';
 import { BoardSkeleton, Loading } from '@/components/skeletons';
 import { TurnView } from '@/components/turn';
@@ -174,7 +175,8 @@ export function BoardPage() {
   }
 
   const selected = boards?.find((b) => b.id === picked) ?? boards?.[0] ?? null;
-  const live = selected?.live ?? null;
+  const updating = selected?.update.stage != null;
+  const live = updating ? null : (selected?.live ?? null); // during an update the board counts as not connected
 
   return (
     <>
@@ -220,7 +222,11 @@ export function BoardPage() {
             <Tile label="Firmware">{live ? live.firmware || '—' : '—'}</Tile>
             <Tile label="Timer">{timerText(live)}</Tile>
           </dl>
-          {!live && <p className="text-muted-foreground">The board is not connected, so its controls are off.</p>}
+          {!live && (
+            <p className="text-muted-foreground">
+              {updating ? 'The board is updating, so its controls are off.' : 'The board is not connected, so its controls are off.'}
+            </p>
+          )}
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
@@ -291,6 +297,8 @@ export function BoardPage() {
               </CardContent>
             </Card>
           </div>
+
+          <FirmwareCard key={selected.id} board={selected} onChanged={() => restartRef.current()} />
 
           <div className={cn('grid items-start gap-4', turn && 'xl:grid-cols-2')}>
             <Card>

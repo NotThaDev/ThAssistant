@@ -43,6 +43,8 @@ services:
     volumes:
       - models:/models
       - secrets:/secrets:ro
+      # The firmware built here with install.sh --local, if any: it wins over the published one.
+      - ./firmware/local:/srv/firmware/local:ro
     depends_on:
       setup:
         condition: service_completed_successfully

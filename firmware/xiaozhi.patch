@@ -156,6 +156,45 @@ index aff9540..fd925e7 100644
      auto& theme_manager = LvglThemeManager::GetInstance();
      auto light_theme = theme_manager.GetTheme("light");
      auto dark_theme = theme_manager.GetTheme("dark");
+diff --git a/main/boards/common/wifi_board.cc b/main/boards/common/wifi_board.cc
+index d7fa51d..cb34be1 100644
+--- a/main/boards/common/wifi_board.cc
++++ b/main/boards/common/wifi_board.cc
+@@ -5,6 +5,7 @@
+ #include "application.h"
+ #include "system_info.h"
+ #include "settings.h"
++#include "ota.h"
+ #include "assets/lang_config.h"
+ 
+ #include <freertos/FreeRTOS.h>
+@@ -101,13 +102,14 @@ void WifiBoard::TryWifiConnect() {
+     auto& ssid_manager = SsidManager::GetInstance();
+     bool have_ssid = !ssid_manager.GetSsidList().empty();
+ 
+-    if (have_ssid) {
++    // Tha: with no server address the board would retry forever, so it asks for one
++    if (have_ssid && !Ota().GetCheckVersionUrl().empty()) {
+         // Start connection attempt with timeout
+         ESP_LOGI(TAG, "Starting WiFi connection attempt");
+         esp_timer_start_once(connect_timer_, CONNECT_TIMEOUT_SEC * 1000000ULL);
+         WifiManager::GetInstance().StartStation();
+     } else {
+-        // No SSID configured, enter config mode
++        // No SSID or no server address configured, enter config mode
+         // Wait for the board version to be shown
+         vTaskDelay(pdMS_TO_TICKS(1500));
+         StartWifiConfigMode();
+@@ -182,6 +184,9 @@ void WifiBoard::StartWifiConfigMode() {
+         hint += wifi_manager.GetApSsid();
+         hint += Lang::Strings::ACCESS_VIA_BROWSER;
+         hint += wifi_manager.GetApWebUrl();
++        if (Ota().GetCheckVersionUrl().empty()) {
++            hint += "\nThen set the Custom OTA URL";
++        }
+ 
+         Application::GetInstance().Alert(Lang::Strings::WIFI_CONFIG_MODE, hint.c_str(), "gear", Lang::Sounds::OGG_WIFICONFIG);
+     });
 diff --git a/main/display/lcd_display.cc b/main/display/lcd_display.cc
 index 7be9bad..be4522a 100644
 --- a/main/display/lcd_display.cc
@@ -169,6 +208,24 @@ index 7be9bad..be4522a 100644
          .trans_size = 0,
          .hres = static_cast<uint32_t>(width_),
          .vres = static_cast<uint32_t>(height_),
+diff --git a/main/ota.cc b/main/ota.cc
+index bb08982..2125d43 100644
+--- a/main/ota.cc
++++ b/main/ota.cc
+@@ -100,6 +100,13 @@ std::string Ota::GetCheckVersionUrl() {
+     if (url.empty()) {
+         url = CONFIG_OTA_URL;
+     }
++    // Tha: the published firmware has no address, so the board uses the one saved before the update
++    if (url.empty()) {
++        url = settings.GetString("server_url");
++        if (!IsValidUrl(url)) {
++            url.clear();
++        }
++    }
+     return url;
+ }
+ 
 diff --git a/scripts/build.py b/scripts/build.py
 index 85a1d36..35f2e90 100755
 --- a/scripts/build.py
