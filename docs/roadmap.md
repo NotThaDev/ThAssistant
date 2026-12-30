@@ -85,6 +85,8 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
     - macOS first, then Windows and Linux; voice commands first, then the dashboards
     - with more than one PC, one is the default, chosen in the web page, and the others are called by name
     - no admin rights: temperatures that need them are not shown
+    - the pairing code is on the board, and the connection with the PC is encrypted
+    - play, pause, next and previous work for every app that plays, also videos in the browser
   - **Plan:** [computer-control.md](plans/computer-control.md), for the voice commands on macOS.
   - **Already known:** the server runs in Docker and cannot control the computer around it. The program on the PC must accept commands only from Tha's server and run only actions from a fixed list, never free commands written by the language model.
   - **Done when:** on a real PC for each system, every action works by voice, the risky ones wait for the confirmation, the dashboards show the new state, and an action outside the list is refused.
