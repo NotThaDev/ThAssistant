@@ -82,7 +82,10 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
     - the state shows load and temperature of CPU and GPU, memory, disk and battery, but only the values that the PC lets a program read: a MacBook, for example, may show no temperatures
     - when something is playing on the PC, the other views show its picture and moving sound bars in a small black pill next to the battery, similar to macOS
     - the dashboards are only to look at: commands are by voice, not by touch
-  - **To decide first:** how Tha chooses the PC if more than one is connected, and how to read the temperatures on each system without asking for more permissions than needed.
+    - macOS first, then Windows and Linux; voice commands first, then the dashboards
+    - with more than one PC, one is the default, chosen in the web page, and the others are called by name
+    - no admin rights: temperatures that need them are not shown
+  - **Plan:** [computer-control.md](plans/computer-control.md), for the voice commands on macOS.
   - **Already known:** the server runs in Docker and cannot control the computer around it. The program on the PC must accept commands only from Tha's server and run only actions from a fixed list, never free commands written by the language model.
   - **Done when:** on a real PC for each system, every action works by voice, the risky ones wait for the confirmation, the dashboards show the new state, and an action outside the list is refused.
 - **Choose the apps in the dashboards from the web page.** The user picks which apps the computer dashboards show, and can add, edit, reorder and remove them without a new firmware. Builds on "Control the computer".
