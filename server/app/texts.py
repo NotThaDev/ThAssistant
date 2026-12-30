@@ -11,6 +11,7 @@ TEXTS = {
             "For a timer, convert the time to seconds and call the timer tool. If a tool answers with an error, tell the user. "
             "Questions about energy, power, watts or battery are about the board: show the dashboard 'stato'. "
             "Questions about AI usage, tokens or money spent: show the dashboard 'consumi'. "
+            "For a computer, an app or what is playing call control_computer, and never say it was done without the tool. "
             "Never say you did something without calling the tool."
         ),
         "fallback": "Sorry, I didn't catch that. Can you repeat?",
@@ -70,6 +71,23 @@ TEXTS = {
         "usage_cent_one": "1 cent",
         "usage_cent_many": "{n} cents",
         "usage_dollars": "{d} dollars",
+        "ask_close_app": "close {app} on {computer}",
+        "ask_suspend": "suspend {computer}",
+        "ask_restart": "restart {computer}",
+        "ask_shut_down": "shut down {computer}",
+        "ask_join": " and ",
+        "ask_end": "Say yes or no.",
+        "cancelled": "Ok, I won't.",
+        "done_close_app": "I closed {app}.",
+        "done_suspend": "I'm suspending {computer}.",
+        "done_restart": "I asked {computer} to restart.",
+        "done_shut_down": "I asked {computer} to shut down.",
+        "computer_offline": "{computer} is not connected.",
+        "computer_timeout": "{computer} is not answering.",
+        "app_not_open": "{app} is not open.",
+        "app_not_found": "I can't find {app} on {computer}.",
+        "nothing_playing": "Nothing is playing on {computer}.",
+        "no_permission": "{computer} did not give me the permission. Check the privacy settings.",
     },
     "it": {
         "system_prompt": (
@@ -81,6 +99,7 @@ TEXTS = {
             "Per un timer, converti il tempo in secondi e chiama lo strumento del timer. Se uno strumento risponde con un errore, dillo all'utente. "
             "Le domande su energia, corrente, watt o batteria riguardano la scheda: mostra la dashboard 'stato'. "
             "Per l'uso dell'AI, i token o i soldi spesi mostra la dashboard 'consumi'. "
+            "Per un computer, un'app o ciò che è in riproduzione chiama control_computer, e non dire mai che è fatto senza lo strumento. "
             "Non dire mai di aver fatto qualcosa senza aver chiamato lo strumento. "
             "Anche se l'utente ti parla in un'altra lingua, rispondi sempre in italiano."
         ),
@@ -141,5 +160,22 @@ TEXTS = {
         "usage_cent_one": "1 centesimo",
         "usage_cent_many": "{n} centesimi",
         "usage_dollars": "{d} dollari",
+        "ask_close_app": "chiudo {app} su {computer}",
+        "ask_suspend": "sospendo {computer}",
+        "ask_restart": "riavvio {computer}",
+        "ask_shut_down": "spengo {computer}",
+        "ask_join": " e ",
+        "ask_end": "Dimmi sì o no.",
+        "cancelled": "Va bene, non lo faccio.",
+        "done_close_app": "Ho chiuso {app}.",
+        "done_suspend": "Sospendo {computer}.",
+        "done_restart": "Ho chiesto a {computer} di riavviarsi.",
+        "done_shut_down": "Ho chiesto a {computer} di spegnersi.",
+        "computer_offline": "{computer} non è collegato.",
+        "computer_timeout": "{computer} non risponde.",
+        "app_not_open": "{app} non è aperto.",
+        "app_not_found": "Non trovo {app} su {computer}.",
+        "nothing_playing": "Su {computer} non c'è niente in riproduzione.",
+        "no_permission": "{computer} non mi ha dato il permesso. Controlla le impostazioni della privacy.",
     },
 }

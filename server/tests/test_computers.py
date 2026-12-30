@@ -391,3 +391,15 @@ async def test_answers_are_cleaned(test_db, link_url):
     await reply(ws, {"ok": False, "error": "boom"})
     assert await task == {"ok": False, "error": "failed"}
     await ws.close()
+
+
+def test_tool_lists_actions_and_names():
+    definition = computers.tool(["MacBook", "Studio"])
+    assert definition["type"] == "function"
+    function = definition["function"]
+    assert function["name"] == "control_computer"
+    properties = function["parameters"]["properties"]
+    assert properties["action"]["enum"] == sorted(computers.ACTIONS)
+    assert properties["computer"]["enum"] == ["MacBook", "Studio"]
+    assert properties["level"]["type"] == "integer" and properties["level"]["maximum"] == 100
+    assert function["parameters"]["required"] == ["action"]

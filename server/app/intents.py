@@ -239,7 +239,33 @@ def _weather(sentence: str, today: date) -> Intent | None:
     return Intent("weather", city=" ".join(rest[1:]) or None, day=day)
 
 
-def match(text: str, today: date | None = None) -> Intent | None:
+_COMPUTER_WORDS = {"computer", "computers", "pc", "mac", "macbook", "imac", "laptop", "portatile"}
+_YES = {"sì", "si", "sì grazie", "sì certo", "certo", "conferma", "confermo", "sì confermo", "procedi", "vai", "ok",
+        "va bene", "yes", "yeah", "yep", "yes please", "sure", "confirm", "go ahead", "do it"}
+_NO = {"no", "no grazie", "annulla", "lascia stare", "lascia perdere", "non farlo", "fermo", "stop", "cancel",
+       "never mind", "don't", "do not"}
+
+
+def answer(text: str) -> bool | None:
+    """A whole sentence that answers a question: True for yes, False for no, None for anything else."""
+    sentence = normalize(text)
+    if sentence in _YES:
+        return True
+    if sentence in _NO:
+        return False
+    return None
+
+
+def _names_computer(sentence: str, computers) -> bool:
+    padded = f" {sentence} "  # whole words only
+    if _COMPUTER_WORDS & set(sentence.split()):
+        return True
+    return any(name and f" {name} " in padded for name in (normalize(c) for c in computers))
+
+
+def match(text: str, today: date | None = None, computers=()) -> Intent | None:
+    if computers and _names_computer(normalize(text), computers):
+        return None  # "good night, shut down the studio": the model answers
     if intent := _match(normalize(text), today):
         return intent
     first = _FIRST_WORD.match(text)

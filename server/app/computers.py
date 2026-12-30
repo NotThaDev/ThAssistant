@@ -338,3 +338,29 @@ async def invalid_input(request, exc: RequestValidationError) -> JSONResponse:
 @computer_app.exception_handler(psycopg.Error)
 async def db_error(request, exc: psycopg.Error) -> JSONResponse:
     return JSONResponse({"error": "db_unavailable"}, status_code=503)
+
+
+def tool(names: list[str]) -> dict:
+    """The OpenAI function the model sees, with the names of the paired computers."""
+    return {
+        "type": "function",
+        "function": {
+            "name": "control_computer",
+            "description": (
+                "Controls the user's computer: apps, its volume, what is playing (music, videos, also in the browser), "
+                "lock, suspend, restart, shut down. Use it only when the user talks about a computer, an app or what is playing; "
+                "volume, brightness and sleep without a computer are about Tha itself. "
+                "The server itself asks the user to confirm risky actions, so call the tool at once and do not ask."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": sorted(ACTIONS), "description": "What to do."},
+                    "app": {"type": "string", "description": "Name of the app, only for open_app and close_app."},
+                    "level": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Volume, only for volume_set."},
+                    "computer": {"type": "string", "enum": names, "description": "Computer to use; leave out for the default one."},
+                },
+                "required": ["action"],
+            },
+        },
+    }

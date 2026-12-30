@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app import board_status, db, durations, intents, live, llm, providers, stt, tts, usage, weather
+from app import board_status, computers, db, durations, intents, live, llm, providers, stt, tts, usage, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
 from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
 from app.mcp import McpClient
@@ -31,6 +31,10 @@ HISTORY_LIMIT = 6  # messages sent to the model: enough for the follow-up questi
 MODEL_ERRORS = (llm.GenericError, llm.RejectedKey, llm.RateLimited, llm.Unreachable)
 # Kept in memory per device, so a new connection still shows the last model failure until one answer works.
 LAST_MODEL_ERROR: dict[str, llm.LLMError] = {}
+CONFIRM_SECONDS = 20  # a risky action waits this long for a yes or no, from the end of its question
+LAST_ACTIONS = ("suspend", "restart", "shut_down")  # they cut off the others, so they run last
+ERROR_TEXTS = {"offline": "computer_offline", "timeout": "computer_timeout", "app_not_open": "app_not_open",
+               "app_not_found": "app_not_found", "nothing_playing": "nothing_playing", "no_permission": "no_permission"}
 
 
 class Session:
@@ -56,6 +60,7 @@ class Session:
         self.tts_open = False
         self.stops = 0
         self.turn: dict = {}
+        self.pending: tuple[list[dict], float] | None = None  # risky actions asked, and when the question ended
 
     # --- sending
 
@@ -192,6 +197,7 @@ class Session:
             async with self.turn_lock:
                 stops = self.stops
                 await self._cancel_pipeline()
+                self.pending = None  # after the cancel: the question may end meanwhile. BOOT and the wake word look the same
                 if self.stops == stops:  # exactly one `tts stop` per abort
                     await self._stop_tts()
         else:
@@ -296,18 +302,26 @@ class Session:
 
     async def _answer(self, audio=None, text=None) -> None:
         self.language = await get_language()
-        if text is None:
+        if self.pending and self.pending[1] <= time.monotonic():
+            self.pending = None  # too late to answer the question
+        from_voice = text is None
+        if from_voice:
             started = time.monotonic()
             text = await stt.transcribe(audio)
             self.turn["stt"] = time.monotonic() - started
-        if not text:
+        if not text:  # a noise: a pending question stays
             await self.send_json({"type": "llm", "emotion": "neutral"})
             if self.mode != "manual":
                 since = self.listen_since
                 self.listen()  # the board is still listening and will not ask again
                 self.listen_since = since  # a noise is not a question: it must not keep the conversation open
             return
-        intent = intents.match(text)
+        pending, self.pending = self.pending, None  # any words end the question, a written text never confirms
+        if pending and from_voice and (answer := intents.answer(text)) is not None:
+            await self._confirm(pending[0], answer, text)
+            return
+        self.turn["computers"] = await db.list_computers()
+        intent = intents.match(text, computers=[c["name"] for c in self.turn["computers"]])
         if intent:
             await self.send_json({"type": "stt", "text": text})
             await self._answer_locally(text, intent)
@@ -320,6 +334,8 @@ class Session:
         tools = self._model_tools()
 
         async def call_tool(name: str, args: dict) -> str:
+            if name == "control_computer":
+                return await self._control_computer(args)
             is_show = self.mcp is not None and name == self.mcp.find("self.show_dashboard")
             if name == "get_weather" or (is_show and args.get("name") == "meteo"):
                 try:
@@ -361,10 +377,96 @@ class Session:
         history = await db.get_history(self.device_id, limit=HISTORY_LIMIT)
         new = await llm.run_turn(config, history, text, tools, call_tool, on_usage, self.language)
         self.turn["llm"] = time.monotonic() - started
+        risky = self.turn.get("risky")
+        if risky:  # the model's sentence is replaced: it must not say the action is done
+            new[-1]["content"] = self._question(risky)
         await db.add_messages(self.device_id, new, source="ai")
         self.error = None
         LAST_MODEL_ERROR.pop(self.device_id, None)
-        await self._speak(new[-1]["content"])
+        if risky:
+            await self._speak(new[-1]["content"], then=lambda: self._set_pending(risky))
+        else:
+            await self._speak(new[-1]["content"])
+
+    # --- computers
+
+    async def _control_computer(self, args: dict) -> str:
+        listed = self.turn.get("computers", [])
+        names = [c["name"] for c in listed]
+        action = args.get("action")
+        if action not in computers.ACTIONS:
+            return "Errore: azione sconosciuta"
+        named = args.get("computer")
+        if named is None:
+            target = next((c for c in listed if c["is_default"]), listed[0] if listed else None)
+        else:
+            target = next((c for c in listed if isinstance(named, str) and c["name"].casefold() == named.casefold()), None)
+            if target is None:
+                return "Errore: computer sconosciuto, disponibili: " + json.dumps(names, ensure_ascii=False)
+        if target is None:
+            return "Errore: nessun computer abbinato"
+        app = level = None
+        if action in ("open_app", "close_app"):
+            raw = args.get("app")
+            if not isinstance(raw, str) or not raw.strip():
+                return "Errore: manca il nome dell'app"
+            app = raw.strip()[:64]
+        elif action == "volume_set":
+            level = args.get("level")
+            if isinstance(level, float) and level.is_integer():
+                level = int(level)
+            if type(level) is not int or not 0 <= level <= 100:  # bool is refused: it is an int in Python
+                return "Errore: livello non valido, da 0 a 100"
+        if not computers.online(target["id"]):
+            return "Errore: " + self._text("computer_offline").format(computer=target["name"])
+        item = {"computer": target["id"], "name": target["name"], "action": action, "app": app}
+        if action in computers.RISKY:
+            risky = self.turn.setdefault("risky", [])
+            if item not in risky:
+                risky.append(item)
+            return "Asking the user to confirm by voice. Do not say it is done."
+        kwargs = {}
+        if app is not None:
+            kwargs["app"] = app
+        if level is not None:
+            kwargs["level"] = level
+        result = await computers.run(target["id"], action, **kwargs)
+        if result.get("ok"):
+            return "ok"
+        sentence = "Errore: " + self._outcome(result, target["name"], app)
+        if result.get("similar"):
+            sentence += " Similar names: " + json.dumps(result["similar"], ensure_ascii=False)
+        return sentence
+
+    def _outcome(self, result: dict, name: str, app: str | None) -> str:
+        return self._text(ERROR_TEXTS.get(result.get("error"), "generic_error")).format(computer=name, app=app or "")
+
+    def _question(self, actions: list[dict]) -> str:
+        phrases = [self._text("ask_" + a["action"]).format(app=a["app"], computer=a["name"]) for a in actions]
+        joined = self._text("ask_join").join(phrases)
+        return f"{joined[:1].upper()}{joined[1:]}? {self._text('ask_end')}"
+
+    def _set_pending(self, actions: list[dict]) -> None:
+        self.pending = (list(actions), time.monotonic() + CONFIRM_SECONDS)
+
+    async def _confirm(self, actions: list[dict], yes: bool, text: str) -> None:
+        await self.send_json({"type": "stt", "text": text})
+        if yes:
+            replies = []
+            for item in sorted(actions, key=lambda a: a["action"] in LAST_ACTIONS):
+                kwargs = {"app": item["app"]} if item["app"] is not None else {}
+                result = await computers.run(item["computer"], item["action"], **kwargs)
+                if result.get("ok"):
+                    replies.append(self._text("done_" + item["action"]).format(app=item["app"], computer=item["name"]))
+                else:
+                    replies.append(self._outcome(result, item["name"], item["app"]))
+            reply = " ".join(replies)
+        else:
+            reply = self._text("cancelled")
+        await db.add_messages(self.device_id, [
+            {"role": "user", "content": text}, {"role": "assistant", "content": reply},
+        ], source="local")
+        await self._speak(reply)
 
     async def _weather_reply(self, intent: intents.Intent) -> str:
         if intent.day == intents.UNSUPPORTED_DAY:
@@ -522,19 +624,24 @@ class Session:
             if tool["function"]["name"] == show:
                 tool["function"]["parameters"].get("properties", {}).pop("data", None)
                 tool["function"]["parameters"].get("properties", {}).pop("seconds", None)
+        if names := [c["name"] for c in self.turn.get("computers", [])]:
+            tools.append(computers.tool(names))
         return [*tools, weather.TOOL]
 
     @staticmethod
     def _farewell(kind: str) -> str:
         return {"sleep": "goodnight", "thanks": "welcome"}.get(kind, "face")
 
-    async def _speak(self, text: str) -> None:
+    async def _speak(self, text: str, then=None) -> None:
+        """`then` runs once the whole text was played, before `tts stop`: the board answers that with `listen start`."""
         clock = {"start": None, "frames": 0}
         try:
             self.tts_open = True
             await self.send_json({"type": "tts", "state": "start"})
+            played = False
             try:
                 await self._play(text, clock)
+                played = True
             except Exception:
                 # Same tts bracket: after a `tts stop` the board would cut the phrase with a new `listen start`.
                 log.exception("speech synthesis failed")
@@ -544,6 +651,8 @@ class Session:
             if clock["start"] is not None:
                 # Stop only once the board has played everything.
                 await asyncio.sleep(clock["start"] + clock["frames"] * FRAME_SECONDS - time.monotonic())
+            if played and then:
+                then()
         except Exception:
             log.exception("speech failed")
         finally:
