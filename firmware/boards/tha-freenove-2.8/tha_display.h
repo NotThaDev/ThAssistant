@@ -40,6 +40,9 @@ public:
     void ShowGauges(const ThaGauges& gauges, int seconds = 0);
     void ShowClock(int seconds = 0);
     void CloseDashboard();
+    // The pairing code, or done. Shown over the other views for its seconds; it does not replace them.
+    void ShowPairing(const ThaPairing& pairing);
+    void ClosePairing();  // only the server's "none" closes it; CloseDashboard does not
     bool ShowTimer();  // false if no timer is running
     // 0 if started; otherwise the seconds left (at least 1).
     int SetTimer(int seconds);
@@ -107,6 +110,9 @@ private:
     ThaTimer timer_;
     ThaLevel level_;
     int64_t close_at_ms_ = 0;  // when the requested view closes by itself, 0 for never
+    int64_t pairing_until_ms_ = 0;  // when the pairing view ends, 0 for none
+    int pairing_seconds_ = 0;       // its total, for the bar
+    bool pairing_done_ = false;
     // Where the face is: screen point = (x, y) + (kx, ky) * face point.
     struct Place {
         float kx, ky, x, y;

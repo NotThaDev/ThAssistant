@@ -33,14 +33,17 @@ struct Pts {
 
 int64_t NowMs() { return esp_timer_get_time() / 1000; }
 
-// Tha fills the screen, is beside the weather, or above the clock and the timer.
+// Tha fills the screen, is beside the weather, above the clock and the timer, or at the top of the pairing.
 const ThaMotion::Spot& SpotOf(ThaDashboard::View view) {
     static constexpr ThaMotion::Spot kFull = {160, 195, 0.85f, 0, 205, 0.42f};
     static constexpr ThaMotion::Spot kCorner = {50, 92, 0.4f, -112, 0, 0.42f};
     static constexpr ThaMotion::Spot kCentre = {160, 105.5f, 0.5f, 0, -135, 0.33f};
-    return view == ThaDashboard::View::kNone ? kFull
-           : view == ThaDashboard::View::kWeather || view == ThaDashboard::View::kTable ||
-                     view == ThaDashboard::View::kGauges
+    // Face translate (92.8, 6) at scale 0.42 in pairing-mockup.html: feet at 6 + 0.42 * 195.
+    static constexpr ThaMotion::Spot kTop = {160, 87.9f, 0.42f, 0, -113, 0.33f};
+    if (view == ThaDashboard::View::kNone) return kFull;
+    if (view == ThaDashboard::View::kPairing) return kTop;
+    return view == ThaDashboard::View::kWeather || view == ThaDashboard::View::kTable ||
+                   view == ThaDashboard::View::kGauges
                ? kCorner
                : kCentre;
 }
@@ -174,6 +177,19 @@ void ThaDisplay::ShowClock(int seconds) {
 void ThaDisplay::CloseDashboard() {
     DisplayLockGuard lock(this);
     requested_ = ThaDashboard::View::kNone;
+}
+
+void ThaDisplay::ShowPairing(const ThaPairing& pairing) {
+    DisplayLockGuard lock(this);
+    dashboard_.SetPairing(pairing);
+    pairing_seconds_ = pairing.seconds;
+    pairing_done_ = pairing.done;
+    pairing_until_ms_ = NowMs() + pairing.seconds * 1000LL;
+}
+
+void ThaDisplay::ClosePairing() {
+    DisplayLockGuard lock(this);
+    pairing_until_ms_ = 0;
 }
 
 bool ThaDisplay::ShowTimer() {
@@ -405,7 +421,12 @@ void ThaDisplay::Tick() {
     // The timer rings with Tha awake and grinning.
     const bool ring_face = ringing && (pose == Pose::kIdle || pose == Pose::kSleeping);
     if (ring_face) pose = Pose::kSpeaking;
-    const Face face = ring_face ? Face::kHappy : (pose == Pose::kSpeaking ? expression_ : Face::kNeutral);
+    // The pairing view wakes Tha; when it is done she grins, as with the ring.
+    const bool pairing_shown = !over && now_ms < pairing_until_ms_ && !disconnected_ && info_text_.empty();
+    const bool pair_face = pairing_shown && (pose == Pose::kIdle || pose == Pose::kSleeping);
+    if (pair_face) pose = pairing_done_ ? Pose::kSpeaking : Pose::kIdle;
+    const bool happy = ring_face || (pair_face && pairing_done_);
+    const Face face = happy ? Face::kHappy : (pose == Pose::kSpeaking ? expression_ : Face::kNeutral);
 
     float flip = -1;
     const uint32_t since = now - flip_start_;
@@ -434,6 +455,8 @@ void ThaDisplay::Tick() {
     ThaDashboard::View view = ThaDashboard::View::kNone;
     if (over) {
         view = ThaDashboard::View::kTimer;
+    } else if (pairing_shown) {
+        view = ThaDashboard::View::kPairing;
     } else if (requested_ != ThaDashboard::View::kNone) {
         view = requested_;
     } else if (ts == ThaTimer::State::kRunning && !error) {
@@ -468,7 +491,7 @@ void ThaDisplay::Tick() {
     face_ = {kx, ky, motion_.x - kCx * kx, motion_.y - kFeetY * ky};
     const bool full_face = !moving_ && view_ == ThaDashboard::View::kNone;
     const bool centre = view_ == ThaDashboard::View::kClock || view_ == ThaDashboard::View::kTimer ||
-                        view_ == ThaDashboard::View::kNotice;
+                        view_ == ThaDashboard::View::kNotice || view_ == ThaDashboard::View::kPairing;
 
     // Kept while the notice leaves the screen, so its content does not change during the move.
     if (!info_text_.empty()) {
@@ -476,6 +499,9 @@ void ThaDisplay::Tick() {
     }
     if (view_ == ThaDashboard::View::kClock) {
         dashboard_.UpdateClock();
+    } else if (view_ == ThaDashboard::View::kPairing) {
+        const int64_t left_ms = pairing_until_ms_ - now_ms;
+        dashboard_.UpdatePairing(static_cast<int>((left_ms + 999) / 1000), pairing_seconds_);
     } else if (view_ == ThaDashboard::View::kTimer) {
         // Blink 00:00 and shake the bell while it rings.
         const float t = static_cast<float>(now - start_ms_) / 1000.0f;
