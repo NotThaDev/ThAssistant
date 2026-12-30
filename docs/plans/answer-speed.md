@@ -4,7 +4,7 @@ Goal: Tha starts to speak much sooner after the user stops, also on a small home
 
 First part of "Animations and improvements to Tha" in the [roadmap](../roadmap.md). Expressions and personality are separate parts, with their own plans.
 
-Status: code written, approved by the user on 30 December 2026. Left: the trial on the board and the user's opinion on the first cut of the voice.
+Status: code written, approved by the user on 30 December 2026. Tried on the board: much more responsive for the user. Left: the user's opinion on the first cut of the voice.
 
 ## Where the time goes today
 
@@ -48,6 +48,17 @@ The server will move to a home computer with 16 GB of memory and a Ryzen 3 with 
 | 50 characters | 1.1 s |
 
 **Not measured: the Ryzen.** If each of its cores is 2 to 3 times slower than those of the Mac, which is a guess, Whisper would take 6 to 9 seconds, Parakeet about 0.5, and a sentence of 50 characters 2 to 3.
+
+## Trial on the board
+
+30 December 2026, Docker on the Mac, 11 spoken questions with an answer: **1.8 s on average from the end of the question to the voice, against 3.6 s before** (without the 0.9 s of waiting, in both). Speech to text took 0.2 to 0.5 s.
+
+| Problem found | Cause | What was done |
+|---|---|---|
+| "Ferma il timer" written "Фермай таймер" | Parakeet took it for Russian | It may only write Latin letters. If nothing is left, the other text is kept, because the language model understands it |
+| "Metti il volume al 100" written "al centro", and set to 50 | "cento" misheard | "Centro" counts as 100 for volume and brightness |
+| "Metti il volume al 100" written "Metti il volo manciando" | Misheard | Nothing: too far from the command |
+| What is said right after "Thavis" is lost, and "Thavis" often does not wake the board | The firmware: it records only after it has opened the connection and played the sound. The missed wake-ups are to be measured | Not here: it belongs to the [wake word](step-5-wake-word.md) |
 
 ## Decisions
 

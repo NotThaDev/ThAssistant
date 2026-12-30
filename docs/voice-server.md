@@ -196,5 +196,5 @@ cd web && npm ci && npm test && npm run build
 
 - Traffic between board and server is not encrypted: someone already on the home network could read the voice and the token.
 - Parakeet can mishear a word, often the last vowel ("mostre il timer"): the direct commands accept the endings seen so far. In the last test, on 30 real Italian recordings, 25 sentences were written down perfectly and all 20 commands were recognized. A short question takes about 0.2 seconds with 4 cores of a recent Mac, and the model about 1.1 GB of memory. Measurements: [answer-speed.md](plans/answer-speed.md).
-- Parakeet knows 25 languages, so it can take a short or unclear sentence for another one.
+- Parakeet knows 25 languages, so it can take a short or unclear sentence for another one. It may only write Latin letters, unless nothing would be left.
 - Tha remembers recent messages, not everything ever said.

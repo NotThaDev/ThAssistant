@@ -1,5 +1,7 @@
 import asyncio
+import copy
 import os
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -22,24 +24,49 @@ FILES = {
     "encoder-model.int8.onnx": "9aae7296cc0207f48dab8f983a8a359ec21cf7bdc224d0e70af1a817681cc441",
 }
 
-_model = None
+_model = None  # may write any alphabet
+_latin = None  # the same model, Latin letters only
 _lock = asyncio.Lock()
 
 
+def _other_alphabets(vocab: dict[int, str]) -> list[int]:
+    return [i for i, token in vocab.items()
+            if any(c.isalpha() and not unicodedata.name(c, "").startswith("LATIN") for c in token)]
+
+
+def _only_latin(model):
+    """Parakeet can take a short Italian sentence for Russian ("Фермай таймер"), and the commands do not match."""
+    latin = copy.copy(model)
+    latin.asr = copy.copy(model.asr)
+    banned = _other_alphabets(model.asr._vocab)
+
+    def decode(*args):
+        scores, step, state = model.asr._decode(*args)
+        scores[banned] = -np.inf
+        return scores, step, state
+
+    latin.asr._decode = decode  # not a public hook: check it when onnx-asr is updated
+    return latin
+
+
 def load():
-    global _model
+    global _model, _latin
     model_dir = Path(settings.models_dir) / "parakeet"
     for name, sha256 in FILES.items():
         fetch(BASE_URL + name, model_dir / name, sha256)
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = min(4, os.cpu_count() or 4)  # four are enough: 0.2 s for a short question
     _model = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", model_dir, quantization="int8", sess_options=options)
+    _latin = _only_latin(_model)
 
 
 def _transcribe(audio: np.ndarray) -> str:
     audio = speech_only(audio)
     # The language is recognized by the model, which cannot be told which one to expect.
-    return _model.recognize(audio, sample_rate=RATE_IN).strip() if len(audio) else ""
+    if not len(audio):
+        return ""
+    # Sometimes nothing is left in Latin letters: the language model understands the other text too.
+    return _latin.recognize(audio, sample_rate=RATE_IN).strip() or _model.recognize(audio, sample_rate=RATE_IN).strip()
 
 
 async def transcribe(audio: np.ndarray) -> str:

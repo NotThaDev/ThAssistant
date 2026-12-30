@@ -74,6 +74,32 @@ async def test_long_speech_is_not_cut():
     assert "lights" in (await stt.transcribe(audio)).lower()
 
 
+def test_only_latin_letters_can_be_written():
+    vocab = {0: "▁Ф", 1: "▁ciao", 2: "è", 3: "<blk>", 4: "Ω", 5: "10", 6: "'"}
+    assert stt._other_alphabets(vocab) == [0, 4]
+
+    asr = stt._latin.asr
+    scores, _, _ = asr._decode([], asr._create_state(), np.zeros(1024, dtype=np.float32))
+    banned = stt._other_alphabets(asr._vocab)
+    assert len(banned) > 1000 and np.isneginf(scores[banned]).all()
+    assert np.isfinite(np.delete(scores, banned)).all()
+    assert np.isfinite(stt._model.asr._decode([], asr._create_state(), np.zeros(1024, dtype=np.float32))[0]).all()
+
+
+def test_text_in_another_alphabet_is_kept_when_there_is_no_latin_one(monkeypatch):
+    class Says:
+        def __init__(self, text):
+            self.text = text
+
+        def recognize(self, audio, sample_rate):
+            return self.text
+
+    monkeypatch.setattr(stt, "speech_only", lambda audio: audio)
+    monkeypatch.setattr(stt, "_latin", Says(""))
+    monkeypatch.setattr(stt, "_model", Says("Фермай таймер."))
+    assert stt._transcribe(np.ones(10, dtype=np.float32)) == "Фермай таймер."
+
+
 async def test_transcribe_silence_returns_empty_string():
     assert await stt.transcribe(np.zeros(3 * 16000, dtype=np.float32)) == ""
 
