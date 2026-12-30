@@ -52,7 +52,7 @@ flowchart TB
 
     subgraph S["Server (Docker)"]
         direction LR
-        STT["faster-whisper<br/>speech to text"] --> LLM["LLM client<br/>+ tools"] --> TTS["Kokoro<br/>text to speech"]
+        STT["Parakeet<br/>speech to text"] --> LLM["LLM client<br/>+ tools"] --> TTS["Kokoro<br/>text to speech"]
     end
 
     LLM <--> P["LLM provider"]
@@ -61,7 +61,7 @@ flowchart TB
 ```
 
 1. The device hears the wake word and streams your voice to the server.
-2. faster-whisper turns it into text on the CPU.
+2. Parakeet turns it into text on the CPU.
 3. The model answers and can call tools. The device exposes its own over MCP: `show_face`, `go_to_sleep`, `show_dashboard`, `set_timer` and `cancel_timer`. The weather lookup runs on the server.
 4. Kokoro speaks the answer, streamed back to the device.
 
@@ -72,7 +72,7 @@ flowchart TB
 ## Tech Stack
 
 - **Server**: Python 3.13, FastAPI, WebSocket
-- **Speech to text**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper), `small` model
+- **Speech to text**: [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) through [onnx-asr](https://github.com/istupakov/onnx-asr). It recognizes by itself if you speak English or Italian
 - **Text to speech**: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), one English and one Italian voice
 - **LLM**: OpenAI-compatible client, [Groq](https://groq.com/) by default
 - **Web page**: React, TypeScript, Tailwind CSS and shadcn/ui, built with Vite
@@ -97,7 +97,7 @@ You need Docker with Compose, and an API key from an OpenAI-compatible provider 
    ```
 
 2. Fill in `.env`. The comments in the file explain each variable.
-3. Start the server. The first start downloads the speech models, about 2 GB:
+3. Start the server. The first start downloads the speech models, about 1 GB:
 
    ```bash
    docker compose up -d --build
@@ -107,6 +107,12 @@ You need Docker with Compose, and an API key from an OpenAI-compatible provider 
 
    ```bash
    curl localhost:8000/health
+   ```
+
+   If you used Tha before Parakeet, the old Whisper model still takes up to 2 GB. To delete it:
+
+   ```bash
+   docker compose run --rm --no-deps server rm -rf /models/whisper
    ```
 
 5. Ask something. Put a recording named `question.wav` in the `server` folder, then:
@@ -160,4 +166,4 @@ What each step must deliver, and what is still open: [docs/roadmap.md](docs/road
 
 ## Credits
 
-The firmware builds on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32), an open source (MIT) voice assistant for ESP32 boards. Weather data comes from [Open-Meteo](https://open-meteo.com/).
+The firmware builds on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32), an open source (MIT) voice assistant for ESP32 boards. Weather data comes from [Open-Meteo](https://open-meteo.com/). Speech to text uses [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [converted to ONNX](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) by istupakov.

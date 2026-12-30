@@ -28,7 +28,7 @@ The user chose these. Propose a change if you have a good reason, but do not cha
 
 - **Database**: PostgreSQL, not SQLite. Conversations are persistent.
 - **LLM**: any OpenAI-compatible provider with tool support, chosen by configuration. Groq is the default. Do not tie code to one provider.
-- **Speech**: faster-whisper and Kokoro run on the user's own server. The voice is a male English one by default, Italian as an option; the user plans to choose a better one later. Voice recordings do not go to external services.
+- **Speech**: Parakeet and Kokoro run on the user's own server, which will have no graphics card. The voice is a male English one by default, Italian as an option; the user plans to choose a better one later. Voice recordings do not go to external services.
 - **Configuration**: the web page lets the user choose provider and model, enter the API key, and see chat history, usage and remaining quota.
 - **API key**: the key in the database wins, otherwise the one in `.env`. With no key, the board shows the error face and the web page shows a warning.
 - **Wake word**: fixed, not configurable.

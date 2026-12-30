@@ -4,7 +4,7 @@ Goal: Tha starts to speak much sooner after the user stops, also on a small home
 
 First part of "Animations and improvements to Tha" in the [roadmap](../roadmap.md). Expressions and personality are separate parts, with their own plans.
 
-Status: approved by the user on 30 December 2026.
+Status: code written, approved by the user on 30 December 2026. Tried on the board: much more responsive for the user. Left: the user's opinion on the first cut of the voice.
 
 ## Where the time goes today
 
@@ -37,6 +37,8 @@ The server will move to a home computer with 16 GB of memory and a Ryzen 3 with 
 - **Raising the level does not help**: 18 commands instead of 19.
 - One voice and 30 sentences: a difference of 1 or 2 can be chance.
 
+**The final code**, in Docker with 4 cores: 25 of 30 sentences, **20 of 20 commands**, median 0.14 to 0.16 s in two runs.
+
 **Voice** (Kokoro), 4 cores on the Mac:
 
 | First sentence | Time |
@@ -47,13 +49,24 @@ The server will move to a home computer with 16 GB of memory and a Ryzen 3 with 
 
 **Not measured: the Ryzen.** If each of its cores is 2 to 3 times slower than those of the Mac, which is a guess, Whisper would take 6 to 9 seconds, Parakeet about 0.5, and a sentence of 50 characters 2 to 3.
 
+## Trial on the board
+
+30 December 2026, Docker on the Mac, 11 spoken questions with an answer: **1.8 s on average from the end of the question to the voice, against 3.6 s before** (without the 0.9 s of waiting, in both). Speech to text took 0.2 to 0.5 s.
+
+| Problem found | Cause | What was done |
+|---|---|---|
+| "Ferma il timer" written "Фермай таймер" | Parakeet took it for Russian | It may only write Latin letters. If nothing is left, the other text is kept, because the language model understands it |
+| "Metti il volume al 100" written "al centro", and set to 50 | "cento" misheard | "Centro" counts as 100 for volume and brightness |
+| "Metti il volume al 100" written "Metti il volo manciando" | Misheard | Nothing: too far from the command |
+| What is said right after "Thavis" is lost, and "Thavis" often does not wake the board | The firmware: it records only after it has opened the connection and played the sound. The missed wake-ups are to be measured | Not here: it belongs to the [wake word](step-5-wake-word.md) |
+
 ## Decisions
 
 Proposed here:
 
 - **Parakeet replaces Whisper.** Speech still stays at home. The model has a CC BY 4.0 licence, so the README must credit NVIDIA. It runs with `onnx-asr` 0.13.0, a small library on top of `onnxruntime`, which Kokoro already uses.
 - **`faster-whisper` stays in the requirements**, because the voice detector (Silero) comes from it. Only the Whisper model goes away.
-- **The first piece of the voice becomes shorter.** Today a first sentence is cut at a comma only above 60 characters; it will be cut above 30. The user listens before the merge, because a cut can sound unnatural.
+- **The first piece of the voice becomes shorter.** Today a first sentence is cut at a comma only above 60 characters; it will be cut above 30. The user listens before the merge, because a cut can sound unnatural: it adds a pause of about 0.7 s at the comma.
 - **Direct commands accept the endings that Parakeet confuses**, such as "mostre" and "mostro" for "mostra". "Dimmilo ora" asks for the time only when it is the whole sentence: inside a longer one, such as "se lo sai dimmilo ora", it means something else. The transcript itself is never changed.
 - **The setting "Language you speak" goes away** (chosen by the user). Parakeet takes no language, so the setting would do nothing.
 - **The 800 ms at the end of a question stay.** A shorter wait cuts people who think while they speak.
@@ -114,7 +127,7 @@ flowchart TB
 4. **The first piece of the voice**, with tests, and samples before and after for the user to listen to.
 5. **Recordings again** on the final code, in Docker with 4 cores: at least 25 of 30 sentences, 20 of 20 commands with the new endings, median below 0.5 s. Recordings and script stay on the user's computer, outside the repository, and are deleted after the merge.
 6. **On the board**: 10 questions, in Italian and English. Write the times here.
-7. **Docs**: README (model, licence, download size), `voice-server.md`, the `guidelines` skill, which names faster-whisper, and the roadmap. The README also says how to delete the old Whisper files, about 1.6 GB in the models volume, which nothing removes by itself.
+7. **Docs**: README (model, licence, download size), `voice-server.md`, the `guidelines` skill, which names faster-whisper, and the roadmap. The README also says how to delete the old Whisper files, up to 2 GB in the models volume, which nothing removes by itself.
 
 Tests, Docker build and a browser check of the Settings page close the work.
 

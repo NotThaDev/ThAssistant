@@ -17,7 +17,7 @@ import { CityField, type CityHandle } from './city';
 import { ProviderFields, type Listing } from './provider';
 import { Section } from './section';
 
-const EMPTY: Form = { language: 'en', speech_language: 'auto', base_url: '', model: '', api_key: '', city: '' };
+const EMPTY: Form = { language: 'en', base_url: '', model: '', api_key: '', city: '' };
 const NO_LIST: Listing = { models: [], loading: false, message: null, fact: '' };
 
 export function SettingsPage() {
@@ -80,7 +80,6 @@ export function SettingsPage() {
       setSaved(data);
       setForm({
         language: data.language,
-        speech_language: data.speech_language,
         base_url: data.llm.base_url,
         model: data.llm.model,
         api_key: '',
@@ -223,7 +222,7 @@ export function SettingsPage() {
       <div className="space-y-4">
         {saved !== null && (
           <form id="settings-form" noValidate className="space-y-4" onSubmit={onSubmit}>
-            <Section title="General" description="The language Tha speaks and the one you speak.">
+            <Section title="General" description="The language Tha speaks.">
               <div className="grid items-start gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="language">Tha's language</Label>
@@ -239,34 +238,11 @@ export function SettingsPage() {
                     <option value="it">Italian</option>
                   </NativeSelect>
                   <p id="language-hint" className="text-sm text-muted-foreground">
-                    Voice and answers. Used from the next question.
+                    Voice and answers. You can speak English or Italian: Tha recognizes it. Used from the next question.
                   </p>
                   {fe.language && (
                     <p id="err-language" className="text-sm text-destructive">
                       {fe.language}
-                    </p>
-                  )}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="speech-language">Language you speak</Label>
-                  <NativeSelect
-                    id="speech-language"
-                    className="w-full"
-                    value={form.speech_language}
-                    aria-invalid={fe.speech_language ? true : undefined}
-                    aria-describedby={fe.speech_language ? 'speech-language-hint err-speech-language' : 'speech-language-hint'}
-                    onChange={(e) => edit({ speech_language: e.target.value }, 'speech_language')}
-                  >
-                    <option value="auto">Automatic</option>
-                    <option value="it">Italian</option>
-                    <option value="en">English</option>
-                  </NativeSelect>
-                  <p id="speech-language-hint" className="text-sm text-muted-foreground">
-                    Tha understands you better if you choose one, but only in that language. Automatic guesses it for each sentence.
-                  </p>
-                  {fe.speech_language && (
-                    <p id="err-speech-language" className="text-sm text-destructive">
-                      {fe.speech_language}
                     </p>
                   )}
                 </div>
