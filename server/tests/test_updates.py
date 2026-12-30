@@ -3,15 +3,25 @@ import json
 
 import psycopg
 import pytest
+from httpx import ASGITransport, AsyncClient
 
 from app import boards, db, live, updates
-from test_live import DEVICE, device, page, pair, report  # noqa: F401 (fixtures)
+from app.main import app
+from test_live import DEVICE, HOST, device, page, pair, report  # noqa: F401 (fixtures)
 
 OLD, NEW = "0.9.0", "1.0.0"
 OLD_ASSETS = "0" * 64
 APP = b"app-image" * 200
 ASSETS = b"assets" * 50
 ASSETS_SHA = hashlib.sha256(ASSETS).hexdigest()
+BOOTLOADER, PARTITIONS, OTADATA = b"bootloader" * 30, b"partitions" * 30, b"otadata" * 30
+PARTS = {  # name -> (address, bytes), the layout of the published manifest
+    "bootloader": (0, BOOTLOADER),
+    "partitions": (0x8000, PARTITIONS),
+    "otadata": (0xF000, OTADATA),
+    "app": (0x20000, APP),
+    "assets": (0x900000, ASSETS),
+}
 UPDATE = "/api/boards/aa%3Abb%3Acc%3Add%3Aee%3Aff/update"
 
 
@@ -30,11 +40,10 @@ def clean(monkeypatch):
 
 
 def write_bundle(folder, version=NEW) -> None:
-    manifest = {"version": version,
-                "app": {"file": "app.bin", "sha256": hashlib.sha256(APP).hexdigest(), "size": len(APP)},
-                "assets": {"file": "assets.bin", "sha256": ASSETS_SHA, "size": len(ASSETS)}}
-    (folder / "app.bin").write_bytes(APP)
-    (folder / "assets.bin").write_bytes(ASSETS)
+    manifest = {"version": version}
+    for name, (address, data) in PARTS.items():
+        (folder / f"{name}.bin").write_bytes(data)
+        manifest[name] = {"file": f"{name}.bin", "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "address": address}
     (folder / "firmware.json").write_text(json.dumps(manifest))
 
 
@@ -77,6 +86,15 @@ def test_load_without_manifest_version_or_file(tmp_path, monkeypatch):
     assert updates.load() is None
     write_bundle(tmp_path)
     (tmp_path / "assets.bin").unlink()
+    assert updates.load() is None
+
+
+def test_load_refuses_a_manifest_without_one_part(tmp_path, monkeypatch):
+    monkeypatch.setattr(updates, "FIRMWARE_DIR", tmp_path)
+    write_bundle(tmp_path)
+    manifest = json.loads((tmp_path / "firmware.json").read_text())
+    del manifest["otadata"]
+    (tmp_path / "firmware.json").write_text(json.dumps(manifest))
     assert updates.load() is None
 
 
@@ -361,3 +379,35 @@ async def test_running_update_keeps_its_firmware(page, device, firmware, tmp_pat
     local.mkdir()
     write_bundle(local, version="1.0.0-local.1")
     assert (await page.get("/api/boards")).json()[0]["update"]["available"] == NEW
+
+
+# --- the parts, for the install over USB
+
+async def test_firmware_list_is_empty_without_a_bundle(page, tmp_path, monkeypatch):
+    monkeypatch.setattr(updates, "FIRMWARE_DIR", tmp_path)
+    monkeypatch.setattr(updates, "bundle", None)
+    assert (await page.get("/api/firmware")).json() == {"version": None, "parts": []}
+
+
+async def test_firmware_list_is_sorted_by_address(page, firmware):
+    body = (await page.get("/api/firmware")).json()
+    assert body["version"] == NEW
+    assert [(p["name"], p["address"], p["size"]) for p in body["parts"]] == [
+        (name, address, len(data)) for name, (address, data) in sorted(PARTS.items(), key=lambda item: item[1][0])
+    ]
+
+
+async def test_firmware_part_is_the_file(page, firmware):
+    assert (await page.get("/api/firmware/bootloader")).content == BOOTLOADER
+    assert (await page.get("/api/firmware/app")).content == APP
+
+
+async def test_firmware_unknown_name_is_not_found(page, firmware):
+    assert (await page.get("/api/firmware/nope")).status_code == 404
+    assert (await page.get("/api/firmware/..%2Ffirmware.json")).status_code == 404
+
+
+async def test_firmware_routes_need_a_session(test_db, firmware):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=HOST) as client:
+        assert (await client.get("/api/firmware")).status_code == 401
+        assert (await client.get("/api/firmware/app")).status_code == 401

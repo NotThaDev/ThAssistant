@@ -27,7 +27,7 @@ export const MESSAGES: Record<string, string> = {
   weather_unavailable: 'The weather is not available right now.',
   no_firmware: 'This server has no firmware to install.',
   already_updating: 'An update is already in progress.',
-  needs_cable: 'This board needs install.sh over USB once. After that it updates from here.',
+  needs_cable: 'This board needs one more install over USB, from Settings, Boards. After that it updates from here.',
   board_busy: 'The board is in a conversation or has a timer. Try again when it is free.',
   battery_low: 'The battery is below 30%. Connect the board to power and try again.',
 };

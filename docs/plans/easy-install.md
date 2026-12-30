@@ -150,7 +150,10 @@ Done when, on the real board: an update and a reinstall work with no cable and k
 ## Phase 3: first install from the browser
 
 - Espressif's `esptool-js` writes the files from the page, through Web Serial. The files come from the server, so the content policy of the page does not change.
-- Web Serial works in Chrome and Edge, on `localhost` or HTTPS only. Elsewhere the page says why, and points to `install.sh`.
+- Web Serial works in Chrome and Edge, on `localhost` or HTTPS only. Elsewhere the page says why.
+- The manifest has all five files with their addresses, read from the build, so the page and `install.sh` write the same.
+- All the files are downloaded before the board is touched, a board of another kind is refused before writing, and every file is checked with its MD5 in the flash.
+- The published firmware has no address, so the page shows the one to type in the setup page of the board.
 - It writes each part at its own address, as `install.sh` does, so a second install keeps Wi-Fi and pairing.
 
 Done when a board erased completely becomes a paired Tha by following only the README.

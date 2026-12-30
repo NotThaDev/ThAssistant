@@ -5,11 +5,25 @@ Tha's board is a Freenove ESP32-S3 with a 2.8-inch screen, without touch. It lis
 ## What you need
 
 - The board: Freenove ESP32-S3 2.8" LCD and its USB cable.
-- A Mac with Docker running (the first build downloads the ESP-IDF image and takes a while).
-- [uv](https://docs.astral.sh/uv/) for `uvx` (`brew install uv`).
-- The server running on this computer (see [Setup](../README.md#setup)), and your phone for Wi-Fi setup.
+- The server running (see [Setup](../README.md#setup)), and your phone for Wi-Fi setup.
+- Only for the script: a Mac with Docker running (the first build downloads the ESP-IDF image and takes a while) and [uv](https://docs.astral.sh/uv/) for `uvx` (`brew install uv`).
 
-## Install and update
+## Install from the browser
+
+For a new board, with no ESP-IDF and no terminal. It needs a firmware on the server: **none is published yet**, so for now build one with [`./install.sh --local`](#your-own-changes). It was tried only with a fake board.
+
+1. On a computer, open the web page in **Chrome or Edge**, on `localhost` or over HTTPS: browsers allow USB only there.
+2. Connect the board by USB, open **Settings**, then **Boards**, and press **Install over USB**. Choose the board in the list of the browser. It takes about two minutes.
+3. On your phone, join the Wi-Fi network whose name is on the screen of the board, and open the address shown there.
+4. Open **Advanced**, enter the server's address as **Custom OTA URL** and save: `http://<address of the server>:8001/xiaozhi/ota/`. Do this before choosing the Wi-Fi, or the board opens its network again to ask for it.
+5. Choose your Wi-Fi, then enter the pairing code of the board in **Settings**, **Boards**.
+
+A second install keeps Wi-Fi and pairing. It does not keep an address that `install.sh` compiled into the old firmware: the board asks for it. The page refuses a board that is not an ESP32-S3 with 16 MB, before writing anything.
+
+## Install with a script
+
+This builds the code of this folder and puts the address of the server in it, so there is nothing to type on the phone but the Wi-Fi.
+
 
 Connect the board by USB, then from the repository root:
 
@@ -35,7 +49,7 @@ Pass the address when the detected one is wrong (for example with a VPN on); it 
 Open **Board** in the web page: the **Firmware** card shows the version of the board and the one of the server, and has **Update** or, when they are the same, **Reinstall**. The board downloads about 7 MB from the server, shows the progress and restarts. Wi-Fi and pairing are kept.
 
 - **No firmware is published yet**, so the card says so and has no button, unless you build one: [Your own changes](#your-own-changes). The update was not tried on the real board yet either.
-- **A board installed before version 1.0.0 needs `./install.sh` once more**: it has smaller partitions and does not know the command.
+- **A board installed before version 1.0.0 needs the cable once more**, with `./install.sh` or from the browser: it has smaller partitions and does not know the command.
 - The page refuses, and says why, when the board is not connected, is in a conversation, has a timer, or has less than 30% of battery and no power.
 - If the download stops in the middle, the board keeps the old firmware. If the new one gets no answer from the server for 5 minutes, or crashes, the board goes back to the old one.
 - Fonts, images and wake word come after the new firmware has worked, with a second restart, and only if they changed. The server tries three times.
@@ -128,7 +142,7 @@ The face shows neither the time nor the battery: ask "what time is it" or "show 
 
 ## Taking it to another network
 
-`install.sh` compiles the computer's address into the firmware. With an IP address, which is the default, the board cannot find the server when the computer gets another one (another Wi-Fi, a VPN, a router change): run `./install.sh` again.
+A board installed from the browser keeps the address typed in its Wi-Fi setup page. `install.sh` compiles the computer's address into the firmware instead. With an IP address, which is the default, the board cannot find the server when the computer gets another one (another Wi-Fi, a VPN, a router change): run `./install.sh` again.
 
 With the computer's `.local` name (command above) there is nothing to reinstall. Pass the name at every update, or the script goes back to the IP address. Some networks, such as guest ones, block these names: use the IP address there. If you rename the computer, install again.
 
@@ -160,6 +174,8 @@ The board sends sound and shows what the server says; it reports its state to th
 | Error face, no voice | The server has no API key or the limit is reached. Check Settings on the web page. |
 | Board cannot reach the server, computer is the same | Mac firewall: allow incoming connections for the server on port 8001 (System Settings, Network, Firewall). |
 | Board does not answer over USB, `install.sh` cannot flash | Unplug and replug the cable. Use a cable that carries data, not only power. Then run again. |
+| "Install over USB" says that the board is in use | Close the serial monitor and other tabs of the page |
+| "Install over USB" says that the board does not answer | Unplug it, hold BOOT while you plug it back in, and try again |
 | Want to see what the board does | Serial log at **115200** baud: `screen /dev/cu.usbmodem* 115200` (quit: Ctrl-A, K) |
 | Pairing code not accepted | Expired (10 minutes) or mistyped: check the code on the board |
 
@@ -169,6 +185,7 @@ Tried on the real board: pairing, questions by wake word, interrupting Tha with 
 
 Not tried yet:
 
+- "Install over USB" from the browser, on an erased board and on one already in use.
 - An update and a reinstall over Wi-Fi, a download cut in the middle, and going back to the old firmware.
 - "Thavis" from 2 metres, and how often it wakes up by mistake in a day. From close up it works.
 - "Thavis" to stop a ringing timer or interrupt an answer.

@@ -19,6 +19,7 @@ TICKET_TTL = 600  # seconds
 COMMAND_WAIT = 30  # seconds a queued command may take to reach the board
 NO_ANSWER = 900  # seconds without a report during an update
 ATTEMPTS = 3  # tries to send the assets
+PART_NAMES = ("bootloader", "partitions", "otadata", "app", "assets")  # all of them are flashed over USB
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class Part:
     path: Path
     sha256: str
     size: int
+    address: int
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,7 @@ class Bundle:
     version: str
     app: Part
     assets: Part
+    parts: dict[str, Part]
 
 
 @dataclass(eq=False)
@@ -57,7 +60,7 @@ _tickets: dict[str, tuple[str, Update, Part, float]] = {}  # ticket -> (device_i
 
 
 def _part(folder: Path, entry: dict) -> Part:
-    return Part(folder / entry["file"], entry["sha256"], entry["size"])
+    return Part(folder / entry["file"], entry["sha256"], entry["size"], entry["address"])
 
 
 def load() -> Bundle | None:
@@ -76,10 +79,11 @@ def _load(folder: Path) -> Bundle | None:
         manifest = json.loads((folder / "firmware.json").read_text())
         if not manifest["version"]:  # nothing published yet
             return None
-        result = Bundle(manifest["version"], _part(folder, manifest["app"]), _part(folder, manifest["assets"]))
+        parts = {name: _part(folder, manifest[name]) for name in PART_NAMES}
+        result = Bundle(manifest["version"], parts["app"], parts["assets"], parts)
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    for part in (result.app, result.assets):
+    for part in parts.values():
         if not part.path.is_file():
             return None
         if part.path.stat().st_size != part.size:

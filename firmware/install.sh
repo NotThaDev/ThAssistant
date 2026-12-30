@@ -104,8 +104,6 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$SRC:/project" -w /proje
 
 if [[ -n $OUT ]]; then
   rm -f "$OUT/firmware.json"  # written last: a running server never sees half of the files
-  cp build/xiaozhi.bin "$OUT/app.bin"
-  cp build/generated_assets.bin "$OUT/assets.bin"
   # The licenses of everything that ends in the firmware, to publish with it.
   {
     printf '== ThAssistant ==\n\n'
@@ -120,10 +118,18 @@ if [[ -n $OUT ]]; then
   python3 - "$OUT" "$VERSION" <<'PY'
 import hashlib, json, pathlib, sys
 out, version = pathlib.Path(sys.argv[1]), sys.argv[2]
+names = {"bootloader.bin": "bootloader", "partition-table.bin": "partitions", "ota_data_initial.bin": "otadata",
+         "xiaozhi.bin": "app", "generated_assets.bin": "assets"}
 manifest = {"version": version}
-for part in ("app", "assets"):
-    data = (out / f"{part}.bin").read_bytes()
-    manifest[part] = {"file": f"{part}.bin", "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+# Each line after the first is "<address> <file>", as esptool wants them.
+for line in pathlib.Path("build/flash_args").read_text().splitlines()[1:]:
+    address, file = line.split()
+    name, data = names.pop(pathlib.Path(file).name), (pathlib.Path("build") / file).read_bytes()
+    (out / f"{name}.bin").write_bytes(data)
+    manifest[name] = {"file": f"{name}.bin", "sha256": hashlib.sha256(data).hexdigest(), "size": len(data),
+                      "address": int(address, 16)}
+if names:
+    sys.exit(f"error: missing in build/flash_args: {', '.join(names)}")
 (out / "firmware.tmp").write_text(json.dumps(manifest, indent=2) + "\n")
 (out / "firmware.tmp").rename(out / "firmware.json")
 PY

@@ -12,8 +12,9 @@ manifest = json.loads((here / "firmware.json").read_text())
 if manifest["version"] is None:
     print("no firmware published yet")
     sys.exit()
-for part in ("app", "assets"):
-    entry = manifest[part]
+for part, entry in manifest.items():
+    if part == "version":
+        continue
     path = here / entry["file"]
     if not path.exists():  # already there after `install.sh --release`, to try a firmware before publishing it
         with urllib.request.urlopen(URL.format(version=manifest["version"], file=entry["file"]), timeout=60) as answer:

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 import psycopg
 from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
@@ -441,6 +442,25 @@ async def board_update(device_id: str) -> Response:
         raise ApiError(409, "battery_low")
     await updates.start(device_id)
     return Response(status_code=204)
+
+
+@router.get("/firmware")
+async def firmware_parts() -> dict:
+    updates.refresh()
+    if updates.bundle is None:
+        return {"version": None, "parts": []}
+    parts = sorted(updates.bundle.parts.items(), key=lambda item: item[1].address)
+    return {"version": updates.bundle.version,
+            "parts": [{"name": name, "address": part.address, "size": part.size} for name, part in parts]}
+
+
+@router.get("/firmware/{name}")  # a name is only looked up in the bundle, never used as a path
+async def firmware_part(name: str) -> FileResponse:
+    updates.refresh()
+    part = updates.bundle.parts.get(name) if updates.bundle else None
+    if part is None:
+        raise ApiError(404, "not_found")
+    return FileResponse(part.path, media_type="application/octet-stream")
 
 
 @router.post("/boards/{device_id}/message", status_code=204)
