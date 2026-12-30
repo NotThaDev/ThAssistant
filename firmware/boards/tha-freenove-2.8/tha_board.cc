@@ -12,6 +12,7 @@
 #include "application.h"
 #include "button.h"
 #include "config.h"
+#include "http.h"
 #include "mcp_server.h"
 #include "adc_battery_monitor.h"
 #include "settings.h"
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstring>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -185,24 +187,26 @@ private:
     }
 
     // One POST /xiaozhi/status with the report. Any failure (no answer, non-200, bad body) is kUnreachable.
-    static ThaDisplay::ServerState CheckServer(const std::string& url, std::string token,
+    static ThaDisplay::ServerState CheckServer(Http& http, const std::string& url, std::string token,
                                                ThaDisplay* display, ServerCommands& commands) {
         if (token.find(' ') == std::string::npos) token = "Bearer " + token;
-        auto http = Board::GetInstance().GetNetwork()->CreateHttp(0);
+        // A new encrypted connection for each report would cost a full handshake.
+        const bool keep_alive = url.rfind("https://", 0) == 0;
+        http.SetKeepAlive(keep_alive);
         // The server holds the request up to 8 seconds before it answers.
-        http->SetTimeout(15000);
-        http->SetHeader("Authorization", token);
-        http->SetHeader("Device-Id", SystemInfo::GetMacAddress());
-        http->SetHeader("Content-Type", "application/json");
-        http->SetContent(BuildReport(display));
-        if (!http->Open("POST", url)) return ThaDisplay::ServerState::kUnreachable;
-        auto status = http->GetStatusCode();
+        http.SetTimeout(15000);
+        http.SetHeader("Authorization", token);
+        http.SetHeader("Device-Id", SystemInfo::GetMacAddress());
+        http.SetHeader("Content-Type", "application/json");
+        http.SetContent(BuildReport(display));
+        if (!http.Open("POST", url)) return ThaDisplay::ServerState::kUnreachable;
+        auto status = http.GetStatusCode();
         if (!status || *status != 200) {
-            http->Close();
+            http.Close();
             return ThaDisplay::ServerState::kUnreachable;
         }
-        std::string body = http->ReadAll();
-        http->Close();
+        std::string body = http.ReadAll();
+        if (!keep_alive) http.Close();
 
         ThaDisplay::ServerState result = ThaDisplay::ServerState::kUnreachable;
         cJSON* root = cJSON_Parse(body.c_str());
@@ -211,6 +215,7 @@ private:
             if (strcmp(llm->valuestring, "ok") == 0) result = ThaDisplay::ServerState::kOk;
             else if (strcmp(llm->valuestring, "missing_key") == 0) result = ThaDisplay::ServerState::kMissingKey;
         }
+        if (result == ThaDisplay::ServerState::kUnreachable) http.Close();
         // Only a valid answer can carry commands.
         cJSON* cmds = result != ThaDisplay::ServerState::kUnreachable ? cJSON_GetObjectItem(root, "commands") : nullptr;
         if (cJSON_IsObject(cmds)) {
@@ -239,6 +244,7 @@ private:
         int failures = 0;
         bool stack_logged = false;
         int delay_ms = 5000;
+        std::unique_ptr<Http> http;
 
         while (true) {
             vTaskDelay(pdMS_TO_TICKS(delay_ms));
@@ -253,12 +259,16 @@ private:
             std::string token = settings.GetString("token");
             // Not paired yet.
             if (ws_url.empty() || token.empty()) continue;
+            // After an update to an https address, the saved one is still ws:// until the server answers: never send the token there.
+            if (strncmp(CONFIG_OTA_URL, "https://", 8) == 0 && ws_url.rfind("wss://", 0) != 0) continue;
 
             std::string status_url = StatusUrlFromWs(ws_url);
             if (status_url.empty()) continue;
 
+            // Created late: the network may not be ready when this task starts.
+            if (!http) http = Board::GetInstance().GetNetwork()->CreateHttp(0);
             ServerCommands commands;
-            auto result = CheckServer(status_url, token, display, commands);
+            auto result = CheckServer(*http, status_url, token, display, commands);
             // The request can last several seconds: read the state again.
             state = app.GetDeviceState();
 
@@ -307,7 +317,8 @@ private:
     }
 
     void InitializeServerCheck() {
-        xTaskCreatePinnedToCore(ServerCheckTask, "server_check", 6144, this, 3, nullptr, 0);
+        // 8192: the TLS handshake runs in this task.
+        xTaskCreatePinnedToCore(ServerCheckTask, "server_check", 8192, this, 3, nullptr, 0);
     }
 
     // Silences a ringing timer. Also drops the sound already queued, so it stops at once.

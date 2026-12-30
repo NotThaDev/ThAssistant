@@ -97,9 +97,8 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **Done when:** the animations are smooth on the real board without disturbing the audio, and the chosen examples get a better answer, with the answer time measured before and after.
 - **HTTPS for the web page.** In progress. Plan: [https.md](plans/https.md). How to turn it on: [Open the page from other devices](../README.md#open-the-page-from-other-devices).
   - **Done when:** the page opens over HTTPS from another device without a browser warning, and the server accepts no password over plain HTTP from the network.
-- **Encryption for the board.** The voice and the token of the board travel unencrypted on the home network, on port 8001.
-  - **To decide first:** how the board checks the certificate, with a domain and without one.
-  - **Already known:** it needs new firmware and a new server address on the board, and the memory and the audio must be measured again.
+- **Encryption for the board.** In progress. Plan: [https-board.md](plans/https-board.md). How to turn it on: [Encrypted connection](firmware.md#encrypted-connection).
+  - **Left:** the trial on the real board, with the memory and the audio measured again.
   - **Done when:** the board connects only over an encrypted connection, and the audio has no gaps.
 - **User registration.** Today there is one user, with the password in `ADMIN_PASSWORD`. Do it after HTTPS.
   - **To decide first:** who can register (anyone on the network, or only with an invitation), whether settings, history and API key are shared or separate for each user, which user a board belongs to, and how to recover a password.

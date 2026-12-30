@@ -9,7 +9,7 @@ Chosen by the user:
 - **Anyone can set it up without touching the code.** The repository is public, so everything is a value in `.env`.
 - **For this installation, a subdomain on Cloudflare**, with a Let's Encrypt certificate. Nothing to install on phones and computers. The certificate is requested and renewed through Cloudflare's API, so no port of the router is opened.
 - **Home network only.** The page is not reachable from the internet.
-- **Only the web page.** The board keeps its unencrypted connection on port 8001: encrypting it needs new firmware, and becomes its own item in the roadmap.
+- **Only the web page.** The board keeps its unencrypted connection on port 8001: encrypting it needs new firmware, and becomes its own item in the roadmap. Now planned in [https-board.md](https-board.md).
 
 Proposed here:
 

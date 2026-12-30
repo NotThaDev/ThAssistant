@@ -171,6 +171,8 @@ Optional. The page can open from phones and computers on your home network, over
 | The browser shows a warning | With `local`, the certificate is not installed or not trusted on that device |
 | A device with an open session is lost | Change `ADMIN_PASSWORD` and run `docker compose up -d`: every session ends |
 
+The board can use the same domain, so that its voice and its token are encrypted too: see [Encrypted connection](docs/firmware.md#encrypted-connection).
+
 `http://localhost:8000` keeps working on the server computer.
 
 ### Develop without rebuilding the image

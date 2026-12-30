@@ -91,6 +91,20 @@ async def test_first_request_gives_code_and_challenge(client, language):
     assert "websocket" in body and "server_time" in body
 
 
+@pytest.mark.parametrize(
+    "proto, url",
+    [
+        ("https", "wss://tha.example.com/xiaozhi/v1/"),
+        ("http", "ws://tha.example.com/xiaozhi/v1/"),
+        ("nonsense", "ws://tha.example.com/xiaozhi/v1/"),
+    ],
+)
+async def test_websocket_scheme_follows_forwarded_proto(client, proto, url):
+    headers = {**ids(), "Host": "tha.example.com", "X-Forwarded-Proto": proto}
+    r = await client.post("/xiaozhi/ota/", headers=headers)
+    assert r.json()["websocket"]["url"] == url
+
+
 async def test_server_time_has_epoch_ms_and_rome_offset(client):
     server_time = (await client.post("/xiaozhi/ota/", headers=ids())).json()["server_time"]
     assert isinstance(server_time["timestamp"], int) and server_time["timestamp"] > 1_700_000_000_000

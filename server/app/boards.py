@@ -118,12 +118,14 @@ def _pairing(device_id: str, client_id: str, language: str) -> dict:
 async def ota(request: Request) -> dict:
     device_id, client_id = _ids(request.headers)
     now = datetime.now(ZoneInfo("Europe/Rome"))
+    # Caddy always overwrites this header: a board that came encrypted keeps talking encrypted.
+    scheme = "wss" if request.headers.get("x-forwarded-proto") == "https" else "ws"
     result = {
         "server_time": {
             "timestamp": int(time.time() * 1000),
             "timezone_offset": int(now.utcoffset().total_seconds() // 60),
         },
-        "websocket": {"url": f"ws://{request.headers['host']}/xiaozhi/v1/"},
+        "websocket": {"url": f"{scheme}://{request.headers['host']}/xiaozhi/v1/"},
     }
     board = await db.get_board(device_id)
     if board and board["client_id"] == client_id:

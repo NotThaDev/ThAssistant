@@ -16,5 +16,9 @@
 {$WEB_DOMAIN} {
 	import cert_{$WEB_CERT}
 	header Strict-Transport-Security "max-age=31536000"
+	# The board reuses its connection only if the answer says so.
+	header /xiaozhi/status Connection keep-alive
+	# Boards, with their token.
+	reverse_proxy /xiaozhi/* server:8001
 	reverse_proxy server:8000
 }

@@ -26,8 +26,30 @@ The script puts this computer's address in the firmware, builds it in the offici
 | `./install.sh --build-only` | Builds, flashes nothing |
 | `./install.sh http://<computer-address>:8001/xiaozhi/ota/` | Uses this address instead of the detected one |
 | `./install.sh "http://$(scutil --get LocalHostName).local:8001/xiaozhi/ota/"` | On a Mac: uses its name, so the board still finds it when its IP address changes |
+| `./install.sh https://<domain>/xiaozhi/ota/` | Encrypted connection, see [below](#encrypted-connection) |
 
-Pass the address when the detected one is wrong (for example with a VPN on); it must start with `http://` and contain no spaces or quotes. With no board connected, the script builds and stops. With several serial ports, run it in a terminal to choose one.
+Pass the address when the detected one is wrong (for example with a VPN on); it must start with `http://` or `https://` and contain no spaces or quotes. With no board connected, the script builds and stops. With several serial ports, run it in a terminal to choose one.
+
+### Encrypted connection
+
+By default the voice and the token of the board travel unencrypted on the home network. With [HTTPS](../README.md#open-the-page-from-other-devices) turned on, the board can use the same domain:
+
+1. In `server/`, run `docker compose up -d --build`. Update the server first: the new firmware does not work with the old one.
+2. Connect the board by USB and install the firmware with the domain. In `firmware/`, with `WEB_CERT=cloudflare`:
+
+   ```bash
+   ./install.sh https://tha.example.com/xiaozhi/ota/
+   ```
+
+   With `WEB_CERT=local`, add the `root.crt` you copied out of Caddy:
+
+   ```bash
+   ./install.sh --ca ../server/root.crt https://my-computer.local/xiaozhi/ota/
+   ```
+
+Wi-Fi and pairing are kept. From then on the board talks only to a server with a valid certificate for that name, and never goes back to plain HTTP: pass the same address at every update. To return to an unencrypted connection, install again with the `http://` address.
+
+With `local`, the certificate is inside the firmware. If you delete the `caddy_data` volume, Caddy makes a new one: copy `root.crt` out and install again.
 
 ## First start
 
@@ -110,7 +132,7 @@ flowchart TB
     B[Board: microphone, speaker, screen]
     S[Server on this computer]
     L[LLM provider]
-    B -- "audio and tools, WebSocket, port 8001" --> S
+    B -- "audio and tools, WebSocket" --> S
     S -- "answer audio, face, tts" --> B
     S -- "questions" --> L
 ```
@@ -124,6 +146,7 @@ The board sends sound and shows what the server says; it reports its state to th
 | Disconnected face, "Can't reach the server" | The server runs (`http://127.0.0.1:8000/health` answers on the computer); the firmware has this computer's current address or its `.local` name; board and computer share the network |
 | Error face, no voice | The server has no API key or the limit is reached. Check Settings on the web page. |
 | Board cannot reach the server, computer is the same | Mac firewall: allow incoming connections for the server on port 8001 (System Settings, Network, Firewall). |
+| Disconnected face only after installing with `https://` | `docker compose logs caddy`; the page opens at the same domain from another device; with `local`, the firmware has the current `root.crt`; no other server address is saved in the board's Wi-Fi setup page, because that one wins |
 | Board does not answer over USB, `install.sh` cannot flash | Unplug and replug the cable. Use a cable that carries data, not only power. Then run again. |
 | Want to see what the board does | Serial log at **115200** baud: `screen /dev/cu.usbmodem* 115200` (quit: Ctrl-A, K) |
 | Pairing code not accepted | Expired (10 minutes) or mistyped: check the code on the board |

@@ -132,9 +132,11 @@ Audio is never stored.
 |---|---|---|
 | 8000 | this computer only | the web page, `/health`, the test client |
 | 8001 | the home network | boards only; everything else is 404 |
-| 80, 443 | the home network, only with HTTPS turned on | Caddy: 443 passes the web page on to port 8000, 80 only redirects to it |
+| 80, 443 | the home network, only with HTTPS turned on | Caddy: 443 passes `/xiaozhi/*` on to port 8001 and the rest to port 8000, 80 only redirects to it |
 
 The web page and the boards have separate ports because port 8000 has no encryption, so it must not be reachable from the network, while the board must reach the server. Other devices open the page through [Caddy](../README.md#open-the-page-from-other-devices), which adds HTTPS. The WebSocket of port 8000 asks for no token, so it answers only to local names and not to the domain.
+
+A board installed with an `https://` address uses 443 and checks the certificate; the others use 8001, unencrypted: see [Encrypted connection](firmware.md#encrypted-connection). The server gives the board a `wss://` address when the request came through Caddy, which it knows from `X-Forwarded-Proto`. A board on 443 keeps one connection open for its status reports, to avoid a handshake every few seconds.
 
 ### Pairing a board
 

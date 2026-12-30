@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the ThAssistant firmware (xiaozhi-esp32 + our patch and board) and flashes it over USB.
-# Usage: ./install.sh [--build-only] [http://<computer-address>:8001/xiaozhi/ota/]
+# Usage: ./install.sh [--build-only] [--ca root.crt] [http(s)://<server>/xiaozhi/ota/]
+# --ca adds the root certificate of a server with WEB_CERT=local (needs an https:// address).
 set -euo pipefail
 
 XIAOZHI_VERSION=v2.6.1
@@ -18,16 +19,31 @@ SRC="$BUILD_DIR/xiaozhi"
 
 BUILD_ONLY=0
 URL=""
-for arg in "$@"; do
-  case "$arg" in
+CA=""
+while (( $# )); do
+  case "$1" in
     --build-only) BUILD_ONLY=1 ;;
-    *) URL="$arg" ;;
+    --ca)
+      [[ $# -ge 2 && -n $2 ]] || die "--ca needs a file"
+      CA=$2
+      shift ;;
+    *) URL="$1" ;;
   esac
+  shift
 done
 
 # The URL goes into sdkconfig as CONFIG_OTA_URL="...", so quotes and spaces would break it.
-if [[ -n $URL ]] && [[ $URL != http://* || $URL == *[[:space:]\"\']* ]]; then
-  die "the server address must start with http:// and contain no quotes or spaces: $URL"
+if [[ -n $URL ]] && [[ ( $URL != http://* && $URL != https://* ) || $URL == *[[:space:]\"\']* ]]; then
+  die "the server address must start with http:// or https:// and contain no quotes or spaces: $URL"
+fi
+
+if [[ -n $CA ]]; then
+  [[ $URL == https://* ]] || die "--ca needs an https:// address"
+  [[ -r $CA ]] || die "cannot read $CA"
+  if ! grep -q "BEGIN CERTIFICATE" "$CA"; then die "$CA is not a certificate (no BEGIN CERTIFICATE)"; fi
+  if grep -q "PRIVATE KEY" "$CA"; then die "$CA contains a private key: never put root.key in a firmware"; fi
+  # The script changes directory later, so keep an absolute path.
+  CA="$(cd "$(dirname "$CA")" && pwd)/$(basename "$CA")"
 fi
 
 default_ip() {
@@ -64,15 +80,23 @@ rm -rf main/boards/"$BOARD"
 git apply "$HERE/xiaozhi.patch" \
   || die "xiaozhi.patch does not fit xiaozhi-esp32 $XIAOZHI_VERSION: fix the patch in firmware/ (see the file named above)"
 cp -R "$HERE/boards/$BOARD" main/boards/
+rm -f tha-root.pem
+if [[ -n $CA ]]; then
+  cp "$CA" tha-root.pem
+fi
 
 # Only the copy gets the address: tracked files never contain it.
-python3 - "main/boards/$BOARD/config.json" "$URL" <<'PY'
+python3 - "main/boards/$BOARD/config.json" "$URL" "$CA" <<'PY'
 import json, sys
-path, url = sys.argv[1], sys.argv[2]
+path, url, ca = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(path) as f:
     cfg = json.load(f)
 for build in cfg["builds"]:
-    build.setdefault("sdkconfig_append", []).append(f'CONFIG_OTA_URL="{url}"')
+    append = build.setdefault("sdkconfig_append", [])
+    append.append(f'CONFIG_OTA_URL="{url}"')
+    if ca:
+        append.append("CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y")
+        append.append('CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="tha-root.pem"')
 with open(path, "w") as f:
     json.dump(cfg, f, indent=4)
     f.write("\n")
