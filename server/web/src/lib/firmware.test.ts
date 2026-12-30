@@ -5,9 +5,7 @@ import { MESSAGES } from './api.ts';
 import type { BoardUpdate } from './boards.ts';
 
 const upd = (over: Partial<BoardUpdate> = {}): BoardUpdate => ({
-  available: '1.0.0',
   installed: '1.0.0',
-  outdated: false,
   needs_cable: false,
   stage: null,
   progress: null,
@@ -46,26 +44,18 @@ test('firmwareText gives a generic failure for an unknown error code, even a pro
   assert.deepEqual(firmwareText(upd({ error: 'toString' })), { kind: 'failed', text: 'The update failed. Try again.' });
 });
 
-test('firmwareText says when no firmware is published', () => {
-  assert.deepEqual(firmwareText(upd({ available: null })), { kind: 'info', text: 'No firmware has been published for this server yet.' });
-});
-
 test('firmwareText asks for the cable when the board needs it', () => {
-  assert.deepEqual(firmwareText(upd({ needs_cable: true, outdated: true })), { kind: 'warning', text: MESSAGES.needs_cable });
+  assert.deepEqual(firmwareText(upd({ needs_cable: true })), { kind: 'warning', text: MESSAGES.needs_cable });
 });
 
 test('firmwareText says when the install just finished', () => {
   assert.deepEqual(firmwareText(upd({ done: true })), { kind: 'ok', text: 'Firmware installed.' });
 });
 
-test('firmwareText says when a new firmware is available', () => {
-  assert.deepEqual(firmwareText(upd({ outdated: true, installed: '0.9.0' })), { kind: 'info', text: 'A new firmware is available.' });
-});
-
 test('firmwareText says when the board has the firmware of this server', () => {
   assert.deepEqual(firmwareText(upd()), { kind: 'ok', text: 'The board has the firmware of this server.' });
 });
 
-test('firmwareText says nothing when the installed version is unknown and no update is due', () => {
-  assert.equal(firmwareText(upd({ available: '1.0.0', installed: null })), null);
+test('firmwareText says nothing when the installed version is unknown', () => {
+  assert.equal(firmwareText(upd({ installed: null })), null);
 });

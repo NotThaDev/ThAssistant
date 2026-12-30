@@ -27,5 +27,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Firmware $(cat firmware/VERSION)"
-          --notes "To use it, put its firmware.json in server/firmware/."
-          server/firmware/*.bin server/firmware/firmware.json server/firmware/licenses.txt
+          --notes "Install it from the web page of Tha."
+          firmware/.build/release/*

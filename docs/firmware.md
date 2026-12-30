@@ -8,12 +8,31 @@ Tha's board is a Freenove ESP32-S3 with a 2.8-inch screen, without touch. It lis
 - The server running (see [Setup](../README.md#setup)), and your phone for Wi-Fi setup.
 - Only for the script: a Mac with Docker running (the first build downloads the ESP-IDF image and takes a while) and [uv](https://docs.astral.sh/uv/) for `uvx` (`brew install uv`).
 
+## Two sources
+
+The web page installs the firmware from one of two places, both over USB and over Wi-Fi:
+
+| Source | What it is |
+|---|---|
+| **Latest release** | The last one published on GitHub. The server finds it and downloads it when you press the button. **None is published yet** |
+| **Code of this repository** | The `firmware/` folder as it is now, with your changes: the button builds it, then installs it |
+
+The second one needs the builder, a container with Espressif's compiler. Start it once in the `server` folder; the first time it downloads 13 GB:
+
+```bash
+docker compose --profile builder up -d
+```
+
+To start it always together with the server, and stop it with `docker compose down`, put `COMPOSE_PROFILES=builder` in `.env`.
+
+The first build takes a few minutes, the next ones about one, and there is none when nothing changed. If the code has an error, the page shows it. The whole log: `docker compose logs builder`.
+
 ## Install from the browser
 
-For a new board, with no ESP-IDF and no terminal. It needs a firmware on the server: **none is published yet**, so for now build one with [`./install.sh --local`](#your-own-changes). It was tried only with a fake board.
+For a new board, with no ESP-IDF and no terminal. It was tried only with a fake board.
 
 1. On a computer, open the web page in **Chrome or Edge**, on `localhost` or over HTTPS: browsers allow USB only there.
-2. Connect the board by USB, open **Settings**, then **Boards**, and press **Install over USB**. Choose the board in the list of the browser. It takes about two minutes.
+2. Connect the board by USB, open **Settings**, then **Boards**, press the button of one of the [two sources](#two-sources) and choose the board in the list of the browser. Writing takes about two minutes.
 3. On your phone, join the Wi-Fi network whose name is on the screen of the board, and open the address shown there.
 4. Open **Advanced**, enter the server's address as **Custom OTA URL** and save: `http://<address of the server>:8001/xiaozhi/ota/`. Do this before choosing the Wi-Fi, or the board opens its network again to ask for it.
 5. Choose your Wi-Fi, then enter the pairing code of the board in **Settings**, **Boards**.
@@ -38,7 +57,7 @@ The script puts this computer's address in the firmware, builds it in the offici
 |---|---|
 | `./install.sh` | Builds and flashes |
 | `./install.sh --build-only` | Builds, flashes nothing |
-| `./install.sh --local` | Builds this folder for the "Update" button of the web page: see [Your own changes](#your-own-changes) |
+| `./install.sh --local` | Builds for the web page, as the builder does |
 | `./install.sh http://<computer-address>:8001/xiaozhi/ota/` | Uses this address instead of the detected one |
 | `./install.sh "http://$(scutil --get LocalHostName).local:8001/xiaozhi/ota/"` | On a Mac: uses its name, so the board still finds it when its IP address changes |
 
@@ -46,9 +65,9 @@ Pass the address when the detected one is wrong (for example with a VPN on); it 
 
 ## Update over Wi-Fi
 
-Open **Board** in the web page: the **Firmware** card shows the version of the board and the one of the server, and has **Update** or, when they are the same, **Reinstall**. The board downloads about 7 MB from the server, shows the progress and restarts. Wi-Fi and pairing are kept.
+Open **Board** in the web page: the **Firmware** card has a button for each of the [two sources](#two-sources). The board downloads about 7 MB from the server, shows the progress and restarts. Wi-Fi and pairing are kept. This was not tried on the real board yet.
 
-- **No firmware is published yet**, so the card says so and has no button, unless you build one: [Your own changes](#your-own-changes). The update was not tried on the real board yet either.
+- **Changing the code:** save the file, press **Build and install**. Tha keeps answering during the build.
 - **A board installed before version 1.0.0 needs the cable once more**, with `./install.sh` or from the browser: it has smaller partitions and does not know the command.
 - The page refuses, and says why, when the board is not connected, is in a conversation, has a timer, or has less than 30% of battery and no power.
 - If the download stops in the middle, the board keeps the old firmware. If the new one gets no answer from the server for 5 minutes, or crashes, the board goes back to the old one.
@@ -56,27 +75,12 @@ Open **Board** in the web page: the **Firmware** card shows the version of the b
 
 The server's address: the one typed in the Wi-Fi setup page of the board ("Custom OTA URL") wins, then the one that `install.sh` put in the firmware, then the one the board saved before an update. A firmware with none opens the Wi-Fi setup.
 
-### Your own changes
-
-To install the code of this folder with no cable, tag or release, on the computer that runs the server:
-
-```bash
-cd firmware
-./install.sh --local
-```
-
-It builds the firmware and puts it in `server/firmware/local/`. The web page then offers **Update**, with a version like `1.0.0-local.1230031500`; the server needs no restart. The board keeps its server address.
-
-The local firmware wins over the published one, also after a `git pull`. To go back, delete `server/firmware/local/firmware.json` and press **Update** in the page.
-
 ### Publishing a firmware
 
 1. Change `firmware/VERSION` and merge it.
 2. Push the tag `firmware-v<version>`. CI builds the firmware and attaches it to a GitHub release, with the licenses.
-3. Put the `firmware.json` of the release in `server/firmware/` and merge it: `gh release download firmware-v<version> -p firmware.json -D server/firmware --clobber`.
 
-From then on `docker compose up -d --build` downloads that firmware and checks its SHA-256.
-
+Every server finds it from then on, within 10 minutes. Try the version on a real board first: the tag publishes it for everyone.
 
 ## First start
 
@@ -174,8 +178,8 @@ The board sends sound and shows what the server says; it reports its state to th
 | Error face, no voice | The server has no API key or the limit is reached. Check Settings on the web page. |
 | Board cannot reach the server, computer is the same | Mac firewall: allow incoming connections for the server on port 8001 (System Settings, Network, Firewall). |
 | Board does not answer over USB, `install.sh` cannot flash | Unplug and replug the cable. Use a cable that carries data, not only power. Then run again. |
-| "Install over USB" says that the board is in use | Close the serial monitor and other tabs of the page |
-| "Install over USB" says that the board does not answer | Unplug it, hold BOOT while you plug it back in, and try again |
+| The page says that the board is in use | Close the serial monitor and other tabs of the page |
+| The page says that the board does not answer | Unplug it, hold BOOT while you plug it back in, and try again |
 | Want to see what the board does | Serial log at **115200** baud: `screen /dev/cu.usbmodem* 115200` (quit: Ctrl-A, K) |
 | Pairing code not accepted | Expired (10 minutes) or mistyped: check the code on the board |
 
@@ -185,7 +189,7 @@ Tried on the real board: pairing, questions by wake word, interrupting Tha with 
 
 Not tried yet:
 
-- "Install over USB" from the browser, on an erased board and on one already in use.
+- The install over USB from the browser, on an erased board and on one already in use.
 - An update and a reinstall over Wi-Fi, a download cut in the middle, and going back to the old firmware.
 - "Thavis" from 2 metres, and how often it wakes up by mistake in a day. From close up it works.
 - "Thavis" to stop a ringing timer or interrupt an answer.

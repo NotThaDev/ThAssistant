@@ -45,13 +45,28 @@ test('installErrorText falls back to the generic text', () => {
   assert.equal(installErrorText(new Error('boom')), 'Something went wrong. Reload the page.');
 });
 
-test('install touches no board when the firmware went away', async () => {
+test('installErrorText says the board was unplugged', () => {
+  assert.equal(installErrorText(new InstallError('unplugged')), 'The board was unplugged. Connect it and press the button again: the build is ready.');
+});
+
+test('install downloads the parts of the chosen source and version before it opens the port', async () => {
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => Response.json({ version: null, parts: [] });
-  const port = { open: () => assert.fail('the board was opened') } as unknown as SerialPort;
+  const calls: string[] = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).endsWith('/github/1.0.0')) return Response.json({ version: '1.0.0', parts: [{ name: 'app.bin', address: 0, size: 3 }] });
+    return new Response(new Uint8Array([1, 2, 3]));
+  };
+  const port = {
+    open: async () => {
+      calls.push('open');
+      throw new Error('busy');
+    },
+  } as unknown as SerialPort;
   try {
-    await assert.rejects(install(port, () => {}), { status: 503, code: 'no_firmware' });
+    await assert.rejects(install(port, 'github', '1.0.0', () => {}), { code: 'port_busy' });
   } finally {
     globalThis.fetch = realFetch;
   }
+  assert.deepEqual(calls, ['/api/firmware/github/1.0.0', '/api/firmware/github/1.0.0/app.bin', 'open']);
 });

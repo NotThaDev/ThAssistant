@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS boards (
     last_seen timestamptz
 );
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS last_state jsonb;  -- last report and last 5 minutes, overwritten
-ALTER TABLE boards ADD COLUMN IF NOT EXISTS updating boolean NOT NULL DEFAULT false;
+ALTER TABLE boards DROP COLUMN IF EXISTS updating;
+ALTER TABLE boards ADD COLUMN IF NOT EXISTS update_target text;  -- "<source> <version>" during an update
 """
 
 
@@ -312,7 +313,7 @@ async def save_board(device_id: str, client_id: str) -> None:
         await conn.execute(
             "INSERT INTO boards (device_id, client_id) VALUES (%s, %s) "
             "ON CONFLICT (device_id) DO UPDATE SET client_id = EXCLUDED.client_id, token_hash = NULL, "
-            "created_at = now(), last_seen = NULL, last_state = NULL, updating = false",
+            "created_at = now(), last_seen = NULL, last_state = NULL, update_target = NULL",
             (device_id, client_id),
         )
 
@@ -353,15 +354,15 @@ async def save_state(device_id: str, state: dict) -> None:
         await conn.execute("UPDATE boards SET last_state = %s WHERE device_id = %s", (Jsonb(state), device_id))
 
 
-async def set_updating(device_id: str, updating: bool) -> None:
+async def set_updating(device_id: str, target: str | None) -> None:
     async with _pool.connection() as conn:
-        await conn.execute("UPDATE boards SET updating = %s WHERE device_id = %s", (updating, device_id))
+        await conn.execute("UPDATE boards SET update_target = %s WHERE device_id = %s", (target, device_id))
 
 
-async def updating_ids() -> list[str]:
+async def updating_ids() -> list[tuple[str, str]]:
     async with _pool.connection() as conn:
-        rows = await (await conn.execute("SELECT device_id FROM boards WHERE updating")).fetchall()
-    return [row[0] for row in rows]
+        rows = await (await conn.execute("SELECT device_id, update_target FROM boards WHERE update_target IS NOT NULL")).fetchall()
+    return [(row[0], row[1]) for row in rows]
 
 
 async def list_boards() -> list[dict]:

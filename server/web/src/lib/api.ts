@@ -25,7 +25,8 @@ export const MESSAGES: Record<string, string> = {
   invalid_input: 'Some fields are not valid.',
   board_offline: 'The board is not connected. Check that it is on.',
   weather_unavailable: 'The weather is not available right now.',
-  no_firmware: 'This server has no firmware to install.',
+  builder_off: 'The builder is not running.',
+  github_unavailable: 'The firmware could not be downloaded from GitHub. Try again later.',
   already_updating: 'An update is already in progress.',
   needs_cable: 'This board needs one more install over USB, from Settings, Boards. After that it updates from here.',
   board_busy: 'The board is in a conversation or has a timer. Try again when it is free.',
@@ -61,7 +62,7 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
   }
   if (res.status === 401 && path !== '/login') onExpired();
   if (res.ok) {
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204 || res.status === 202) return undefined as T; // no body to read
     try {
       return await res.json();
     } catch {

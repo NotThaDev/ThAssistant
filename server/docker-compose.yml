@@ -43,8 +43,9 @@ services:
     volumes:
       - models:/models
       - secrets:/secrets:ro
-      # The firmware built here with install.sh --local, if any: it wins over the published one.
+      # The firmware built from this repository.
       - ./firmware/local:/srv/firmware/local:ro
+    networks: [default, builder]
     depends_on:
       setup:
         condition: service_completed_successfully
@@ -52,7 +53,30 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Optional, for "Build and install" in the page: docker compose --profile builder up -d
+  # It sees only the firmware, never .env, and has no port on this computer. The image is 13 GB.
+  builder:
+    profiles: [builder]
+    # The same digest as in firmware/install.sh.
+    image: espressif/idf@sha256:fa1b85b314e104e8b27db06c51ba232fce83146118b7c22858fb71d668d66d39
+    command: ["python3", "/repo/firmware/builder.py"]
+    init: true
+    environment:
+      THA_BUILD_DIR: /build
+      IN_IDF_IMAGE: "1"
+    volumes:
+      - ../firmware:/repo/firmware:ro
+      - ../LICENSE:/repo/LICENSE:ro
+      - ./firmware/local:/repo/server/firmware/local
+      - firmware_build:/build
+    networks: [builder]
+    restart: unless-stopped
+
 volumes:
   pgdata:
   models:
   secrets:
+  firmware_build:
+
+networks:
+  builder:  # so the builder cannot reach the database

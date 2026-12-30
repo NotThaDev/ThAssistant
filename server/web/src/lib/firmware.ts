@@ -21,10 +21,8 @@ export function firmwareText(u: BoardUpdate): FirmwareText | null {
   if (u.stage === 'restart') return { kind: 'info', text: 'The board is restarting. This can take a minute.' };
   if (u.stage === 'assets') return { kind: 'info', text: `Downloading fonts, images and wake word: ${pct}. Keep the board on.` };
   if (u.error) return { kind: 'failed', text: ERRORS.get(u.error) ?? 'The update failed. Try again.' };
-  if (u.available === null) return { kind: 'info', text: 'No firmware has been published for this server yet.' };
   if (u.needs_cable) return { kind: 'warning', text: MESSAGES.needs_cable };
   if (u.done) return { kind: 'ok', text: 'Firmware installed.' };
-  if (u.outdated) return { kind: 'info', text: 'A new firmware is available.' };
   if (u.installed !== null) return { kind: 'ok', text: 'The board has the firmware of this server.' };
   return null;
 }

@@ -1,25 +1,37 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { BuildLog, FirmwareSources } from '@/components/firmware-sources';
 import { ConfirmDialog } from '@/components/confirm';
 import { Live, MessageText } from '@/components/message';
 import { Meter } from '@/components/meter';
-import { Button } from '@/components/ui/button';
-import { api, errorText } from '@/lib/api';
+import { errorText } from '@/lib/api';
+import { BuildError, getFirmware, prepare, type FirmwareState, type Source } from '@/lib/firmware-source';
 import type { Message } from '@/lib/message';
-import { install, installErrorText, SERVER_PLACEHOLDER, serverAddress, unsupportedReason, type FirmwareList } from '@/lib/usb-install';
+import { install, installErrorText, InstallError, SERVER_PLACEHOLDER, serverAddress, unsupportedReason } from '@/lib/usb-install';
 
 export function UsbInstall() {
   const [unsupported] = useState(() => unsupportedReason(navigator, window.isSecureContext));
-  const [list, setList] = useState<FirmwareList | null>(null); // null = not here yet
+  const [firmware, setFirmware] = useState<FirmwareState | null>(null); // null = not here yet
+  const [listError, setListError] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [log, setLog] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<Source | null>(null);
+  const [busy, setBusy] = useState<Source | null>(null);
+  const [building, setBuilding] = useState<number | null>(null);
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<number | null>(null); // null = still connecting
   const [done, setDone] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+
+  function check() {
+    setListError(null);
+    getFirmware().then(setFirmware, (err: unknown) => setListError(errorText(err)));
+  }
 
   useEffect(() => {
-    if (unsupported) return;
-    api.get<FirmwareList>('/firmware').then(setList, (err) => setMessage(['failed', errorText(err)]));
+    if (!unsupported) check();
   }, [unsupported]);
+
+  useEffect(() => () => abort.current?.abort(), []);
 
   // Leaving during the write would leave a half-written board.
   useEffect(() => {
@@ -29,8 +41,10 @@ export function UsbInstall() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [installing]);
 
-  async function start() {
-    setConfirming(false);
+  async function start(source: Source) {
+    setConfirming(null);
+    const fw = firmware;
+    if (!fw) return;
     let port: SerialPort;
     try {
       port = await navigator.serial.requestPort(); // must stay within the click
@@ -39,16 +53,32 @@ export function UsbInstall() {
       setMessage(['failed', errorText(err)]);
       return;
     }
+    const controller = new AbortController();
+    abort.current = controller;
     setMessage(null);
+    setLog(null);
     setDone(false);
     setProgress(null);
-    setInstalling(true);
+    setBusy(source);
     try {
-      await install(port, setProgress);
+      const version = await prepare(source, fw, controller.signal, setBuilding);
+      setBuilding(null);
+      if ((port as { connected?: boolean }).connected === false) throw new InstallError('unplugged');
+      setBusy(null);
+      setInstalling(true);
+      await install(port, source, version, setProgress);
       setDone(true);
     } catch (err) {
-      setMessage(['failed', installErrorText(err)]);
+      if (controller.signal.aborted) return;
+      if (err instanceof BuildError) {
+        setMessage(['failed', 'The build failed.']);
+        setLog(err.message);
+      } else {
+        setMessage(['failed', installErrorText(err)]);
+      }
     } finally {
+      setBusy(null);
+      setBuilding(null);
       setInstalling(false);
     }
   }
@@ -64,10 +94,20 @@ export function UsbInstall() {
       </p>
       {unsupported ? (
         <MessageText kind="info">{unsupported}</MessageText>
-      ) : list && list.version === null ? (
-        <MessageText kind="info">No firmware has been published for this server yet.</MessageText>
       ) : (
         <>
+          {building !== null && (
+            <>
+              {/* The percentage changes often: the screen reader gets the text without it. */}
+              <div aria-hidden="true">
+                <MessageText kind="info">{`Building the firmware: ${building}%.`}</MessageText>
+              </div>
+              <div role="status" className="sr-only">
+                Building the firmware.
+              </div>
+              <Meter label="Firmware build" value={building} min={0} max={100} text={building + '%'} />
+            </>
+          )}
           {installing && (
             <>
               {/* The percentage changes often: the screen reader gets the text without it. */}
@@ -83,6 +123,7 @@ export function UsbInstall() {
             </>
           )}
           <Live message={message} />
+          <BuildLog text={log} />
           {done && (
             <div className="space-y-3">
               <MessageText kind="ok">Firmware installed.</MessageText>
@@ -105,20 +146,28 @@ export function UsbInstall() {
               </div>
             </div>
           )}
-          {list && list.version !== null && (
-            <Button type="button" variant="outline" className="w-fit" disabled={installing} onClick={() => setConfirming(true)}>
-              Install over USB
-            </Button>
-          )}
+          <FirmwareSources
+            firmware={firmware}
+            error={listError}
+            installed={null}
+            disabled={installing}
+            busy={busy}
+            labels={{ update: 'Install', reinstall: 'Install', build: 'Build and install' }}
+            onPick={setConfirming}
+            onCheck={check}
+          />
         </>
       )}
       <ConfirmDialog
-        open={confirming}
-        title="Install the firmware?"
-        description="This replaces the software on the board you choose next. It takes about two minutes: keep the cable connected and this page open. A Wi-Fi network and a pairing already saved by Tha are kept."
+        open={confirming !== null}
+        title={confirming === 'local' ? 'Build and install the firmware?' : 'Install the firmware?'}
+        description={
+          (confirming === 'local' ? 'You choose the board now, then the build starts, if something changed. ' : '') +
+          'This replaces the software on the board you choose next. Writing takes about two minutes: keep the cable connected and this page open. A Wi-Fi network and a pairing already saved by Tha are kept.'
+        }
         confirmLabel="Choose the board"
-        onConfirm={() => void start()}
-        onCancel={() => setConfirming(false)}
+        onConfirm={() => confirming && void start(confirming)}
+        onCancel={() => setConfirming(null)}
       />
     </div>
   );

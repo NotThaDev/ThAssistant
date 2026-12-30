@@ -1,6 +1,5 @@
-import { api, ApiFailure, errorText } from './api.ts';
-
-export type FirmwareList = { version: string | null; parts: { name: string; address: number; size: number }[] };
+import { ApiFailure, errorText } from './api.ts';
+import { firmwareFiles, type FirmwareFiles, type Source } from './firmware-source.ts';
 
 export const SERVER_PLACEHOLDER = '<address of the server>'; // the page cannot know the LAN address when it is opened on localhost
 
@@ -24,7 +23,7 @@ export function overallProgress(sizes: number[], index: number, written: number)
   return Math.min(100, Math.floor((done * 100) / total));
 }
 
-export type InstallCode = 'port_busy' | 'no_answer' | 'wrong_board' | 'write_failed';
+export type InstallCode = 'port_busy' | 'no_answer' | 'wrong_board' | 'write_failed' | 'unplugged';
 
 export class InstallError extends Error {
   readonly code: InstallCode;
@@ -40,16 +39,17 @@ const TEXT: Record<InstallCode, string> = {
   no_answer: 'The board does not answer. Unplug it, hold BOOT while you plug it back in, then try again.',
   wrong_board: 'This is not a Freenove ESP32-S3 board with 16 MB of memory. Nothing was written.',
   write_failed: 'The installation stopped. The board may not start until you install again: leave it connected and try again.',
+  unplugged: 'The board was unplugged. Connect it and press the button again: the build is ready.',
 };
 
 export function installErrorText(err: unknown): string {
   return err instanceof InstallError ? TEXT[err.code] : errorText(err);
 }
 
-async function download(name: string, size: number): Promise<Uint8Array> {
+async function download(path: string, size: number): Promise<Uint8Array> {
   let res: Response;
   try {
-    res = await fetch('/api/firmware/' + name, { credentials: 'same-origin' });
+    res = await fetch('/api/firmware/' + path, { credentials: 'same-origin' });
   } catch {
     throw new ApiFailure(0, 'network');
   }
@@ -60,10 +60,9 @@ async function download(name: string, size: number): Promise<Uint8Array> {
 }
 
 // Downloads everything before the board is touched: a failed download must not leave a half-written board.
-export async function install(port: SerialPort, onProgress: (percent: number) => void): Promise<void> {
-  const list = await api.get<FirmwareList>('/firmware');
-  if (list.version === null) throw new ApiFailure(503, 'no_firmware'); // it went away while the page was open
-  const files = await Promise.all(list.parts.map((part) => download(part.name, part.size)));
+export async function install(port: SerialPort, source: Source, version: string, onProgress: (percent: number) => void): Promise<void> {
+  const list: FirmwareFiles = await firmwareFiles(source, version);
+  const files = await Promise.all(list.parts.map((part) => download(`${source}/${version}/${part.name}`, part.size)));
   const sizes = list.parts.map((part) => part.size);
 
   // Chrome fails to open a port that another program or tab holds. esptool-js opens it later, where that
