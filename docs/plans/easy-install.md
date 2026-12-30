@@ -157,7 +157,7 @@ Done when a board erased completely becomes a paired Tha by following only the R
 
 ## Before publishing the first firmware
 
-The repository has no license file, so others have no clear permission to use it. **The user must choose one.** The release also needs the notices of xiaozhi (MIT) and of the libraries in the firmware.
+The license of the repository is MIT, chosen by the user. The release also has the notices of xiaozhi (MIT) and of the libraries in the firmware, in `licenses.txt`. Before the first tag, the update must work on a real board.
 
 ## Out of scope
 

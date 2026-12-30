@@ -14,10 +14,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - name: Check the tag and the license
+      - name: Check the tag
         run: |
           test "$GITHUB_REF_NAME" = "firmware-v$(cat firmware/VERSION)" || { echo "::error::the tag does not match firmware/VERSION"; exit 1; }
-          test -f LICENSE || { echo "::error::choose the license of the repository first"; exit 1; }
       # The ESP-IDF image is 13 GB: the tools that come with the runner leave too little space.
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache

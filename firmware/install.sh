@@ -108,7 +108,9 @@ if [[ -n $OUT ]]; then
   cp build/generated_assets.bin "$OUT/assets.bin"
   # The licenses of everything that ends in the firmware, to publish with it.
   {
-    printf '== ESP-IDF ==\n\n'
+    printf '== ThAssistant ==\n\n'
+    cat "$HERE/../LICENSE"
+    printf '\n== ESP-IDF ==\n\n'
     docker run --rm --entrypoint cat "$IDF_IMAGE" /opt/esp/idf/LICENSE
     for file in LICENSE managed_components/*/LICENSE*; do
       printf '\n== %s ==\n\n' "$file"

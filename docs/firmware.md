@@ -58,7 +58,7 @@ The local firmware wins over the published one, also after a `git pull`. To go b
 ### Publishing a firmware
 
 1. Change `firmware/VERSION` and merge it.
-2. Push the tag `firmware-v<version>`. CI builds the firmware and attaches it to a GitHub release, with the licenses. It stops if the repository has no `LICENSE`.
+2. Push the tag `firmware-v<version>`. CI builds the firmware and attaches it to a GitHub release, with the licenses.
 3. Put the `firmware.json` of the release in `server/firmware/` and merge it: `gh release download firmware-v<version> -p firmware.json -D server/firmware --clobber`.
 
 From then on `docker compose up -d --build` downloads that firmware and checks its SHA-256.
