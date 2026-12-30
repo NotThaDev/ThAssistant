@@ -43,7 +43,7 @@ Proposed here:
   - `MediaRemote` is a private function, so an update of macOS can change it. If the trial fails, the other way is to press the media keys from the program, which needs the Accessibility permission. That permission lets a program control everything, so the user decides then.
 - **Suspend, restart and shut down** answer first and act one second later, or the answer would be lost. An app with unsaved work can stop a restart: Tha says "I asked the Mac to restart", not "done".
 
-Checked on macOS 27.3 on 29 December 2026: Calculator opened and closed without any permission, the Italian names of the apps can be read, `SACLockScreenImmediate` exists. On 30 December: a script can read what macOS has as "Now Playing" without any permission; a `websockets` client that trusts only the saved certificate connects to `uvicorn`, and refuses the same server with another certificate. **Not tried yet:** sending a media command, locking, suspending, restarting, and which permissions macOS asks for when the program starts at login.
+Checked on macOS 27.3 on 29 December 2026: Calculator opened and closed without any permission, the Italian names of the apps can be read, `SACLockScreenImmediate` exists. On 30 December: a script can read what macOS has as "Now Playing" without any permission; a `websockets` client that trusts only the saved certificate connects to `uvicorn`, and refuses the same server with another certificate. From a LaunchAgent, with no question from macOS: play and pause on Spotify, reading "Now Playing" and the volume, reaching the server by its `.local` name. **Not tried yet:** videos in the browser, locking, suspending, restarting.
 
 ## Flow
 
