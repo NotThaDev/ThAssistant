@@ -48,7 +48,8 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 | `llm.py` | Requests to the model and the tool loop |
 | `mcp.py` | Asks the board for its tools and calls them |
 | `intents.py`, `durations.py` | Questions answered without the model, lengths of time in words |
-| `weather.py` | `get_weather`, the only tool that runs on the server |
+| `weather.py` | `get_weather`, a tool that runs on the server |
+| `computers.py`, `tls.py` | Paired computers: pairing, connection, commands, `control_computer`; the certificate of port 8002 |
 | `texts.py` | Everything Tha says on its own, in both languages |
 | `config.py`, `db.py` | Settings and PostgreSQL |
 | `auth.py`, `api.py` | Sign-in and the API behind the web page |
@@ -68,7 +69,7 @@ The Content Security Policy blocks `<style>` tags added by scripts. Some librari
 
 ## Tools
 
-The board tells the server which tools it has when it connects, so a new tool in the firmware needs no change here. This uses MCP, a standard way to describe and call tools. The test client provides six tools with the names of the board, and prints each call.
+The board tells the server which tools it has when it connects, so a new tool in the firmware needs no change here. This uses MCP, a standard way to describe and call tools. The tool for the computer, `control_computer`, is different: the server defines it, in `computers.py`. The test client provides six tools with the names of the board, and prints each call.
 
 ## Dashboards
 
@@ -124,17 +125,19 @@ The board has no charging pin. `usb` says for certain that a computer is connect
 |---|---|
 | `messages` | Every question, answer and tool call, by device. This is Tha's memory |
 | `boards` | Paired boards: ids, a hash of the token, last connection |
-| `settings` | Values that win over `.env`. The API key is encrypted with `SECRET_KEY`. The password chosen in the web page is a scrypt hash, and `ADMIN_PASSWORD` in `.env` wins over it |
+| `computers` | Paired computers: name, which one is the default, a hash of the token, last connection |
+| `settings` | Values that win over `.env`, and the certificate of port 8002. The API key and the certificate's private key are encrypted with `SECRET_KEY`. The password chosen in the web page is a scrypt hash, and `ADMIN_PASSWORD` in `.env` wins over it |
 | `llm_usage` | Tokens of each request and, if the provider reports it, requests left |
 
 Audio is never stored.
 
-## Two ports
+## Ports
 
 | Port | Open to | Answers to |
 |---|---|---|
 | 8000 | this computer only | the web page, `/health`, the test client |
 | 8001 | the home network | boards only; everything else is 404 |
+| 8002 | the home network, encrypted | paired computers only; everything else is 404. Closed without `SECRET_KEY` |
 
 They are separate because the web page has no HTTPS yet, so it must not be reachable from the network, while the board must reach the server.
 
@@ -143,6 +146,8 @@ They are separate because the web page has no HTTPS yet, so it must not be reach
 1. An unknown board asks port 8001 for its settings and gets a 6-digit code, valid for 10 minutes.
 2. You type the code in **Settings → Boards** on the web page.
 3. The board asks again and gets its own token, only once. From then on every connection needs that token.
+
+Computers are paired with a code shown on the board: see [Control the computer](computer.md).
 
 Removing a board from the page closes its connection and makes its token useless. The database keeps only a hash of the token, so a lost token cannot be read back: remove the board and pair it again.
 

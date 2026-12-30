@@ -4,10 +4,10 @@ name: CI
 # Do not make these jobs required checks: a skipped workflow leaves them pending and blocks the merge.
 on:
   pull_request:
-    paths: ["server/**", "firmware/boards/**", "firmware/tests/**", "firmware/builder.py", "firmware/install.sh", ".github/workflows/ci.yml"]
+    paths: ["server/**", "firmware/boards/**", "firmware/tests/**", "firmware/builder.py", "firmware/install.sh", "computer/**", ".github/workflows/ci.yml"]
   push:
     branches: [main]
-    paths: ["server/**", "firmware/boards/**", "firmware/tests/**", "firmware/builder.py", "firmware/install.sh", ".github/workflows/ci.yml"]
+    paths: ["server/**", "firmware/boards/**", "firmware/tests/**", "firmware/builder.py", "firmware/install.sh", "computer/**", ".github/workflows/ci.yml"]
 
 permissions:
   contents: read
@@ -58,3 +58,17 @@ jobs:
           docker compose -f server/docker-compose.yml --profile builder config -q
           digest=$(grep -o 'espressif/idf@sha256:[0-9a-f]*' firmware/install.sh)
           grep -q "$digest" server/docker-compose.yml || { echo "::error::install.sh and docker-compose.yml use different ESP-IDF images"; exit 1; }
+
+  computer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Test the program for the computer
+        run: |
+          pip install pytest==9.2.0
+          pytest -q computer
+          bash -n computer/install.sh
