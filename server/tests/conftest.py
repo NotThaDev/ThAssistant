@@ -22,6 +22,7 @@ async def test_db(monkeypatch):
     monkeypatch.setattr(settings, "llm_base_url", "https://env.example/v1")
     monkeypatch.setattr(settings, "llm_api_key", "env-key")
     monkeypatch.setattr(settings, "llm_model", "env-model")
+    monkeypatch.setattr(settings, "weather_city", "Roma")  # the tests expect it, whatever .env says
 
     await db.init_db()
     yield schema

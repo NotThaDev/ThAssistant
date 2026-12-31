@@ -178,11 +178,13 @@ Follow the logs. After each question a line shows how long each part took; the w
 docker compose logs -f server
 ```
 
-Run the tests. They use a fake model, so they cost no requests:
+Run all the tests. They use a fake model, so they cost no requests:
 
 ```bash
-docker compose run --rm -T server pytest -q -p no:cacheprovider
+docker compose build server && docker compose run --rm -T server sh tests/run.sh
 ```
+
+To run one file, use `docker compose run --rm -T server pytest -q -p no:cacheprovider tests/test_session.py`.
 
 GitHub Actions builds the image and runs the same tests on every pull request and on `main` ([ci.yml](../.github/workflows/ci.yml)), except the one that calls the real weather service.
 
