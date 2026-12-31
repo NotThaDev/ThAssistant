@@ -31,7 +31,7 @@ jobs:
       # The real Open-Meteo call is left out: an outage there must not block a PR.
       - name: Run the tests
         run: >-
-          docker compose run --rm -T server pytest -q -p no:cacheprovider
+          docker compose run --rm -T server sh tests/run.sh
           --deselect tests/test_weather.py::test_real_open_meteo_call
 
   firmware-rules:
