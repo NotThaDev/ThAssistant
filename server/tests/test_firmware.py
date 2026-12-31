@@ -11,7 +11,7 @@ from app import db, firmware, live, updates
 from app.config import settings
 from app.main import app
 from test_live import DEVICE, HOST, device, page  # noqa: F401 (fixtures)
-from test_updates import APP, BODY, LOCAL, NEW, OLD, OLD_ASSETS, PARTS, UPDATE, add_local_build, online_board, write_bundle
+from test_updates import APP, BODY, LOCAL, NEW, OLD, OLD_ASSETS, PARTS, UPDATE, add_local_build, online_board, post_update, write_bundle
 
 IDLE = {"state": "idle", "percent": 0, "version": None, "error": None}
 
@@ -280,16 +280,16 @@ async def test_file_route_never_downloads(page, roots, monkeypatch):
 async def test_update_from_github_downloads_first(page, device, roots, monkeypatch):
     await online_board(device, OLD, OLD_ASSETS)
     mock_net(monkeypatch, net(files=published()))
-    assert (await page.post(UPDATE, json={"source": "github", "version": NEW})).status_code == 204
+    assert (await post_update(page, {"source": "github", "version": NEW})).status_code == 204
     assert updates._updates[DEVICE].bundle.source == "github"
 
 
-async def test_update_from_github_unavailable_is_503(page, device, roots, monkeypatch):
+async def test_update_from_github_unavailable_fails_the_update(page, device, roots, monkeypatch):
     await online_board(device, OLD, OLD_ASSETS)
     mock_net(monkeypatch, net(files={}))
-    r = await page.post(UPDATE, json={"source": "github", "version": NEW})
-    assert (r.status_code, r.json()) == (503, {"error": "github_unavailable"})
-    assert DEVICE not in updates._updates
+    assert (await post_update(page, {"source": "github", "version": NEW})).status_code == 204
+    assert (await page.get("/api/boards")).json()[0]["update"]["error"] == "github_unavailable"
+    assert not updates.in_progress(DEVICE)
 
 
 async def test_firmware_routes_need_a_session(test_db, roots):

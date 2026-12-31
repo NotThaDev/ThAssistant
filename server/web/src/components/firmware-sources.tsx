@@ -45,7 +45,25 @@ export function FirmwareSources({ firmware, error, installed, disabled, busy, la
         </Button>
       </div>
     );
-  if (!firmware) return <p className="text-sm text-muted-foreground">Checking the firmware sources…</p>;
+  if (!firmware)
+    // The same rows as below, so nothing jumps when the answer arrives.
+    return (
+      <ul>
+        {[labels.update, labels.build].map((label, i) => (
+          <Row
+            key={label}
+            title={i === 0 ? 'Latest release' : 'Code of this repository'}
+            action={
+              <Button variant="outline" className="invisible w-fit shrink-0" disabled tabIndex={-1} aria-hidden="true">
+                {label}
+              </Button>
+            }
+          >
+            <p className="text-sm text-muted-foreground">Checking…</p>
+          </Row>
+        ))}
+      </ul>
+    );
 
   const { github, local } = firmware;
   const version = github.version;

@@ -25,10 +25,12 @@ export interface BoardLive {
 export interface BoardUpdate {
   installed: string | null;
   needs_cable: boolean; // the board must be flashed over USB once
-  stage: null | 'app' | 'restart' | 'assets';
-  progress: number | null; // 0-100 while downloading
+  stage: null | 'build' | 'fetch' | 'app' | 'restart' | 'assets';
+  progress: number | null; // 0-100 while building or downloading; null = not known
   error: string | null; // code, see lib/firmware.ts
   done: boolean;
+  source: Source | null; // where the update comes from
+  log: string | null; // the error lines of a failed build
 }
 
 export interface Board {
@@ -67,6 +69,7 @@ export function sendMessage(id: string, text: string) {
   return api.post('/boards/' + encodeURIComponent(id) + '/message', { text });
 }
 
-export function updateFirmware(id: string, source: Source, version: string) {
-  return api.post('/boards/' + encodeURIComponent(id) + '/update', { source, version });
+// The server answers at once and does the build, the download and the install itself.
+export function updateFirmware(id: string, source: Source, version?: string) {
+  return api.post('/boards/' + encodeURIComponent(id) + '/update', source === 'github' ? { source, version } : { source });
 }

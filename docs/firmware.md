@@ -67,7 +67,7 @@ Pass the address when the detected one is wrong (for example with a VPN on); it 
 
 Open **Board** in the web page: the **Firmware** card has a button for each of the [two sources](#two-sources). The board downloads about 7 MB from the server, shows the progress and restarts. Wi-Fi and pairing are kept. This was not tried on the real board yet.
 
-- **Changing the code:** save the file, press **Build and install**. Tha keeps answering during the build.
+- **Changing the code:** save the file, press **Build and install**. Tha keeps answering during the build. You can leave the page: the server builds and installs by itself, and the card shows where it is when you come back. A server restart during the build stops the install: press again.
 - **A board installed before version 1.0.0 needs the cable once more**, with `./install.sh` or from the browser: it has smaller partitions and does not know the command.
 - The page refuses, and says why, when the board is not connected, is in a conversation, has a timer, or has less than 30% of battery and no power.
 - If the download stops in the middle, the board keeps the old firmware. If the new one gets no answer from the server for 5 minutes, or crashes, the board goes back to the old one.

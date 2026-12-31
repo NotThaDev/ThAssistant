@@ -30,6 +30,7 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(stt.load)
     await asyncio.to_thread(tts.load)
     yield
+    await updates.stop()
     await db.close_db()
 
 

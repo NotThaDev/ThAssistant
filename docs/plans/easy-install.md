@@ -142,7 +142,7 @@ flowchart TB
 - **No build when nothing changed.** The builder keeps a hash of `firmware/`, so a reinstall starts at once.
 - **The page asks GitHub only when it is open**, at most once every 10 minutes. The files go in the volume of the models, so a reinstall works with GitHub not reachable. The SHA-256 comes from the same release as the files: it protects from a broken download, not from someone who can change the release.
 - **Each update remembers its source**, also after a restart of the server, so the assets always match the app.
-- **The page drives the sequence** build, then install. If it is closed during the build, the build goes on, and pressing again installs at once.
+- **The server drives the sequence** build, then install, so closing the page changes nothing: every page that opens shows the same state. If the board is busy when the build ends, the server waits up to a minute. Only a USB install needs the page open, because the browser writes to the board. A server restart during the build forgets the install: pressing again starts at once if the build is complete.
 
 ### How it gets to the board
 
