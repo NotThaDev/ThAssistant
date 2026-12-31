@@ -4,7 +4,7 @@ Goal: Tha wakes at the first "Ehi Thavis" almost every time, and the question ca
 
 Continues [step 5](step-5-wake-word.md), whose trial by voice was never measured. Found by the user on 30 December 2026, during the board trial of the [faster answers](answer-speed.md).
 
-Status: to approve.
+Status: the wake word part was approved by the user on 31 December 2026; the History page (task 3) was added at the user's request, details to confirm.
 
 ## The two problems
 
@@ -30,6 +30,8 @@ Decided by the user on 31 December 2026:
 
 - **The wake word becomes "Ehi Thavis"**, said "Ehi Deivis", with either engine. It replaces "Thavis" alone, chosen in step 5: a longer phrase is easier to recognize.
 - **The user tries both engines by voice** on the board and chooses. The measurements prepare the settings and stand next to the choice, they do not make it.
+
+- **The History page shows how well Tha works in daily use**, with wake-ups, missed ones and right answers, and gets a clearer layout. See "Statistics in the History page".
 
 Proposed here:
 
@@ -84,6 +86,35 @@ flowchart TB
     Q -->|no| A["Answer"]
 ```
 
+## Statistics in the History page
+
+Today the page is one long column of cards, 50 at a time, all alike. A question that failed is not saved at all, and nothing about the wake-ups is.
+
+### What is counted
+
+| Number | How it is known | Limit |
+|---|---|---|
+| **Wake-ups** | The board tells the server each time it hears the wake word. The protocol has the message, but our firmware does not send it: it must be turned on | From the new firmware only. BOOT and the web page do not count |
+| **Without a question** | A wake-up after which no question arrives before Tha stops listening | A false wake-up, or the user said nothing. Stopping the timer or an answer by voice is counted apart, not here |
+| **Probable misses** | The engine heard something close to the wake word, under the threshold, and a real wake-up came within 10 seconds: the user had to repeat | A word that left no score at all cannot be counted by anyone. The page says "probable". With MultiNet it may not be possible: see task 2 |
+| **Right answers** | The user marks an answer right or wrong on the page. The percentage is on the marked ones, with their number next to it | Tha cannot know by itself if an answer is right, so nothing is guessed |
+| **Failed questions** | Speech to text, the model or the network gave an error | From now on only |
+| **Answer time** | From the end of the question to the first sound, already measured for the log | From now on only |
+
+The conversations already saved stay visible and can be marked. Their wake-ups and times are not known, and the page does not show them as zero.
+
+### Layout
+
+- **Top**: the period (today, 7 days, 30 days) and four tiles: wake-ups, probable misses, right answers, median answer time.
+- **Middle**: wake-ups by day, with and without a question, in the same chart style as the Usage page.
+- **Bottom**: the conversations, grouped by day. Each one is a single row: time, question, AI or Local, right, wrong or failed. A click opens the whole answer, the tools used and the two buttons to mark it: next to the list on a computer, under the row on a phone. Filters: all, not marked, wrong, failed.
+
+### Data
+
+- New table `wakeups`: board, time, engine, number of near misses in the 10 seconds before (empty if the engine cannot tell), and what followed: a question, nothing, or a timer or an answer stopped. A question counts as soon as speech to text gives a text, also if the user then interrupts the answer. A question written on the web page does not count.
+- New columns in `messages`, on the row of the question: `rating` and `seconds`. `seconds` is written when the first sound has been sent. A failed question is saved with source `failed` on its row, with an empty text if speech to text was what failed. The query that builds the conversation for the model leaves these rows out before it counts its limit.
+- No audio is saved. A near miss is only a number.
+
 ## Changes
 
 | File | Change |
@@ -94,24 +125,33 @@ flowchart TB
 | `firmware/boards/tha-freenove-2.8/config.json`, `scripts/build_default_assets.py` in the patch | "Ehi Thavis" as the word shown, and the measured threshold, interval and spelling |
 | For the trial, kept only if the user chooses xiaozhi-wake: `firmware/xiaozhi.patch`, `config.json`, `scripts/build_default_assets.py` | `xiaozhi_wake.cc` of xiaozhi 2.7 brought to the version used today, in place of `CustomWakeWord` in the audio engine, with the same audio cache and list of words. The engine at a fixed commit, the model in the assets area, because the app area is almost full. The settings are the sounds of the word and the threshold, instead of spelling and interval. The engine ignores sounds with a peak under 250, about the median of this microphone: the limit is set to 0, or applied after the level is raised. Moving to xiaozhi 2.8 is a separate job |
 | `server/app/intents.py`, `session.py` | "Ehi Thavis" is accepted before a command, like "Thavis" today. A text with only the wake word, also misheard, is treated like a noise. Audio that arrives while the server writes down a text is kept: if that text was a noise or only the wake word, the kept audio goes into the next listening. Today it is thrown away, and with a burst it could be the question itself |
+| `firmware/xiaozhi.patch`, wake word engine and `application.cc` | The board sends the message of the wake-up, `listen` with state `detect`, in every case: idle, during an answer, with the timer ringing. It carries the name of the engine and the near misses of the last 10 seconds. One is counted for each peak of the score, and those in the 2 seconds before the wake-up are ignored, because they are the same word. The audio of the wake word is still not sent. xiaozhi-wake already keeps its best score under the threshold; MultiNet must run with a lower threshold and be filtered in our code |
+| `server/app/db.py`, `session.py`, `api.py` | The table and columns above, the statistics of a period, the filters of the history and the request that marks an answer, all behind the login |
+| `server/web/src/pages/history.tsx`, `components/turn.tsx` | The new layout. Tiles and chart are the ones of the Usage page, moved to shared components where needed |
 | `docs/` | `firmware.md`, `voice-server.md`, step 5 and the roadmap |
 
 The server gets the waiting audio in a burst, faster than real time. It counts the silence from the audio itself, not from the clock, so the end of the question does not change; a test proves it.
 
 ## Tasks
 
-Each one ends with a check. Tasks 1, 3 and 6 need the user and the board, task 2 only the board.
+Each one ends with a check. Tasks 1, 4 and 7 need the user and the board, task 2 only the board. Task 3 is a PR of its own, before the trial, so the page already counts the days of the trial.
 
 1. **Record the user**, about 5 minutes. With a temporary server that saves the audio: "Ehi Thavis" 20 times at 1 metre and 20 at 2 metres, then 10 normal sentences without it. The recordings stay on the user's computer, outside the repository, and are deleted when the PR is merged.
 2. **Measure on the board**, with the USB cable and no work for the user. A test firmware reads the recordings from a part of the assets area written for the test, and plays them to MultiNet one after the other without pauses, as it would hear them live, starting at different moments of the interval. It uses a threshold near zero, because MultiNet gives a score only for what passes the threshold, and logs every score. Compared: level raised 1, 4, 10 and 30 times; interval of 3 seconds and longer; "hey davis", "ehi davis" and "a davis". First one run with today's settings: if it recognizes almost every word, unlike real life, the recordings do not represent the microphone, and the method changes before going on. The normal firmware and assets are then installed again. False matches are counted on the 10 sentences and on new synthetic speech.
-   The same recordings go through xiaozhi-wake on the computer, with the same levels, several thresholds and several ways to write the sounds of "Ehi". The author says that the result is identical to the one on the chip; a few recordings repeated on the board in task 3 prove it.
+   The same recordings go through xiaozhi-wake on the computer, with the same levels, several thresholds and several ways to write the sounds of "Ehi". The author says that the result is identical to the one on the chip; a few recordings repeated on the board in task 4 prove it.
+   For the probable misses, MultiNet is also measured with a lower threshold and the filter in our code: each match under the threshold clears its memory, and this could lose the real word. If it recognizes fewer words this way, the count is not done with MultiNet and the page says "not available".
    The result is a table, with the best settings of each engine.
-3. **Trial by voice, with the user: here the engine is chosen.** Two test firmwares, equal in everything but the engine, each with its best settings, on top of the version that the board has. xiaozhi-wake is built into the firmware for this. With each one the user says "Ehi Thavis" 20 times at 2 metres, then uses Tha normally for about half a day; the log counts the wake-ups, also the false ones. The words said right after the wake word are still lost in this trial, because that part comes in task 4: only the wake-up is judged.
+3. **History page**, server and web:
+   1. A mock-up of the page, light and dark, on a computer and on a phone. **Stop: the user approves the look.**
+   2. Server, with tests: a wake-up with and without a question, near misses, a failed question that never reaches the model, the statistics of a period, marking an answer and changing the mark, old rows without the new data.
+   3. Web page, with tests, then checked in the browser with invented data.
+   With today's firmware the page works, and shows the wake-ups as not available until the board sends them.
+4. **Trial by voice, with the user: here the engine is chosen.** Two test firmwares, equal in everything but the engine, each with its best settings, on top of the version that the board has. xiaozhi-wake is built into the firmware for this, and both firmwares send the message of the wake-up. First check: ten wake-ups, in the three cases above, are all on the History page. With each one the user says "Ehi Thavis" 20 times at 2 metres, then uses Tha normally for about half a day; the History page counts the wake-ups, the ones without a question and the probable misses, for each engine. The words said right after the wake word are still lost in this trial, because that part comes in task 5: only the wake-up is judged.
    **Stop: the user chooses**, with the numbers of both next to the impression. The code of the other engine does not go into the PR.
-4. **Firmware**: the chosen engine and settings, and the audio kept from the wake word on. `./install.sh --build-only` passes.
-5. **Server**, with tests: only the wake word; the wake word, a pause of 0.9 seconds and then the question, all in one burst; the wake word and a question together.
-6. **On the board, with the user**: the numbers of "Done when", 10 questions in one breath with the sound and 10 without, a wake-up during an answer, one with the timer ringing, the server off while waking, the connection cut while waking. Free memory is compared with today.
-7. **Docs**, with the new wake word everywhere, and step 5 closed in the roadmap if the numbers are reached.
+5. **Firmware**: the chosen engine and settings, and the audio kept from the wake word on. `./install.sh --build-only` passes.
+6. **Server**, with tests: only the wake word; the wake word, a pause of 0.9 seconds and then the question, all in one burst; the wake word and a question together.
+7. **On the board, with the user**: the numbers of "Done when", 10 questions in one breath with the sound and 10 without, a wake-up during an answer, one with the timer ringing, the server off while waking, the connection cut while waking. Free memory is compared with today.
+8. **Docs**, with the new wake word everywhere, and step 5 closed in the roadmap if the numbers are reached.
 
 ## Errors
 
@@ -127,15 +167,19 @@ Each one ends with a check. Tasks 1, 3 and 6 need the user and the board, task 2
 - **More false wake-ups** with a higher level or a lower threshold. That is why the sentences without the wake word are part of the measurement.
 - **The board's sound at the beginning of the question** can confuse speech to text.
 - **Other open PRs change the firmware too**: updates over Wi-Fi, encryption for the board, control of the computer. The code starts from `main` after the user says which ones go first. The user's board must keep the version that it has, plus this change.
+- **The numbers of the page can mislead** when they are few or the user marks only the wrong answers. That is why the number of marked answers is always shown.
+- **The live server runs a version with other open PRs.** For the trial, the History page is joined to that version, and the user confirms before it is replaced.
 - **More memory** for the queue, in PSRAM: 5 seconds of compressed audio are a few tens of kB.
 - **The patch grows.** It is tied to one version of xiaozhi, as today.
 
 ## Out of scope
 
-- A model trained on purpose, and a request to Espressif: both wait for the trial of task 3.
+- A model trained on purpose, and a request to Espressif: both wait for the trial of task 4.
 - **A check on the server**: the board wakes more easily and speech to text throws away what is not "Ehi Thavis". It would allow a lower threshold, but sends more audio of the room to the server. To consider if the only problem left is the false wake-ups.
 - A connection that stays always open. It would save up to about 1 second, but with the audio kept the user can already speak at once.
 - "Thavis" alone as the wake word, replaced by "Ehi Thavis".
+- Tha judging its own answers with the model: more requests, and not reliable.
+- Search in the history, export, and deleting conversations.
 - BOOT and the web page, which have the same wait: nobody speaks while pressing a button, so they stay as they are.
 - The wake word said during an answer: the connection is already open, so only the end of the sound is waited for, as today. The new settings help to recognize it.
 - Raising the level of the audio for the server: measured, it does not help speech to text.
