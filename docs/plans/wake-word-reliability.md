@@ -31,8 +31,34 @@ Proposed here:
 - **Record from the moment of the wake word.** The microphone goes on while the connection opens, and the sound waits in the board's memory. The queue that exists holds 2.4 seconds and drops the oldest audio when it is full; while the audio waits it must hold more, about 5 seconds, and keep the beginning. It is sent right after the message that tells the server to listen.
 - **The sound plays at once**, not after the connection: it tells the user that Tha heard. The microphone hears it too, so the trial compares with and without it. If it spoils the first words, it goes away and only the face answers.
 - **Measure before choosing the level, the threshold and the interval.** The user's real voice is recorded once and played back to MultiNet on the board with many settings, so the user does not repeat the word for each try.
-- **The engine stays MultiNet** and the word stays "Thavis". If no setting reaches the numbers below, stop and decide with the user, as step 5 says.
+- **Two engines are compared on the user's recordings**: MultiNet, used today, and xiaozhi-wake. The word stays "Thavis". If neither reaches the numbers below, stop and decide with the user, as step 5 says. See "Other engines".
 - **A question with only the wake word is not a question.** With the microphone on from the start, the server may hear the end of "Thavis" and then a pause: it must go on listening, not answer.
+
+## Other engines
+
+| Engine | For | Against | In this plan |
+|---|---|---|---|
+| **MultiNet**, today | Already on the board; 19 of 20 with clean synthetic voices in step 5 | Starts again every 3 seconds; can only be measured on the board | Compared |
+| [xiaozhi-wake](https://github.com/78/xiaozhi-wake) | Listens without interruption, takes the word as sounds, no training, MIT, 0.5 MB. Made by the author of our base firmware, which includes it from version 2.7 | Published on 29 December 2026. Its author advises at least 2 words and 6 sounds: "Davis" is 1 word with 5 | Compared, on the computer |
+| [LiveKit WakeWord 2](https://livekit.com/blog/livekit-wakeword-2) | A model trained for this word only | An account and a cloud service for the synthetic voices, about 146 kB of internal RAM | Next choice, if neither engine is enough |
+| [WakeNet](https://github.com/espressif/esp-sr/issues/88), made by Espressif | Free, same engine as "Jarvis" | A public request, no promised date | Next choice, if neither engine is enough |
+
+### First trial of xiaozhi-wake
+
+Done on 31 December 2026 on a Mac with version 0.2.3, the "small" model and the author's thresholds. **Synthetic voices only**: 9 Italian ones, two speeds, the word alone or followed by a question. The false matches are counted on 20 normal sentences and 16 built to sound close, read by the same 9 voices: 14 minutes of normal sentences.
+
+| Sound | "Deivis" | "Ehi Deivis" | False matches of "Deivis" / "Ehi Deivis", normal sentences |
+|---|---|---|---|
+| Clean | 28 of 36 | 34 of 36 | 0 / 2 |
+| Level and noise of the board | 1 of 36 | 11 of 36 | 0 / 0 |
+| The same, level raised 30 times | 7 of 36 | 27 of 36 | 0 / 1 |
+| The same, with a simulated echo of the room | 1 of 36 | 19 of 36 | 2 / 2 |
+
+- **With "Thavis" alone it is not good enough** at the author's threshold (-1.90; -2.55 for the longer "Ehi Thavis"): 28 of 36 is under 18 of 20 even with clean sound, and the sentences built to sound close give 12 false matches in 7 minutes.
+- **A lower threshold finds the word but wakes by mistake.** At -2.6 it finds 35 of 36 with clean sound, with 9 false matches in the normal sentences. At the level of the board, raised 30 times, it finds 25 of 36, with 10 false matches in the normal sentences and 32 in the close ones.
+- **The level matters**: raising it helps, but does not bring back the results of the clean sound.
+- **The pronunciation matters**: said the Italian way, "Davis" with an open A, the word is found 2 times out of 36 with clean sound. Given the Italian sounds, the engine finds 14.
+- MultiNet did not hear these clips, so this table does not say which engine is better. The recordings of the user do.
 
 ## Done when
 
@@ -61,6 +87,7 @@ flowchart TB
 | `firmware/xiaozhi.patch`, `audio_service` | While the audio waits, the queue holds about 5 seconds and refuses new audio when it is full, instead of dropping the oldest |
 | `firmware/xiaozhi.patch`, `custom_wake_word.cc` | The level is raised in `FeedSamples`, before MultiNet only, by the measured amount and without clipping. The other settings, such as the gain of the chip, would change the audio for the server too |
 | `firmware/boards/tha-freenove-2.8/config.json`, `scripts/build_default_assets.py` in the patch | The measured threshold, interval and, if another one is better, spelling |
+| Only if xiaozhi-wake wins: `firmware/xiaozhi.patch`, `config.json`, `scripts/build_default_assets.py` | `xiaozhi_wake.cc` of xiaozhi 2.7 brought to the version used today, in place of `CustomWakeWord` in the audio engine, with the same audio cache and list of words. The engine at a fixed commit, the model in the assets area, because the app area is almost full. The settings are the sounds of the word and the threshold, instead of spelling and interval. The engine ignores sounds with a peak under 250, about the median of this microphone: the limit is set to 0, or applied after the level is raised. Moving to xiaozhi 2.8 is a separate job |
 | `server/app/intents.py`, `session.py` | A text with only the wake word, also misheard, is treated like a noise. Audio that arrives while the server writes down a text is kept: if that text was a noise or only the wake word, the kept audio goes into the next listening. Today it is thrown away, and with a burst it could be the question itself |
 | `docs/` | `firmware.md`, `voice-server.md`, step 5 and the roadmap |
 
@@ -70,9 +97,11 @@ The server gets the waiting audio in a burst, faster than real time. It counts t
 
 Each one ends with a check. Tasks 1, 2 and 5 need the user and the board.
 
-1. **Record the user**, about 5 minutes. With a temporary server that saves the audio: "Thavis" 20 times at 1 metre and 20 at 2 metres, then 10 normal sentences without it. The recordings stay on the user's computer, outside the repository, and are deleted when the PR is merged.
+1. **Record the user**, about 6 minutes. With a temporary server that saves the audio: "Thavis" 20 times at 1 metre and 20 at 2 metres, said as the user always says it, then "Ehi Thavis" 20 times at 2 metres, only to know its numbers, then 10 normal sentences without it. The recordings stay on the user's computer, outside the repository, and are deleted when the PR is merged.
 2. **Measure on the board**, with the USB cable and no work for the user. A test firmware reads the recordings from a part of the assets area written for the test, and plays them to MultiNet one after the other without pauses, as it would hear them live, starting at different moments of the interval. It uses a threshold near zero, because MultiNet gives a score only for what passes the threshold, and logs every score. Compared: level raised 1, 4, 10 and 30 times; interval of 3 seconds and longer; "davis", "tavis" and "thavis". First one run with today's settings: if it does not lose about as many words as in real life, the recordings do not represent the microphone, and the method changes before going on. The normal firmware and assets are then installed again. False matches are counted on the 10 sentences and on new synthetic speech.
-   **Stop: show the table to the user**, with the setting proposed.
+   The same recordings go through xiaozhi-wake on the computer, with the same levels, several thresholds and the English and Italian sounds of the word. The author says that the result is identical to the one on the chip; if this engine wins, it is first built into the firmware and a few recordings are repeated on the board to prove it, before any other work.
+   An engine is good enough with at least 18 of 20 at 2 metres. Between two that are, the one with fewer false matches on the same sentences wins; if they are equal, MultiNet stays, because it is already there.
+   **Stop: show the table to the user**, with both engines and the setting proposed.
 3. **Firmware**: the chosen settings, and the audio kept from the wake word on. `./install.sh --build-only` passes.
 4. **Server**, with tests: only the wake word; the wake word, a pause of 0.9 seconds and then the question, all in one burst; the wake word and a question together.
 5. **On the board, with the user**: the numbers of "Done when", 10 questions in one breath with the sound and 10 without, a wake-up during an answer, one with the timer ringing, the server off while waking, the connection cut while waking. Free memory is compared with today.
@@ -97,7 +126,10 @@ Each one ends with a check. Tasks 1, 2 and 5 need the user and the board.
 
 ## Out of scope
 
-- Another engine, or a model trained on purpose.
+- A model trained on purpose, and a request to Espressif: both wait for the numbers of task 2.
+- **A check on the server**: the board wakes more easily and speech to text throws away what is not "Thavis". It would allow a lower threshold, but sends more audio of the room to the server. To consider if the only problem left is the false wake-ups.
+- A connection that stays always open. It would save up to about 1 second, but with the audio kept the user can already speak at once.
+- "Ehi Thavis" as the wake word: dropped by the user as tedious. It is only measured.
 - BOOT and the web page, which have the same wait: nobody speaks while pressing a button, so they stay as they are.
 - "Thavis" said during an answer: the connection is already open, so only the end of the sound is waited for, as today. The new settings help to recognize it.
 - Raising the level of the audio for the server: measured, it does not help speech to text.
