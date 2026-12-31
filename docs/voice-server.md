@@ -113,6 +113,8 @@ The **Status** page updates by itself, and a badge says whether it is live. It s
 1. The page opens `GET /api/status/stream` and keeps it open. The server writes the whole state in it every second, as Server-Sent Events. A page in a hidden tab closes it.
 2. While at least one page is open, the server holds the board's `POST /xiaozhi/status` for 1.5 seconds instead of 8, so the board sends new values about every 2 seconds.
 
+**Firmware updates.** The report also has `firmware` (our version) and `assets`, the SHA-256 of the fonts, images and wake word in flash: empty while the board starts, missing in a firmware that cannot update over Wi-Fi. "Update" in the page sends the command `update` with the path `/xiaozhi/firmware/<ticket>`. The ticket is random, valid once and for 10 minutes, because the download code of the board sends no token. The board sends no reports while it downloads: a report in the middle means that the download failed. How to use it: [Update over Wi-Fi](firmware.md#update-over-wi-fi).
+
 The board's report has optional fields: `charging`, `usb`, `uptime`, `reset_reason`, `heap_free`, `heap_min`, `heap_total`, `temperature`, `ssid` and `ip`. An older firmware does not send them, and the page shows `—`. A value that is not valid is ignored, because refusing the report would make the board look disconnected. The network name and address are not stored or logged.
 
 The board has no charging pin. `usb` says for certain that a computer is connected, but does not see a wall charger or a power bank. "Charging" is estimated from the battery readings: it can be late, and is wrong when the battery is almost full. The memory is the internal RAM, without the PSRAM.
@@ -141,7 +143,7 @@ Who can open the web page, and what each choice exposes: [README](../README.md#w
 
 - The port decides the rules, never the `Host` header.
 - The voice WebSocket of 8000 has no token, and answers only there.
-- `/xiaozhi/*` goes to the board routes on 443, and on 8080 while the page is visible.
+- `/xiaozhi/*` goes to the board routes on 443, and on 8080 while the page is visible. The server is ready for boards over HTTPS, the firmware is not yet: boards use 8001.
 - The page has two session cookies: one for HTTP and one for HTTPS. A cookie from HTTP does not open HTTPS.
 - The certificate and its key are in the volume `certs`, readable only by the server. The token is encrypted in the database.
 - [lego](https://go-acme.github.io/lego/) gets the certificate. The server runs it again every 12 hours, and it renews the certificate only when it is due.
@@ -207,7 +209,7 @@ cd web && npm ci && npm test && npm run build
 
 ## Current limits
 
-- Traffic between board and server is not encrypted, unless the board uses the `https://` address of Cloudflare mode (see [Ports](#ports)): someone already on the home network could read the voice and the token.
+- Traffic between board and server is not encrypted: someone already on the home network could read the voice and the token.
 - Parakeet can mishear a word, often the last vowel ("mostre il timer"): the direct commands accept the endings seen so far. In the last test, on 30 real Italian recordings, 25 sentences were written down perfectly and all 20 commands were recognized. A short question takes about 0.2 seconds with 4 cores of a recent Mac, and the model about 1.1 GB of memory. Measurements: [answer-speed.md](plans/answer-speed.md).
 - Parakeet knows 25 languages, so it can take a short or unclear sentence for another one. It may only write Latin letters, unless nothing would be left.
 - Tha remembers recent messages, not everything ever said.

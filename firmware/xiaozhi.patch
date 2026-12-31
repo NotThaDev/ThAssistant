@@ -156,6 +156,45 @@ index aff9540..fd925e7 100644
      auto& theme_manager = LvglThemeManager::GetInstance();
      auto light_theme = theme_manager.GetTheme("light");
      auto dark_theme = theme_manager.GetTheme("dark");
+diff --git a/main/boards/common/wifi_board.cc b/main/boards/common/wifi_board.cc
+index d7fa51d..cb34be1 100644
+--- a/main/boards/common/wifi_board.cc
++++ b/main/boards/common/wifi_board.cc
+@@ -5,6 +5,7 @@
+ #include "application.h"
+ #include "system_info.h"
+ #include "settings.h"
++#include "ota.h"
+ #include "assets/lang_config.h"
+ 
+ #include <freertos/FreeRTOS.h>
+@@ -101,13 +102,14 @@ void WifiBoard::TryWifiConnect() {
+     auto& ssid_manager = SsidManager::GetInstance();
+     bool have_ssid = !ssid_manager.GetSsidList().empty();
+ 
+-    if (have_ssid) {
++    // Tha: with no server address the board would retry forever, so it asks for one
++    if (have_ssid && !Ota().GetCheckVersionUrl().empty()) {
+         // Start connection attempt with timeout
+         ESP_LOGI(TAG, "Starting WiFi connection attempt");
+         esp_timer_start_once(connect_timer_, CONNECT_TIMEOUT_SEC * 1000000ULL);
+         WifiManager::GetInstance().StartStation();
+     } else {
+-        // No SSID configured, enter config mode
++        // No SSID or no server address configured, enter config mode
+         // Wait for the board version to be shown
+         vTaskDelay(pdMS_TO_TICKS(1500));
+         StartWifiConfigMode();
+@@ -182,6 +184,9 @@ void WifiBoard::StartWifiConfigMode() {
+         hint += wifi_manager.GetApSsid();
+         hint += Lang::Strings::ACCESS_VIA_BROWSER;
+         hint += wifi_manager.GetApWebUrl();
++        if (Ota().GetCheckVersionUrl().empty()) {
++            hint += "\nThen set the Custom OTA URL";
++        }
+ 
+         Application::GetInstance().Alert(Lang::Strings::WIFI_CONFIG_MODE, hint.c_str(), "gear", Lang::Sounds::OGG_WIFICONFIG);
+     });
 diff --git a/main/display/lcd_display.cc b/main/display/lcd_display.cc
 index 7be9bad..be4522a 100644
 --- a/main/display/lcd_display.cc
@@ -169,6 +208,24 @@ index 7be9bad..be4522a 100644
          .trans_size = 0,
          .hres = static_cast<uint32_t>(width_),
          .vres = static_cast<uint32_t>(height_),
+diff --git a/main/ota.cc b/main/ota.cc
+index bb08982..2125d43 100644
+--- a/main/ota.cc
++++ b/main/ota.cc
+@@ -100,6 +100,13 @@ std::string Ota::GetCheckVersionUrl() {
+     if (url.empty()) {
+         url = CONFIG_OTA_URL;
+     }
++    // Tha: the published firmware has no address, so the board uses the one saved before the update
++    if (url.empty()) {
++        url = settings.GetString("server_url");
++        if (!IsValidUrl(url)) {
++            url.clear();
++        }
++    }
+     return url;
+ }
+ 
 diff --git a/scripts/build.py b/scripts/build.py
 index 85a1d36..35f2e90 100755
 --- a/scripts/build.py
@@ -185,3 +242,44 @@ index 85a1d36..35f2e90 100755
      if target not in _ESP_WAKE_WORD_TARGETS | _AFE_WAKE_WORD_TARGETS:
          raise ValueError(f"Wake-word selection is not supported for target {target}")
      if not _WAKE_WORD_MODEL_PATTERN.fullmatch(normalized):
+diff --git a/scripts/build_default_assets.py b/scripts/build_default_assets.py
+index ad9a54a..a1d12ab 100755
+--- a/scripts/build_default_assets.py
++++ b/scripts/build_default_assets.py
+@@ -87,12 +87,14 @@ def pack_models(model_path, out_file="srmodels.bin"):
+     file_num = 0
+     model_num = 0
+     for root, dirs, _ in os.walk(model_path):
++        dirs.sort()  # os.walk order follows the disk: the same files must give the same bin
+         for model_name in dirs:
+             models[model_name] = {}
+             model_dir = os.path.join(root, model_name)
+             model_num += 1
+-            for _, _, files in os.walk(model_dir):
+-                for file_name in files:
++            for _, model_subdirs, files in os.walk(model_dir):
++                model_subdirs.sort()
++                for file_name in sorted(files):
+                     file_num += 1
+                     file_path = os.path.join(model_dir, file_name)
+                     models[model_name][file_name] = read_data(file_path)
+@@ -283,7 +285,8 @@ def process_emoji_collection(emoji_collection_dir, assets_dir):
+     
+     # Copy each image from input directory to build/assets directory
+     for root, dirs, files in os.walk(emoji_collection_dir):
+-        for file in files:
++        dirs.sort()
++        for file in sorted(files):
+             if file.lower().endswith(('.png', '.gif')):
+                 # Copy file
+                 src_file = os.path.join(root, file)
+@@ -315,7 +318,8 @@ def process_extra_files(extra_files_dir, assets_dir):
+     
+     # Copy each file from input directory to build/assets directory
+     for root, dirs, files in os.walk(extra_files_dir):
+-        for file in files:
++        dirs.sort()
++        for file in sorted(files):
+             # Skip hidden files and directories
+             if file.startswith('.'):
+                 continue

@@ -378,7 +378,7 @@ async def test_boards_pair_list_and_remove(client):
     r = await client.post("/api/boards", json={"code": code}, headers=ORIGIN)
     assert (r.status_code, r.json()) == (200, {"id": ids["Device-Id"]})
     [listed] = (await client.get("/api/boards")).json()
-    assert set(listed) == {"id", "created_at", "last_seen", "live"}  # no client id, no token hash
+    assert set(listed) == {"id", "created_at", "last_seen", "live", "update"}  # no client id, no token hash
     assert listed["live"] is None  # not connected
     assert (listed["id"], listed["last_seen"]) == (ids["Device-Id"], None)
 

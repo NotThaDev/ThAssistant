@@ -19,7 +19,7 @@ PASSWORD = "correct horse"
 REPORT = {"volume": 70, "brightness": 100, "battery": 80, "rssi": -55, "firmware": "2.6.1",
           "timer": None, "ringing": False}
 NEW_FIELDS = {key: None for key in ("charging", "usb", "uptime", "reset_reason", "heap_free", "heap_min",
-                                    "heap_total", "temperature", "ssid", "ip")}
+                                    "heap_total", "temperature", "ssid", "ip", "assets")}
 
 
 @pytest.fixture(autouse=True)

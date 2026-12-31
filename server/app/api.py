@@ -4,16 +4,17 @@ import logging
 import math
 import re
 from collections.abc import AsyncIterable
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx
 import psycopg
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
-from app import access, board_status, boards, db, live, weather
+from app import access, board_status, boards, db, firmware, live, updates, weather
 from app.auth import (
     TTL, ApiError, check_login, choose_password, cookie_name, new_cookie_value, over_https, require_session,
     secret_key_ok, setup_needed,
@@ -414,7 +415,11 @@ async def devices() -> list[dict]:
 
 @router.get("/boards")
 async def list_boards() -> list[dict]:
-    return [{**board, "live": live.snapshot(board["id"])} for board in await db.list_boards()]
+    rows = await db.list_boards()
+    for board in rows:
+        await boards.restore(board["id"])
+    return [{**board, "live": live.snapshot(board["id"]),
+             "update": await updates.view(board["id"], live.report_of(board["id"]))} for board in rows]
 
 
 async def _reachable(device_id: str) -> None:
@@ -449,6 +454,76 @@ async def board_command(device_id: str, body: CommandIn) -> Response:
         commands["dashboard"]["data"] = json.dumps(data, ensure_ascii=False)  # as in the board's show_dashboard tool
     live.queue(device_id, commands)
     return Response(status_code=204)
+
+
+async def _bundle(source: str, version: str) -> firmware.Bundle:
+    if source == "github":  # a download can take a minute: the caller checks the board after it
+        bundle = await firmware.download(version, updates.in_use_versions())
+        if bundle is None:
+            raise ApiError(503, "github_unavailable")
+        return bundle
+    bundle = firmware.find("local", version)
+    if bundle is None:
+        raise ApiError(404, "not_found")
+    return bundle
+
+
+class UpdateIn(BaseModel):
+    source: Literal["github", "local"]
+    version: str | None = Field(default=None, pattern=f"^{firmware.VERSION_PATTERN}$")
+
+    @model_validator(mode="after")
+    def version_for_github_only(self):  # a local update builds its own version
+        if (self.source == "github") != (self.version is not None):
+            raise ValueError("version is required for github and refused for local")
+        return self
+
+
+FirmwareVersion = Path(pattern=f"^{firmware.VERSION_PATTERN}$")
+
+
+@router.post("/boards/{device_id}/update", status_code=204)
+async def board_update(device_id: str, body: UpdateIn) -> Response:
+    # "Update" and "Reinstall" are the same: the app and the assets are sent again either way.
+    await _reachable(device_id)
+    if updates.in_progress(device_id):
+        raise ApiError(409, "already_updating")
+    if (code := updates.blocked(device_id)) is not None:
+        raise ApiError(409, code)
+    updates.begin(device_id, body.source, body.version)  # the build or the download, and the send, follow in the background
+    return Response(status_code=204)
+
+
+@router.get("/firmware")
+async def firmware_state() -> dict:
+    github, builder = await asyncio.gather(firmware.github_latest(), firmware.builder_state())
+    return {"github": {"state": github[0], "version": github[1]},
+            "local": {**builder, "version": firmware.local_version()}}
+
+
+@router.post("/firmware/build", status_code=202)
+async def firmware_build() -> JSONResponse:
+    state = await firmware.start_build()
+    if state is None:
+        raise ApiError(503, "builder_off")
+    return JSONResponse(state, status_code=202)
+
+
+@router.get("/firmware/{source}/{version}")
+async def firmware_parts(source: Literal["github", "local"], version: Annotated[str, FirmwareVersion]) -> dict:
+    bundle = await _bundle(source, version)
+    parts = sorted(bundle.parts.items(), key=lambda item: item[1].address)
+    return {"version": bundle.version,
+            "parts": [{"name": name, "address": part.address, "size": part.size} for name, part in parts]}
+
+
+@router.get("/firmware/{source}/{version}/{name}")  # a name is only looked up in the bundle, never used as a path
+async def firmware_part(source: Literal["github", "local"], version: Annotated[str, FirmwareVersion], name: str) -> FileResponse:
+    bundle = firmware.find(source, version)  # never downloads
+    part = bundle.parts.get(name) if bundle else None
+    if part is None:
+        raise ApiError(404, "not_found")
+    return FileResponse(part.path, media_type="application/octet-stream")
 
 
 @router.post("/boards/{device_id}/message", status_code=204)

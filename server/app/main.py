@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import access, db, stt, tts
+from app import access, db, stt, tts, updates
 from app.api import public, router
 from app.auth import ApiError, origin_ok
 from app.config import get_llm_config, settings
@@ -25,11 +25,13 @@ log = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.init_db()
+    await updates.restore(await db.updating_ids())
     await asyncio.to_thread(stt.load)
     await asyncio.to_thread(tts.load)
     await access.start()
     yield
     await access.close()  # before the database: HTTPS may still use it
+    await updates.stop()
     await db.close_db()
 
 

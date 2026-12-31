@@ -35,6 +35,12 @@ export const MESSAGES: Record<string, string> = {
   certificate_failed: 'The certificate could not be obtained. Check that the token can edit the DNS. The reason is in the log: docker compose logs server.',
   rate_limited: "Let's Encrypt refuses new attempts for now. Try again in some hours.",
   token_unreadable: 'The saved token cannot be read because SECRET_KEY changed. Type it again.',
+  builder_off: 'The builder is not running.',
+  github_unavailable: 'The firmware could not be downloaded from GitHub. Try again later.',
+  already_updating: 'An update is already in progress.',
+  needs_cable: 'This board needs one more install over USB, from Settings, Boards. After that it updates from here.',
+  board_busy: 'The board is in a conversation or has a timer. Try again when it is free.',
+  battery_low: 'The battery is below 30%. Connect the board to power and try again.',
 };
 
 export function errorText(err: unknown): string {
@@ -66,7 +72,7 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
   }
   if (res.status === 401 && path !== '/login') onExpired();
   if (res.ok) {
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204 || res.status === 202) return undefined as T; // no body to read
     try {
       return await res.json();
     } catch {

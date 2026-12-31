@@ -12,6 +12,7 @@ namespace {
 constexpr int kScreenW = 320;
 constexpr int kScreenH = 240;
 constexpr int kBarW = 272;
+constexpr int kNoticeBarW = 240;
 constexpr int kBellX = 226;
 constexpr int kDigitW = 32;
 constexpr int kColonW = 16;
@@ -96,7 +97,7 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     using ThaColors::kMist;
     using ThaColors::kTrack;
 
-    for (lv_obj_t** root : {&weather_, &clock_, &timer_, &table_, &gauges_}) {
+    for (lv_obj_t** root : {&weather_, &clock_, &timer_, &table_, &gauges_, &notice_}) {
         *root = NewBox(screen, 0, 0, kScreenW, kScreenH);
         lv_obj_add_flag(*root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_background(*root);  // Tha and its halo pass in front
@@ -201,6 +202,16 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     const float bolt[4][2] = {{16, 2}, {10, 11}, {16, 9}, {11, 18}};
     SetLine(bolt_line_, gauge_icons_[2], bolt, 4, kLilac, 3);
 
+    // Notice: title and text in the text font; the bar and the percent are fixed
+    notice_title_ = Label(notice_, text_font, kMist);
+    notice_text_ = Label(notice_, text_font, kLilac);
+    lv_label_set_long_mode(notice_text_, LV_LABEL_LONG_MODE_WRAP);
+    notice_track_ = Rect(notice_, 160, 164, kNoticeBarW, 12, 6, kTrack);
+    notice_bar_ = Rect(notice_, 160, 164, kNoticeBarW, 12, 6, kLilac);
+    lv_obj_add_flag(notice_bar_, LV_OBJ_FLAG_HIDDEN);
+    notice_percent_ = Label(notice_, &lv_font_montserrat_28, kMist);
+    PlaceLabel(notice_percent_, &lv_font_montserrat_28, 160, 206, 200, Align::kMiddle);
+
     CreateLevel(screen);
 
     SetTextFont(text_font);
@@ -215,8 +226,35 @@ void ThaDashboard::SetTextFont(const lv_font_t* font) {
         PlaceLabel(label, font, 28, 18, 72, Align::kStart);  // local to its box
     }
     PlaceLabel(clock_date_, font, 160, 206, 200, Align::kMiddle);
+    PlaceLabel(notice_title_, font, 160, 140, 304, Align::kMiddle);
+    PlaceLabel(notice_text_, font, 160, 164, 304, Align::kMiddle);
+    lv_obj_set_height(notice_text_, 4 * font->line_height);  // up to 4 lines, wrapped
     LayoutTable();
     LayoutGauges();
+}
+
+void ThaDashboard::SetNotice(const ThaNotice& notice) {
+    if (notice.title == notice_data_.title && notice.text == notice_data_.text &&
+        notice.percent == notice_data_.percent) {
+        return;
+    }
+    notice_data_ = notice;
+    lv_label_set_text(notice_title_, notice.title.c_str());
+    lv_label_set_text(notice_text_, notice.text.c_str());
+    const bool bar = notice.percent >= 0;
+    SetHidden(notice_text_, bar);
+    SetHidden(notice_track_, !bar);
+    SetHidden(notice_percent_, !bar);
+    if (!bar) {
+        SetHidden(notice_bar_, true);
+        return;
+    }
+    lv_label_set_text(notice_percent_, (std::to_string(notice.percent) + "%").c_str());
+    const int bar_width = kNoticeBarW * notice.percent / 100;
+    if (bar_width != lv_obj_get_style_width(notice_bar_, LV_PART_MAIN)) {
+        lv_obj_set_width(notice_bar_, bar_width);
+    }
+    SetHidden(notice_bar_, bar_width <= 0);
 }
 
 void ThaDashboard::SetTable(const ThaTable& table) {
@@ -410,6 +448,7 @@ void ThaDashboard::Show(View view, View leaving) {
     SetHidden(timer_, view != View::kTimer && leaving != View::kTimer);
     SetHidden(table_, view != View::kTable && leaving != View::kTable);
     SetHidden(gauges_, view != View::kGauges && leaving != View::kGauges);
+    SetHidden(notice_, view != View::kNotice && leaving != View::kNotice);
 }
 
 // Calls place(object, order, height) for each piece that moves alone. Same order as the mock-up.
@@ -451,6 +490,12 @@ void ThaDashboard::ForEachPiece(View view, F place) {
             place(gauge_icons_[i], 1 + i, 162);
             place(gauge_labels_[i], 4, 214);
         }
+    } else if (view == View::kNotice) {
+        place(notice_title_, 0, 140);
+        place(notice_text_, 1, 164);
+        place(notice_track_, 1, 164);
+        place(notice_bar_, 1, 164);
+        place(notice_percent_, 2, 206);
     }
 }
 
