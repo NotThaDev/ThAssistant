@@ -31,6 +31,8 @@ Chosen by the user:
 - **`.env` becomes optional, and wins when it has a value.** A value in `.env` is used and nothing is generated for it.
 - **"Reinstall" is always available**, not only when there is a new version.
 
+- **A firmware built from the folder can be installed from the page too**, with no tag: for development and for who changes the code. `install.sh --local` puts it in `server/firmware/local/`, which wins over the published one.
+
 Proposed here:
 
 - **The firmware file is attached to a GitHub release**, built by CI from a tag. The repository says which version to download and its SHA-256, so `git pull` brings a server and a firmware that fit, and a changed file is refused.
@@ -133,14 +135,14 @@ sequenceDiagram
 ```
 
 - **What exists already in xiaozhi:** two app partitions, download with progress on the screen, download of the assets, and a new app that is confirmed only after the server answered.
-- **Our own version.** The board always reports `2.6.1`, the version of xiaozhi. `firmware/VERSION` has ours, and `install.sh` writes it in the build. "Update" shows when it differs from the one in the server's image.
-- **App first, assets after.** xiaozhi downloads the assets before it confirms the app, so a restart in the middle would put the old app back on new assets. The server therefore sends the assets only to a confirmed app, and again with a new ticket until the board reports the right version. A cut download or a restart of the server is repaired this way.
-- **Release.** A tag `firmware-v<version>` starts a workflow that runs `install.sh` with a new option for a build with no address (today it would write the address of the CI machine), then attaches the files, their SHA-256 and the licenses to the release. `server/firmware.json` has the version and the SHA-256, and the Docker build downloads and checks the files.
+- **Our own version.** The board always reported `2.6.1`, the version of xiaozhi. `firmware/VERSION` has ours, and `install.sh` writes it in the build. "Update" shows when it differs from the one in the server's image, or when the SHA-256 of the assets, which the board computes from its flash, does.
+- **App first, assets after.** xiaozhi downloads the assets before it confirms the app, so a restart in the middle would put the old app back on new assets. The server therefore sends the assets only to a confirmed app, and again with a new ticket until the board reports the right SHA-256, three times at most. A cut download or a restart of the server is repaired this way.
+- **Release.** A tag `firmware-v<version>` starts a workflow that runs `install.sh` with a new option for a build with no address (today it would write the address of the CI machine), then attaches the files, their SHA-256 and the licenses to the release. `server/firmware/firmware.json` has the version and the SHA-256, and the Docker build downloads and checks the files.
 - **Download.** The addresses hold a random ticket, valid 10 minutes and only for that board, because the download code of xiaozhi sends no token. Port 8001 keeps answering only to boards.
-- **The address of the server.** The published firmware has none. xiaozhi already has the field "Custom OTA URL" in its Wi-Fi setup page, and that value wins. Before an update the board saves the address in use, or a board installed with `install.sh` would lose the server. With no address at all, a new check in our patch opens the Wi-Fi setup: xiaozhi would retry forever.
+- **The address of the server.** The published firmware has none. xiaozhi already has the field "Custom OTA URL" in its Wi-Fi setup page, and that value wins. Before an update the board saves the address in use, or a board installed with `install.sh` would lose the server. The saved one comes last, after the compiled one, so a later `install.sh` with a new address still works. With no address at all, a new check in our patch opens the Wi-Fi setup: xiaozhi would retry forever.
 - **A firmware that does not work goes back.** xiaozhi confirms the new app after the first answer of the server, but our patch retries forever, so it would never restart and go back. If a new app, still to be confirmed, gets no answer for 5 minutes, the board restarts with the previous one.
 - **Bigger app partitions.** The app is 3.6 MB of 3.9: too close to the limit. Two partitions of 5 MB, and 5.9 MB for the assets, which now take 3.7: our own partition table, set in the configuration of the board. Changing them later would need the cable again, so it goes in this phase. Wi-Fi and pairing stay where they are.
-- **Refused with a clear reason:** board not connected, in a conversation, or battery below 30% and not charging.
+- **Refused with a clear reason:** board not connected, in a conversation, with a timer (a restart would lose it), or battery below 30% and not charging.
 - **The boards in use need `install.sh` once more**, for the new partitions and the new command.
 
 Done when, on the real board: an update and a reinstall work with no cable and keep Wi-Fi and pairing; a download cut in the middle leaves a board that works or can be reinstalled; a firmware that cannot reach the server goes back by itself.
@@ -155,7 +157,7 @@ Done when a board erased completely becomes a paired Tha by following only the R
 
 ## Before publishing the first firmware
 
-The repository has no license file, so others have no clear permission to use it. **The user must choose one.** The release also needs the notices of xiaozhi (MIT) and of the libraries in the firmware.
+The license of the repository is MIT, chosen by the user. The release also has the notices of xiaozhi (MIT) and of the libraries in the firmware, in `licenses.txt`. Before the first tag, the update must work on a real board.
 
 ## Out of scope
 

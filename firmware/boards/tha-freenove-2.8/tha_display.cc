@@ -292,10 +292,11 @@ void ThaDisplay::SetChatMessage(const char* role, const char* content) {
     // so the last emotion says which system message this is.
     if (last_emotion_ == "error") {
         alert_text_ = text;
-    } else if (last_emotion_ == "link" || last_emotion_ == "gear") {
-        info_text_ = text;  // pairing code, Wi-Fi setup
+    } else if (last_emotion_ == "link" || last_emotion_ == "gear" || last_emotion_ == "download" ||
+               last_emotion_ == "cloud_download") {
+        info_text_ = text;  // pairing code, Wi-Fi setup, progress of an update
     }
-    // Anything else (version, upgrade progress, "please wait", wake word hint) stays hidden.
+    // Anything else (version, "please wait", wake word hint) stays hidden.
 }
 
 void ThaDisplay::ClearChatMessages() {

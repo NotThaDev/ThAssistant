@@ -21,11 +21,23 @@ export interface BoardLive {
   ip: string | null;
 }
 
+export interface BoardUpdate {
+  available: string | null; // firmware version on this server
+  installed: string | null;
+  outdated: boolean;
+  needs_cable: boolean; // the board must be flashed over USB once
+  stage: null | 'app' | 'restart' | 'assets';
+  progress: number | null; // 0-100 while downloading
+  error: string | null; // code, see lib/firmware.ts
+  done: boolean;
+}
+
 export interface Board {
   id: string;
   created_at: string;
   last_seen: string | null;
   live: BoardLive | null; // null = not connected
+  update: BoardUpdate;
 }
 
 export type Command =
@@ -54,4 +66,8 @@ export function sendCommand(id: string, cmd: Command) {
 
 export function sendMessage(id: string, text: string) {
   return api.post('/boards/' + encodeURIComponent(id) + '/message', { text });
+}
+
+export function updateFirmware(id: string) {
+  return api.post('/boards/' + encodeURIComponent(id) + '/update');
 }

@@ -10,3 +10,5 @@ samples/
 node_modules/
 server/web/dist/
 firmware/.build/
+server/firmware/*.bin
+server/firmware/licenses.txt

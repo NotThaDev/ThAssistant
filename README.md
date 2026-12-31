@@ -173,6 +173,8 @@ cd firmware
 
 Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The wake word is "Thavis", said like "Davis".
 
+Later updates need no cable, once a firmware is published: [Update over Wi-Fi](docs/firmware.md#update-over-wi-fi).
+
 ## Roadmap
 
 - [x] **1. Voice server**: speech to text, LLM, text to speech, PostgreSQL and the PC test client
@@ -186,3 +188,7 @@ What each step must deliver, and what is still open: [docs/roadmap.md](docs/road
 ## Credits
 
 The firmware builds on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32), an open source (MIT) voice assistant for ESP32 boards. Weather data comes from [Open-Meteo](https://open-meteo.com/). Speech to text uses [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [converted to ONNX](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) by istupakov.
+
+## License
+
+[MIT](LICENSE). The libraries inside the firmware keep their own licenses.

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds the ThAssistant firmware (xiaozhi-esp32 + our patch and board) and flashes it over USB.
 # Usage: ./install.sh [--build-only] [http://<computer-address>:8001/xiaozhi/ota/]
+#        ./install.sh --local     builds this folder for the "Update" button of the web page, flashes nothing
+#        ./install.sh --release   the same, for the published firmware: CI runs it
 set -euo pipefail
 
 XIAOZHI_VERSION=v2.6.1
@@ -17,10 +19,14 @@ BUILD_DIR="$HERE/.build"
 SRC="$BUILD_DIR/xiaozhi"
 
 BUILD_ONLY=0
+OUT=""  # with a value: put the files for the server there instead of flashing
 URL=""
 for arg in "$@"; do
   case "$arg" in
     --build-only) BUILD_ONLY=1 ;;
+    --local) OUT="$HERE/../server/firmware/local" ;;
+    --release) OUT="$HERE/../server/firmware" ;;
+    --*) die "unknown option: $arg" ;;
     *) URL="$arg" ;;
   esac
 done
@@ -43,10 +49,20 @@ default_ip() {
   echo "$ip"
 }
 
-if [[ -z $URL ]]; then
-  URL="http://$(default_ip):8001/xiaozhi/ota/"
+VERSION="$(cat "$HERE/VERSION")"
+[[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "firmware/VERSION must be like 1.2.3: $VERSION"
+
+if [[ -n $OUT ]]; then
+  [[ -z $URL ]] || die "this option takes no address: the board keeps the one it uses"
+  # Another name at every build, so the web page sees that it is new.
+  [[ $OUT != */local ]] || VERSION="$VERSION-local.$(date +%m%d%H%M%S)"
+  echo "Version $VERSION, with no server address"
+else
+  if [[ -z $URL ]]; then
+    URL="http://$(default_ip):8001/xiaozhi/ota/"
+  fi
+  echo "Server address: $URL (pass another one as argument if this is wrong)"
 fi
-echo "Server address: $URL (pass another one as argument if this is wrong)"
 
 # Clone only when missing, or replace a checkout of another version.
 mkdir -p "$BUILD_DIR"
@@ -65,6 +81,10 @@ git apply "$HERE/xiaozhi.patch" \
   || die "xiaozhi.patch does not fit xiaozhi-esp32 $XIAOZHI_VERSION: fix the patch in firmware/ (see the file named above)"
 cp -R "$HERE/boards/$BOARD" main/boards/
 
+# The board reports our version, not the one of xiaozhi.
+grep -q '^set(PROJECT_VER "' CMakeLists.txt || die "PROJECT_VER not found in xiaozhi-esp32 $XIAOZHI_VERSION"
+sed "s/^set(PROJECT_VER .*/set(PROJECT_VER \"$VERSION\")/" CMakeLists.txt > CMakeLists.tmp && mv CMakeLists.tmp CMakeLists.txt
+
 # Only the copy gets the address: tracked files never contain it.
 python3 - "main/boards/$BOARD/config.json" "$URL" <<'PY'
 import json, sys
@@ -81,6 +101,35 @@ PY
 echo "Building (the first build can take 30 minutes)..."
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$SRC:/project" -w /project \
   "$IDF_IMAGE" python scripts/build.py "$BOARD" --wake-word "$WAKE_WORD"
+
+if [[ -n $OUT ]]; then
+  rm -f "$OUT/firmware.json"  # written last: a running server never sees half of the files
+  cp build/xiaozhi.bin "$OUT/app.bin"
+  cp build/generated_assets.bin "$OUT/assets.bin"
+  # The licenses of everything that ends in the firmware, to publish with it.
+  {
+    printf '== ThAssistant ==\n\n'
+    cat "$HERE/../LICENSE"
+    printf '\n== ESP-IDF ==\n\n'
+    docker run --rm --entrypoint cat "$IDF_IMAGE" /opt/esp/idf/LICENSE
+    for file in LICENSE managed_components/*/LICENSE*; do
+      printf '\n== %s ==\n\n' "$file"
+      cat "$file"
+    done
+  } > "$OUT/licenses.txt"
+  python3 - "$OUT" "$VERSION" <<'PY'
+import hashlib, json, pathlib, sys
+out, version = pathlib.Path(sys.argv[1]), sys.argv[2]
+manifest = {"version": version}
+for part in ("app", "assets"):
+    data = (out / f"{part}.bin").read_bytes()
+    manifest[part] = {"file": f"{part}.bin", "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+(out / "firmware.tmp").write_text(json.dumps(manifest, indent=2) + "\n")
+(out / "firmware.tmp").rename(out / "firmware.json")
+PY
+  echo "Firmware $VERSION is ready, nothing flashed. Install it from the Board page of the web page."
+  exit 0
+fi
 
 if (( BUILD_ONLY )); then
   echo "Build done (--build-only): nothing flashed."

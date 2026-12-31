@@ -112,6 +112,8 @@ The **Status** page updates by itself, and a badge says whether it is live. It s
 1. The page opens `GET /api/status/stream` and keeps it open. The server writes the whole state in it every second, as Server-Sent Events. A page in a hidden tab closes it.
 2. While at least one page is open, the server holds the board's `POST /xiaozhi/status` for 1.5 seconds instead of 8, so the board sends new values about every 2 seconds.
 
+**Firmware updates.** The report also has `firmware` (our version) and `assets`, the SHA-256 of the fonts, images and wake word in flash: empty while the board starts, missing in a firmware that cannot update over Wi-Fi. "Update" in the page sends the command `update` with the path `/xiaozhi/firmware/<ticket>`. The ticket is random, valid once and for 10 minutes, because the download code of the board sends no token. The board sends no reports while it downloads: a report in the middle means that the download failed. How to use it: [Update over Wi-Fi](firmware.md#update-over-wi-fi).
+
 The board's report has optional fields: `charging`, `usb`, `uptime`, `reset_reason`, `heap_free`, `heap_min`, `heap_total`, `temperature`, `ssid` and `ip`. An older firmware does not send them, and the page shows `—`. A value that is not valid is ignored, because refusing the report would make the board look disconnected. The network name and address are not stored or logged.
 
 The board has no charging pin. `usb` says for certain that a computer is connected, but does not see a wall charger or a power bank. "Charging" is estimated from the battery readings: it can be late, and is wrong when the battery is almost full. The memory is the internal RAM, without the PSRAM.

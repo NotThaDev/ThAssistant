@@ -1,0 +1,229 @@
+"""Firmware updates over Wi-Fi: the board fetches the app and the assets with a one-use ticket, then reports what it runs."""
+import json
+import logging
+import secrets
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import AsyncIterator
+
+import anyio
+
+from app import db, live
+
+log = logging.getLogger(__name__)
+
+FIRMWARE_DIR = Path(__file__).resolve().parent.parent / "firmware"  # the published one; local/ has the one built here
+CHUNK = 64 * 1024
+TICKET_TTL = 600  # seconds
+COMMAND_WAIT = 30  # seconds a queued command may take to reach the board
+NO_ANSWER = 900  # seconds without a report during an update
+ATTEMPTS = 3  # tries to send the assets
+
+
+@dataclass(frozen=True)
+class Part:
+    path: Path
+    sha256: str
+    size: int
+
+
+@dataclass(frozen=True)
+class Bundle:
+    version: str
+    app: Part
+    assets: Part
+
+
+@dataclass(eq=False)
+class Update:
+    stage: str  # "app" or "assets"
+    ticket: str | None = None  # the last ticket issued for this stage
+    size: int = 0
+    sent: int = 0
+    started: bool = False  # the board used the ticket
+    at: float = field(default_factory=time.monotonic)  # when the current command was queued
+    finished_at: float | None = None  # when the last byte of the app was served
+    active_at: float = field(default_factory=time.monotonic)
+    attempts: int = 0
+    restored: bool = False  # found in the database after a restart
+    error: str | None = None
+    done: bool = False
+
+
+bundle: Bundle | None = None  # set by main.py at start
+_updates: dict[str, Update] = {}
+_tickets: dict[str, tuple[str, Update, Part, float]] = {}  # ticket -> (device_id, update, part, expires)
+
+
+def _part(folder: Path, entry: dict) -> Part:
+    return Part(folder / entry["file"], entry["sha256"], entry["size"])
+
+
+def load() -> Bundle | None:
+    return _load(FIRMWARE_DIR / "local") or _load(FIRMWARE_DIR)
+
+
+def refresh() -> None:
+    """`install.sh --local` can add a firmware while the server runs. A running update keeps the one it started with."""
+    global bundle
+    if not any(in_progress(device_id) for device_id in _updates):
+        bundle = load()
+
+
+def _load(folder: Path) -> Bundle | None:
+    try:
+        manifest = json.loads((folder / "firmware.json").read_text())
+        if not manifest["version"]:  # nothing published yet
+            return None
+        result = Bundle(manifest["version"], _part(folder, manifest["app"]), _part(folder, manifest["assets"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    for part in (result.app, result.assets):
+        if not part.path.is_file():
+            return None
+        if part.path.stat().st_size != part.size:
+            log.warning("firmware file %s does not match the manifest", part.path.name)
+            return None
+    return result
+
+
+def _rebooted(report: dict, since: float) -> bool:
+    uptime = report.get("uptime")
+    return uptime is None or uptime < time.monotonic() - since
+
+
+def in_progress(device_id: str) -> bool:
+    update = _updates.get(device_id)
+    return update is not None and not (update.error or update.done)
+
+
+def _issue(device_id: str, update: Update, part: Part) -> None:
+    now = time.monotonic()
+    for ticket in [t for t, (d, _, _, expires) in _tickets.items() if d == device_id or expires <= now]:
+        del _tickets[ticket]
+    update.ticket = secrets.token_urlsafe(32)
+    _tickets[update.ticket] = (device_id, update, part, now + TICKET_TTL)
+
+
+def _command(device_id: str, update: Update, stage: str, part: Part, extra: dict) -> None:
+    _issue(device_id, update, part)
+    update.size, update.sent, update.started, update.at = part.size, 0, False, time.monotonic()
+    live.queue(device_id, {"update": {stage: f"/xiaozhi/firmware/{update.ticket}", **extra}})
+
+
+async def start(device_id: str) -> None:
+    # No await before the Update exists: the caller's in-progress check and this line cannot interleave.
+    update = _updates[device_id] = Update(stage="app")
+    try:
+        await db.set_updating(device_id, True)
+    except BaseException:
+        _updates.pop(device_id, None)
+        raise
+    _command(device_id, update, "app", bundle.app, {"version": bundle.version})
+
+
+def restore(device_ids: list[str]) -> None:
+    if bundle is None:  # nothing to send: the board keeps what it has
+        return
+    for device_id in device_ids:
+        _updates[device_id] = Update(stage="app", restored=True)
+
+
+def drop(device_id: str) -> None:
+    _updates.pop(device_id, None)
+    for ticket in [t for t, entry in _tickets.items() if entry[0] == device_id]:
+        del _tickets[ticket]
+
+
+def take(ticket: str) -> tuple[Update, Part] | None:
+    entry = _tickets.pop(ticket, None)  # one use
+    if entry is None or entry[3] <= time.monotonic():
+        return None
+    _, update, part, _ = entry
+    update.started = True
+    return update, part
+
+
+async def stream(update: Update, part: Part) -> AsyncIterator[bytes]:
+    async with await anyio.open_file(part.path, "rb") as file:  # reads in a thread: the event loop keeps serving
+        while chunk := await file.read(CHUNK):
+            update.sent += len(chunk)
+            update.active_at = time.monotonic()
+            if update.stage == "app" and update.sent >= part.size:
+                update.finished_at = time.monotonic()
+            yield chunk
+
+
+async def fail(device_id: str, update: Update, code: str) -> None:
+    update.error = code
+    log.warning("firmware update of %s failed: %s", device_id, code)
+    await db.set_updating(device_id, False)
+
+
+async def on_report(device_id: str, report: dict) -> None:
+    update = _updates.get(device_id)
+    if update is None or update.error or update.done or bundle is None:
+        return
+    now = time.monotonic()
+    update.active_at = now
+    if update.stage == "app" and not update.restored:
+        if not update.started:
+            if now - update.at > COMMAND_WAIT:
+                await fail(device_id, update, "not_started")
+            return
+        # The board sends no reports while it downloads: a report here means the download was cut.
+        if update.sent < update.size or not _rebooted(report, update.finished_at):
+            await fail(device_id, update, "download_failed")
+            return
+    if update.stage == "app":
+        if report["firmware"] != bundle.version:
+            await fail(device_id, update, "interrupted" if update.restored else "rolled_back")
+            return
+        update.stage, update.ticket = "assets", None
+    assets = report.get("assets")
+    if assets == "":  # the board is still starting
+        return
+    if assets == bundle.assets.sha256:
+        if update.restored:  # no message left for a restart that was repaired
+            _updates.pop(device_id, None)
+        else:
+            update.done = True
+        await db.set_updating(device_id, False)
+        return
+    if assets is None:
+        await fail(device_id, update, "assets_failed")
+        return
+    # The board restarts for the assets: wait for the end of a conversation or of a timer, which would be lost.
+    if live.session_of(device_id) is not None or report["timer"] is not None or report["ringing"]:
+        return
+    if update.ticket is not None and now - update.at < COMMAND_WAIT and not _rebooted(report, update.at):
+        return
+    if update.attempts >= ATTEMPTS:
+        await fail(device_id, update, "assets_failed")
+        return
+    update.attempts += 1
+    _command(device_id, update, "assets", bundle.assets, {})
+
+
+async def view(device_id: str, report: dict | None) -> dict:
+    update = _updates.get(device_id)
+    stage = progress = None
+    if in_progress(device_id) and time.monotonic() - update.active_at > NO_ANSWER:
+        await fail(device_id, update, "no_answer")
+    if in_progress(device_id):
+        stage = "restart" if update.stage == "app" and (update.restored or update.started and update.sent >= update.size) else update.stage
+        progress = 100 if stage == "restart" else (update.sent * 100 // update.size if update.size else 0)
+    outdated = False
+    if bundle is not None and report is not None and report.get("assets") is not None:
+        outdated = report["firmware"] != bundle.version or report["assets"] not in ("", bundle.assets.sha256)
+    return {
+        "available": bundle.version if bundle else None,
+        "installed": report.get("firmware") if report else None,
+        "outdated": outdated,
+        "needs_cable": report is not None and report.get("assets") is None,
+        "stage": stage,
+        "progress": progress,
+        "error": update and update.error,
+        "done": bool(update and update.done),
+    }

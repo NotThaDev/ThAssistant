@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
-from app import board_status, boards, db, live, weather
+from app import board_status, boards, db, live, updates, weather
 from app.auth import (
     COOKIE, TTL, ApiError, check_login, choose_password, new_cookie_value, require_session, secret_key_ok, setup_needed,
 )
@@ -378,7 +378,12 @@ async def devices() -> list[dict]:
 
 @router.get("/boards")
 async def list_boards() -> list[dict]:
-    return [{**board, "live": live.snapshot(board["id"])} for board in await db.list_boards()]
+    updates.refresh()
+    rows = await db.list_boards()
+    for board in rows:
+        await boards.restore(board["id"])
+    return [{**board, "live": live.snapshot(board["id"]),
+             "update": await updates.view(board["id"], live.report_of(board["id"]))} for board in rows]
 
 
 async def _reachable(device_id: str) -> None:
@@ -412,6 +417,29 @@ async def board_command(device_id: str, body: CommandIn) -> Response:
     if data is not None:
         commands["dashboard"]["data"] = json.dumps(data, ensure_ascii=False)  # as in the board's show_dashboard tool
     live.queue(device_id, commands)
+    return Response(status_code=204)
+
+
+@router.post("/boards/{device_id}/update", status_code=204)
+async def board_update(device_id: str) -> Response:
+    # "Update" and "Reinstall" are the same: the app and the assets are sent again either way.
+    await _reachable(device_id)
+    updates.refresh()
+    if updates.bundle is None:
+        raise ApiError(503, "no_firmware")
+    if updates.in_progress(device_id):
+        raise ApiError(409, "already_updating")
+    report = live.report_of(device_id)
+    if report is None:  # the board went away after _reachable()
+        raise ApiError(409, "board_offline")
+    if report["assets"] is None:
+        raise ApiError(409, "needs_cable")
+    if live.session_of(device_id) is not None or report["timer"] is not None or report["ringing"]:
+        raise ApiError(409, "board_busy")
+    battery = report.get("battery")
+    if battery is not None and battery < 30 and not (report.get("charging") or report.get("usb")):
+        raise ApiError(409, "battery_low")
+    await updates.start(device_id)
     return Response(status_code=204)
 
 

@@ -18,16 +18,51 @@ cd firmware
 ./install.sh
 ```
 
-The script puts this computer's address in the firmware, builds it in the official ESP-IDF Docker image, then flashes the board with `esptool`. Run it again for every update: Wi-Fi and pairing are kept.
+The script puts this computer's address in the firmware, builds it in the official ESP-IDF Docker image, then flashes the board with `esptool`. Run it again to install your own changes: Wi-Fi and pairing are kept.
 
 | Command | Does |
 |---|---|
 | `./install.sh` | Builds and flashes |
 | `./install.sh --build-only` | Builds, flashes nothing |
+| `./install.sh --local` | Builds this folder for the "Update" button of the web page: see [Your own changes](#your-own-changes) |
 | `./install.sh http://<computer-address>:8001/xiaozhi/ota/` | Uses this address instead of the detected one |
 | `./install.sh "http://$(scutil --get LocalHostName).local:8001/xiaozhi/ota/"` | On a Mac: uses its name, so the board still finds it when its IP address changes |
 
 Pass the address when the detected one is wrong (for example with a VPN on); it must start with `http://` and contain no spaces or quotes. With no board connected, the script builds and stops. With several serial ports, run it in a terminal to choose one.
+
+## Update over Wi-Fi
+
+Open **Board** in the web page: the **Firmware** card shows the version of the board and the one of the server, and has **Update** or, when they are the same, **Reinstall**. The board downloads about 7 MB from the server, shows the progress and restarts. Wi-Fi and pairing are kept.
+
+- **No firmware is published yet**, so the card says so and has no button, unless you build one: [Your own changes](#your-own-changes). The update was not tried on the real board yet either.
+- **A board installed before version 1.0.0 needs `./install.sh` once more**: it has smaller partitions and does not know the command.
+- The page refuses, and says why, when the board is not connected, is in a conversation, has a timer, or has less than 30% of battery and no power.
+- If the download stops in the middle, the board keeps the old firmware. If the new one gets no answer from the server for 5 minutes, or crashes, the board goes back to the old one.
+- Fonts, images and wake word come after the new firmware has worked, with a second restart, and only if they changed. The server tries three times.
+
+The server's address: the one typed in the Wi-Fi setup page of the board ("Custom OTA URL") wins, then the one that `install.sh` put in the firmware, then the one the board saved before an update. A firmware with none opens the Wi-Fi setup.
+
+### Your own changes
+
+To install the code of this folder with no cable, tag or release, on the computer that runs the server:
+
+```bash
+cd firmware
+./install.sh --local
+```
+
+It builds the firmware and puts it in `server/firmware/local/`. The web page then offers **Update**, with a version like `1.0.0-local.1230031500`; the server needs no restart. The board keeps its server address.
+
+The local firmware wins over the published one, also after a `git pull`. To go back, delete `server/firmware/local/firmware.json` and press **Update** in the page.
+
+### Publishing a firmware
+
+1. Change `firmware/VERSION` and merge it.
+2. Push the tag `firmware-v<version>`. CI builds the firmware and attaches it to a GitHub release, with the licenses.
+3. Put the `firmware.json` of the release in `server/firmware/` and merge it: `gh release download firmware-v<version> -p firmware.json -D server/firmware --clobber`.
+
+From then on `docker compose up -d --build` downloads that firmware and checks its SHA-256.
+
 
 ## First start
 
@@ -93,7 +128,7 @@ The face shows neither the time nor the battery: ask "what time is it" or "show 
 
 ## Taking it to another network
 
-The computer's address is compiled into the firmware. With an IP address, which is the default, the board cannot find the server when the computer gets another one (another Wi-Fi, a VPN, a router change): run `./install.sh` again.
+`install.sh` compiles the computer's address into the firmware. With an IP address, which is the default, the board cannot find the server when the computer gets another one (another Wi-Fi, a VPN, a router change): run `./install.sh` again.
 
 With the computer's `.local` name (command above) there is nothing to reinstall. Pass the name at every update, or the script goes back to the IP address. Some networks, such as guest ones, block these names: use the IP address there. If you rename the computer, install again.
 
@@ -134,6 +169,7 @@ Tried on the real board: pairing, questions by wake word, interrupting Tha with 
 
 Not tried yet:
 
+- An update and a reinstall over Wi-Fi, a download cut in the middle, and going back to the old firmware.
 - "Thavis" from 2 metres, and how often it wakes up by mistake in a day. From close up it works.
 - "Thavis" to stop a ringing timer or interrupt an answer.
 - The key removed from the server and added again.
