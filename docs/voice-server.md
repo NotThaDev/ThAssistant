@@ -122,7 +122,7 @@ The board has no charging pin. `usb` says for certain that a computer is connect
 |---|---|
 | `messages` | Every question, answer and tool call, by device. This is Tha's memory |
 | `boards` | Paired boards: ids, a hash of the token, last connection |
-| `settings` | Values that win over `.env`. The API key is encrypted with `SECRET_KEY` |
+| `settings` | Values that win over `.env`. The API key is encrypted with `SECRET_KEY`. The password chosen in the web page is a scrypt hash, and `ADMIN_PASSWORD` in `.env` wins over it |
 | `llm_usage` | Tokens of each request and, if the provider reports it, requests left |
 
 Audio is never stored.

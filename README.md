@@ -87,22 +87,17 @@ The server comes with a test client that stands in for the device, so you can tr
 
 ## Setup
 
-You need Docker with Compose, and an API key from an OpenAI-compatible provider such as [Groq](https://console.groq.com/).
+You need Docker with Compose 2.24 or later, and an API key from an OpenAI-compatible provider such as [Groq](https://console.groq.com/).
 
-1. Create the configuration:
+1. Start the server. The first start downloads the speech models, about 1 GB:
 
    ```bash
    cd server
-   cp .env.example .env
-   ```
-
-2. Fill in `.env`. The comments in the file explain each variable.
-3. Start the server. The first start downloads the speech models, about 1 GB:
-
-   ```bash
    docker compose up -d --build
    ```
 
+2. On the same computer, open <http://localhost:8000> and choose the password of the web page.
+3. In **Settings**, choose the provider and the model, and enter the API key.
 4. Check that it is ready. The answer should be `{"db":"ok","llm":"ok"}`:
 
    ```bash
@@ -127,13 +122,37 @@ To understand what happens in between, read [How the voice server works](docs/vo
 
 ### Web page
 
-Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http://localhost:8000>. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. The page is reachable only from the computer that runs the server.
+<http://localhost:8000>, with the password chosen at the first start. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. The page is reachable only from the computer that runs the server.
 
 The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Two ports](docs/voice-server.md#two-ports).
 
+### Settings in a file
+
+Everything works without a configuration file. The first start generates the password of the database and the key that encrypts the API key, and keeps them in the Docker volume `secrets`: include it in your backups. To set the values yourself, copy the example **before the first start**. A value in `.env` wins, and nothing is generated for it:
+
+```bash
+cp .env.example .env
+```
+
+- **Server without a screen:** the first password can be chosen only from the server itself. From another computer, open a tunnel with `ssh -L 8000:localhost:8000 <server>`, then <http://localhost:8000>.
+- **Forgotten password:** set `ADMIN_PASSWORD` in `.env` and run `docker compose up -d`. Or delete the saved one, and the page asks for a new one:
+
+  ```bash
+  docker compose exec db psql -U tha -d tha -c "DELETE FROM settings WHERE key = 'admin_password_hash'"
+  docker compose restart server
+  ```
+
+- **Read the database:** `docker compose exec db psql -U tha -d tha` needs no password.
+
 ### Develop without rebuilding the image
 
-This runs the server and the web page directly on the computer, and only the database in Docker. You need [process-compose](https://f1bonacc1.github.io/process-compose/installation/), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node. In the `server` folder, with the same `.env`:
+This runs the server and the web page directly on the computer, and only the database in Docker. You need [process-compose](https://f1bonacc1.github.io/process-compose/installation/), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node. It needs a `.env` with `POSTGRES_PASSWORD` and `SECRET_KEY`. If the first start generated them, print them and copy them there:
+
+```bash
+docker compose run --rm --no-deps server sh -c 'for f in postgres_password secret_key; do echo "$f: $(cat /secrets/$f)"; done'
+```
+
+Then, in the `server` folder:
 
 ```bash
 process-compose up

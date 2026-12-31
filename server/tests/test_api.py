@@ -64,10 +64,10 @@ async def test_wrong_password_and_blocked_after_five(client):
     assert (r.status_code, r.json()) == (429, {"error": "too_many_attempts"})
 
 
-async def test_login_disabled_without_admin_password(client, monkeypatch):
+async def test_login_needs_setup_without_password(client, monkeypatch):
     monkeypatch.setattr(settings, "admin_password", "")
     r = await login(client)
-    assert (r.status_code, r.json()) == (503, {"error": "login_disabled"})
+    assert (r.status_code, r.json()) == (409, {"error": "setup_needed"})
 
 
 async def test_invalid_secret_key_is_a_clear_error(client, monkeypatch):
@@ -101,7 +101,7 @@ def test_non_ascii_cookie_is_401(monkeypatch):
 async def test_every_api_route_but_login_needs_a_session(client):
     checked = 0
     for route in [*public.routes, *router.routes]:
-        if not isinstance(route, APIRoute) or route.path == "/api/login":
+        if not isinstance(route, APIRoute) or route.path in ("/api/login", "/api/setup"):
             continue
         for method in route.methods:
             r = await client.request(method, route.path, json={}, headers=ORIGIN)
