@@ -3,7 +3,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app import db
 from app.config import get_language, get_llm_config, settings
-from app.main import app
+from app.serve import app
 
 
 async def test_db_value_beats_env(test_db):
@@ -85,14 +85,14 @@ async def test_history_window_trimmed_to_user(test_db):
 
 async def test_health_ok(test_db):
     await db.set_setting("llm_api_key", "sk-x")
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8000") as client:
         r = await client.get("/health")
     assert r.json() == {"db": "ok", "llm": "ok"}
 
 
 async def test_health_missing_key(test_db, monkeypatch):
     monkeypatch.setattr(settings, "llm_api_key", None)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8000") as client:
         r = await client.get("/health")
     assert r.json() == {"db": "ok", "llm": "missing_key"}
 

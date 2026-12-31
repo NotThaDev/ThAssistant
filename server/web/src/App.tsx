@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useOutletContext } from 'react-router';
+import { AccessNotice } from '@/components/access-notice';
 import { Nav } from '@/components/nav';
 import { Live, MessageText } from '@/components/message';
 import { AppFrame, Loading } from '@/components/skeletons';
@@ -123,6 +124,7 @@ export function App() {
       <Nav onSignOut={onSignOut} signingOut={signingOut} />
       <main className="min-h-dvh pt-14 md:pt-0 md:pl-56">
         <div className="mx-auto max-w-screen-2xl space-y-4 p-4 pb-28 md:p-6">
+          <AccessNotice />
           <Live message={alert} role="alert" />
           <Outlet context={context} />
         </div>

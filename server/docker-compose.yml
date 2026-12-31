@@ -36,6 +36,10 @@ services:
         required: false
     ports:
       - "127.0.0.1:8000:8000"
+      # IPv4 only: with IPv6 some home networks would expose them to the internet.
+      # The server refuses everybody there until the page is opened from Settings.
+      - "0.0.0.0:${NETWORK_PORT:-8080}:8080"
+      - "0.0.0.0:${HTTPS_PORT:-443}:8443"
       # Open on the home network on purpose: answers only to boards, with their token.
       - "8001:8001"
     extra_hosts:
@@ -43,6 +47,9 @@ services:
     volumes:
       - models:/models
       - secrets:/secrets:ro
+      - certs:/certs
+    # Longer than the 8 s the server waits for its open requests: some Docker setups kill after 3 s.
+    stop_grace_period: 12s
     depends_on:
       setup:
         condition: service_completed_successfully
@@ -54,3 +61,4 @@ volumes:
   pgdata:
   models:
   secrets:
+  certs:

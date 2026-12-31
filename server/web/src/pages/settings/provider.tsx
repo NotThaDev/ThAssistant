@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Info } from '@/components/info';
 import { LoadingButton } from '@/components/loading-button';
-import { Live } from '@/components/message';
+import { Live, MessageText } from '@/components/message';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { useApp } from '@/App';
+import { unencrypted } from '@/lib/access';
 import { errorText } from '@/lib/api';
 import type { Message } from '@/lib/message';
 import { testConnection, type Settings } from '@/lib/settings';
@@ -281,6 +282,11 @@ export function ProviderFields({ saved, form, fieldErrors, listing, removing, on
         <div id="key-status">
           <Live message={statusKind ? [statusKind, statusText] : null} />
         </div>
+        {unencrypted(window.location) && (
+          <p>
+            <MessageText kind="warning">Not encrypted: type the key on the computer that runs Tha instead.</MessageText>
+          </p>
+        )}
         {fieldErrors['llm.api_key'] && (
           <p id="err-api-key" className="text-sm text-destructive">
             {fieldErrors['llm.api_key']}

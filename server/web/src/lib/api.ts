@@ -25,6 +25,16 @@ export const MESSAGES: Record<string, string> = {
   invalid_input: 'Some fields are not valid.',
   board_offline: 'The board is not connected. Check that it is on.',
   weather_unavailable: 'The weather is not available right now.',
+  not_encrypted: 'Open this page on the computer that runs Tha, at http://localhost:8000, to type the token: here the connection is not encrypted.',
+  busy: 'A certificate is being requested. Wait for it to end.',
+  short_password: 'ADMIN_PASSWORD in server/.env is shorter than 8 characters: make it longer to open the page to other devices.',
+  bad_domain: 'This is not a valid domain. Write only the name, like tha.example.com.',
+  token_rejected: 'Cloudflare rejected the token.',
+  domain_not_found: 'The token does not see this domain. Check its permissions and the domain.',
+  cloudflare_unreachable: 'Cloudflare did not answer. Try again.',
+  certificate_failed: 'The certificate could not be obtained. Check that the token can edit the DNS. The reason is in the log: docker compose logs server.',
+  rate_limited: "Let's Encrypt refuses new attempts for now. Try again in some hours.",
+  token_unreadable: 'The saved token cannot be read because SECRET_KEY changed. Type it again.',
 };
 
 export function errorText(err: unknown): string {

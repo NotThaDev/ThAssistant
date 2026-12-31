@@ -297,6 +297,7 @@ async def both(test_db, monkeypatch):
         socks.append(sock)
     main_port, dev_port = socks[0].getsockname()[1], socks[1].getsockname()[1]
     monkeypatch.setattr(serve, "DEVICE_PORT", dev_port)
+    monkeypatch.setattr(serve, "MAIN_PORT", main_port)
     server = uvicorn.Server(uvicorn.Config("app.serve:app", ws="websockets", log_level="warning"))
     task = asyncio.create_task(server.serve(sockets=socks))
     while not server.started:

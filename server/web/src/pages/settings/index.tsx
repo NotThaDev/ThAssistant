@@ -12,6 +12,7 @@ import { ApiFailure, errorText } from '@/lib/api';
 import type { Message } from '@/lib/message';
 import { getSettings, listModels, saveSettings, type Settings, type SettingsUpdate, type WeatherCity } from '@/lib/settings';
 import { buildUpdate, cityTyped, deletesSavedKey, FIELD_ERRORS, isDirty, normalizeUrl, type Form } from '@/lib/settings-form';
+import { AccessSection } from './access';
 import { BoardsSection } from './boards';
 import { CityField, type CityHandle } from './city';
 import { ProviderFields, type Listing } from './provider';
@@ -220,6 +221,7 @@ export function SettingsPage() {
         </div>
       )}
       <div className="space-y-4">
+        <AccessSection />
         {saved !== null && (
           <form id="settings-form" noValidate className="space-y-4" onSubmit={onSubmit}>
             <Section title="General" description="The language Tha speaks.">

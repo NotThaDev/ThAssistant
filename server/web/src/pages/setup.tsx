@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { AuthFrame } from '@/components/auth-frame';
 import { Live } from '@/components/message';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { errorText } from '@/lib/api';
@@ -14,6 +15,7 @@ export function SetupPage({ onSignedIn }: SetupProps) {
   const repeatRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<Message | null>(null);
+  const [network, setNetwork] = useState(true);
 
   async function onSubmit(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
@@ -28,7 +30,7 @@ export function SetupPage({ onSignedIn }: SetupProps) {
     setSending(true);
     setError(null);
     try {
-      await choosePassword(password);
+      await choosePassword(password, network);
       form.reset();
       onSignedIn();
     } catch (err) {
@@ -69,6 +71,17 @@ export function SetupPage({ onSignedIn }: SetupProps) {
             ref={repeatRef}
           />
         </Field>
+        <div className="flex items-start gap-3">
+          <Switch id="setup-network" checked={network} onCheckedChange={(checked) => setNetwork(checked)} aria-labelledby="setup-network-label" aria-describedby="setup-network-text" />
+          <div className="space-y-1">
+            <p id="setup-network-label" className="text-sm font-medium">
+              Visible on the home network
+            </p>
+            <p id="setup-network-text" className="text-sm text-muted-foreground">
+              Phones and computers at home can open this page, with the password. The connection is <strong className="text-foreground">not encrypted</strong>: who controls your network can read the password and the conversations. You can change this in Settings.
+            </p>
+          </div>
+        </div>
         <Button type="submit" className="w-full" disabled={sending}>
           Save password
         </Button>

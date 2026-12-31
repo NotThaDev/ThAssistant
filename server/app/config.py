@@ -48,6 +48,13 @@ class Settings:
         self.weather_lat = float(_env("WEATHER_LAT", "41.9"))
         self.weather_lon = float(_env("WEATHER_LON", "12.5"))
         self.models_dir = _env("MODELS_DIR", "/models")
+        # These three are loaded by init_db.
+        self.access_mode = "local"  # or "cloudflare"
+        self.network: bool | None = None  # None until the user chooses, and closed until then
+        self.access_domain = ""
+        self.network_port = int(_env("NETWORK_PORT", "8080"))
+        self.https_port = int(_env("HTTPS_PORT", "443"))  # as published by compose, only for the addresses shown
+        self.certs_dir = Path(_env("CERTS_DIR", "/certs"))
 
 
 settings = Settings()
