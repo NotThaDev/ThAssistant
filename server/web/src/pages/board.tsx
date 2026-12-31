@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { FirmwareCard } from '@/components/firmware-card';
 import { Live, MessageText } from '@/components/message';
 import { BoardSkeleton, Loading } from '@/components/skeletons';
 import { TurnView } from '@/components/turn';
@@ -174,7 +175,9 @@ export function BoardPage() {
   }
 
   const selected = boards?.find((b) => b.id === picked) ?? boards?.[0] ?? null;
-  const live = selected?.live ?? null;
+  const stage = selected?.update.stage;
+  const updating = stage === 'app' || stage === 'restart' || stage === 'assets'; // the board is busy; a build or a fetch does not stop it
+  const live = updating ? null : (selected?.live ?? null); // during an update the board counts as not connected
 
   return (
     <>
@@ -212,7 +215,7 @@ export function BoardPage() {
         <>
           <dl className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
             <Tile label="Connection">
-              <MessageText kind={live ? 'ok' : 'failed'}>{live ? 'Connected' : 'Not connected'}</MessageText>
+              <MessageText kind={live ? 'ok' : updating ? 'info' : 'failed'}>{live ? 'Connected' : updating ? 'Updating' : 'Not connected'}</MessageText>
             </Tile>
             <Tile label="Tha">{live ? (live.awake ? 'In a conversation' : 'Waiting for "Thavis"') : '—'}</Tile>
             <Tile label="Battery">{live && live.battery !== null ? live.battery + '%' : '—'}</Tile>
@@ -220,7 +223,8 @@ export function BoardPage() {
             <Tile label="Firmware">{live ? live.firmware || '—' : '—'}</Tile>
             <Tile label="Timer">{timerText(live)}</Tile>
           </dl>
-          {!live && <p className="text-muted-foreground">The board is not connected, so its controls are off.</p>}
+          {/* Not during an update: it would push the page down, and the Connection tile already says it. */}
+          {!live && !updating && <p className="text-muted-foreground">The board is not connected, so its controls are off.</p>}
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
@@ -292,6 +296,8 @@ export function BoardPage() {
             </Card>
           </div>
 
+          <FirmwareCard key={selected.id} board={selected} onChanged={() => restartRef.current()} />
+
           <div className={cn('grid items-start gap-4', turn && 'xl:grid-cols-2')}>
             <Card>
               <CardContent className="space-y-3">
@@ -339,7 +345,8 @@ function Tile({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="space-y-2 rounded-xl border border-border bg-card p-4">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="font-medium break-words">{children}</dd>
+      {/* Room for two lines where the tiles are narrow, so the page stays still when a value becomes "—". */}
+      <dd className="font-medium break-words max-md:min-h-12 xl:min-h-12">{children}</dd>
     </div>
   );
 }

@@ -37,17 +37,25 @@ struct ThaGauges {
     ThaGauge items[3];
 };
 
+// An update, the pairing or the Wi-Fi setup: a title, a text under it, or a progress bar (percent -1: no bar).
+struct ThaNotice {
+    std::string title, text;
+    int percent = -1;
+};
+
 // The weather, clock, timer, table and gauge views of docs/assets/dashboard-mockup.html, around the small Tha.
+// The notice (update, Wi-Fi setup, pairing) is not in the mock-up: it has the whole screen, Tha is small above it.
 // Every call needs the display lock.
 class ThaDashboard {
 public:
-    enum class View { kNone, kWeather, kClock, kTimer, kTable, kGauges };
+    enum class View { kNone, kWeather, kClock, kTimer, kTable, kGauges, kNotice };
 
     void Create(lv_obj_t* screen, const lv_font_t* text_font);  // everything starts hidden
     void SetTextFont(const lv_font_t* text_font);
     void SetWeather(const ThaWeather& weather);
     void SetTable(const ThaTable& table);
     void SetGauges(const ThaGauges& gauges);
+    void SetNotice(const ThaNotice& notice);  // cheap when nothing changed
     void SetGaugeBrightness(int percent);  // keeps the gauge right when the brightness changes under it
     // The volume and brightness slider, above everything. Moves from the value on the screen, or from `from`
     // when it was hidden or showed the other kind.
@@ -99,6 +107,14 @@ private:
     lv_obj_t* table_seps_[kTableRows] = {};  // 1px line above each row
     lv_obj_t* chart_label_ = nullptr;
     lv_obj_t* chart_bars_[kChartBars] = {};  // by slot; the last slot is today
+
+    lv_obj_t* notice_ = nullptr;
+    ThaNotice notice_data_;
+    lv_obj_t* notice_title_ = nullptr;
+    lv_obj_t* notice_text_ = nullptr;
+    lv_obj_t* notice_track_ = nullptr;
+    lv_obj_t* notice_bar_ = nullptr;
+    lv_obj_t* notice_percent_ = nullptr;
 
     lv_obj_t* gauges_ = nullptr;
     ThaGauges gauges_data_;

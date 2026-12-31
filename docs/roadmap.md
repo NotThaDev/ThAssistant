@@ -92,12 +92,16 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 - **Animations and improvements to Tha.** Three parts, which can be done one at a time:
   - **Face:** new expressions, smoother transitions, more movement of the eyes and the halo.
   - **Dashboards:** written: three transitions picked at random when a view opens, changes or closes. Still to try on the real board.
-  - **Conversation:** more natural and faster answers, more personality, better understanding of what the user says.
+  - **Conversation:** more natural and faster answers, more personality, better understanding of what the user says. Plan for the speed, which comes first: [answer-speed.md](plans/answer-speed.md).
   - **To decide first:** which animations, on a mock-up approved before writing firmware, and which conversation problems to fix, starting from real examples.
   - **Done when:** the animations are smooth on the real board without disturbing the audio, and the chosen examples get a better answer, with the answer time measured before and after.
 - **Who can open the web page.** In progress. Plan: [https.md](plans/https.md). From Settings, the user chooses between only this computer, the home network over HTTP, and HTTPS with a domain on Cloudflare.
   - **Done when:** the page opens over HTTPS from another device without a browser warning, the switch closes the page to the network, and each choice says clearly what it exposes.
-- **User registration.** Today there is one user, with the password in `ADMIN_PASSWORD`. Do it after HTTPS.
+- **Easy install and updates over Wi-Fi.** Anyone with the same board starts Tha with one command, does the rest from the web page, and updates the board without a cable.
+  - **Plan:** [easy-install.md](plans/easy-install.md).
+  - **Already known:** the license of the repository is MIT. The first firmware is published only after an update has worked on a real board.
+  - **Done when:** a board erased completely becomes a paired Tha by following only the README, and a later update needs no cable.
+- **User registration.** Today there is one user, with one password. Do it after HTTPS.
   - **To decide first:** who can register (anyone on the network, or only with an invitation), whether settings, history and API key are shared or separate for each user, which user a board belongs to, and how to recover a password.
   - **Already known:** it needs a users table with hashed passwords, and the sign-in limit, now shared by everyone, must count each user separately.
   - **Done when:** two users can sign in, and each sees only what was decided.

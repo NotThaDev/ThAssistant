@@ -16,13 +16,21 @@ export class ApiFailure extends Error {
 export const MESSAGES: Record<string, string> = {
   wrong_password: 'Wrong password',
   too_many_attempts: 'Too many attempts, try again in a minute',
-  login_disabled: 'Sign-in is disabled. Set ADMIN_PASSWORD in server/.env and restart the server.',
-  bad_secret_key: 'SECRET_KEY is missing or not valid. Set it in server/.env (see .env.example) and restart the server.',
+  bad_secret_key: 'SECRET_KEY in server/.env is not valid. Correct it, or leave it empty, and restart the server.',
+  setup_needed: 'No password yet. Reload the page to choose one.',
+  already_set: 'A password is already set. Reload the page to sign in.',
+  local_only: 'The first password can be chosen only on the computer that runs the server, at http://localhost:8000.',
   db_unavailable: 'The database is not reachable.',
   city_search_unavailable: 'City search is not available right now.',
   invalid_input: 'Some fields are not valid.',
   board_offline: 'The board is not connected. Check that it is on.',
   weather_unavailable: 'The weather is not available right now.',
+  builder_off: 'The builder is not running.',
+  github_unavailable: 'The firmware could not be downloaded from GitHub. Try again later.',
+  already_updating: 'An update is already in progress.',
+  needs_cable: 'This board needs one more install over USB, from Settings, Boards. After that it updates from here.',
+  board_busy: 'The board is in a conversation or has a timer. Try again when it is free.',
+  battery_low: 'The battery is below 30%. Connect the board to power and try again.',
 };
 
 export function errorText(err: unknown): string {
@@ -54,7 +62,7 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
   }
   if (res.status === 401 && path !== '/login') onExpired();
   if (res.ok) {
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204 || res.status === 202) return undefined as T; // no body to read
     try {
       return await res.json();
     } catch {

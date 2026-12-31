@@ -1,4 +1,5 @@
 import { api } from './api.ts';
+import type { Source } from './firmware-source.ts';
 
 export interface BoardLive {
   volume: number;
@@ -21,11 +22,22 @@ export interface BoardLive {
   ip: string | null;
 }
 
+export interface BoardUpdate {
+  installed: string | null;
+  needs_cable: boolean; // the board must be flashed over USB once
+  stage: null | 'build' | 'fetch' | 'app' | 'restart' | 'assets';
+  error: string | null; // code, see lib/firmware.ts
+  done: boolean;
+  source: Source | null; // where the update comes from
+  log: string | null; // the error lines of a failed build
+}
+
 export interface Board {
   id: string;
   created_at: string;
   last_seen: string | null;
   live: BoardLive | null; // null = not connected
+  update: BoardUpdate;
 }
 
 export type Command =
@@ -54,4 +66,9 @@ export function sendCommand(id: string, cmd: Command) {
 
 export function sendMessage(id: string, text: string) {
   return api.post('/boards/' + encodeURIComponent(id) + '/message', { text });
+}
+
+// The server answers at once and does the build, the download and the install itself.
+export function updateFirmware(id: string, source: Source, version?: string) {
+  return api.post('/boards/' + encodeURIComponent(id) + '/update', source === 'github' ? { source, version } : { source });
 }

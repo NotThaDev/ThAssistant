@@ -10,6 +10,8 @@ from app import durations
 
 # Optional wake words in front of a command: "jarvis what time is it".
 _PREFIX = r"(?:(?:thavis|davis|jarvis|tha) )?"
+# The speech model often gets the last vowel wrong: "mostre il timer".
+_SHOW_IT = r"(?:mostr[aeio](?:mi)?|apri|fammi vedere)"
 # One word before a stop is often the wake word misheard: "Degis. Luminosità all'80%", "Dei, mostrami lo stato".
 _FIRST_WORD = re.compile(r"\s*[^\W\d]+[.,!?]\s+(?=\S)")
 _NOT_PUNCT = re.compile(r"[^\w\s']")
@@ -17,6 +19,7 @@ _MAX_EXTRA_WORDS = 6
 
 _TIME = re.compile(r"\b(?:what time is it|what'?s the time|what is the time|tell me the time|che ore sono|che ora [eè]|dimmi l'(?:ora|orario))\b")
 _TIME_PREPS = {"in", "a", "ad", "at", "per", "for", "di", "of", "da"}  # "what time is it in Tokyo" is not ours
+_TIME_WHOLE = re.compile(_PREFIX + r"dimmilo ora(?: per favore)?")  # only as the whole sentence: "dimmilo ora che hai finito" is not ours
 _SLEEP = re.compile(
     r"\b(?:go to sleep|go asleep|go to bed|time to sleep|goodnight|good night"
     r"|vai a dormire|vai a letto|vai a nanna|a nanna|dormi|buonanotte)\b")
@@ -63,8 +66,8 @@ _SHOW = re.compile(
     _PREFIX + r"(?:"
     r"(?:show(?: me)?|open) (?:the )?(?P<en>weather|clock|time|timer)(?: " + _DASHBOARD + r")?"
     r"|(?:the )?(?P<en2>weather|clock|timer) " + _DASHBOARD +
-    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:il |l')?(?P<it>meteo|orologio|orario|ora|timer)(?: " + _DASHBOARD + r")?"
-    r"|(?:(?:mostra(?:mi)?|apri|fammi vedere) )?(?:la )?" + _DASHBOARD + r" (?:del |dell'|di )?(?P<it2>meteo|orologio|timer)"
+    r"|" + _SHOW_IT + r" (?:il |l')?(?P<it>meteo|orologio|orario|ora|timer)(?: " + _DASHBOARD + r")?"
+    r"|(?:(?:" + _SHOW_IT + r") )?(?:la )?" + _DASHBOARD + r" (?:del |dell'|di )?(?P<it2>meteo|orologio|timer)"
     r"|(?P<it3>meteo|orologio|timer) " + _DASHBOARD +
     r")(?: please| per favore)?")
 _SHOW_KIND = {"weather": "weather", "meteo": "weather", "clock": "time", "time": "time",
@@ -82,8 +85,8 @@ _AI_TOPIC = (r"(?:(?:i |il |l')?(?:consum[io]|uso|utilizzo) " + _OF_AI +
 _WHEN = r"(?:oggi|questo mese)"
 _USAGE_SHOW = re.compile(
     _PREFIX + r"(?:show (?:me )?(?:the )?(?:(?:ai |token )?usage|(?:ai )?costs?|tokens)|(?:ai )?usage " + _DASHBOARD +
-    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:la " + _DASHBOARD + r" (?:dei |del |delle |dell' ?|di )?)?" + _AI_TOPIC +
-    r"|(?:(?:mostra(?:mi)?|apri|fammi vedere) )?(?:la )?" + _DASHBOARD + r" (?:(?:dei |del |delle |dell')?" + _AI_TOPIC + r"|" + _OF_AI + r")"
+    r"|" + _SHOW_IT + r" (?:la " + _DASHBOARD + r" (?:dei |del |delle |dell' ?|di )?)?" + _AI_TOPIC +
+    r"|(?:(?:" + _SHOW_IT + r") )?(?:la )?" + _DASHBOARD + r" (?:(?:dei |del |delle |dell')?" + _AI_TOPIC + r"|" + _OF_AI + r")"
     r"|" + _AI_TOPIC + " " + _DASHBOARD + r")(?: please| per favore)?")
 _USAGE_ASK = re.compile(
     _PREFIX + r"(?:"
@@ -107,7 +110,7 @@ _CONSUMES = r"(?:consumi|consuma|usi|usa|(?:stai|sta) (?:consumando|usando))"
 _STATUS_BY_NAME = re.compile(
     _PREFIX + r"(?:(?:show(?: me)?|open) (?:the )?(?:board status|" + _POWER + r" (?:usage|consumption|status))(?: " + _DASHBOARD + r")?"
     r"|(?:the )?board status " + _DASHBOARD +
-    r"|(?:mostra(?:mi)?|apri|fammi vedere) (?:lo stato della (?:board|scheda|batteria)|la batteria|(?:la )?" + _DASHBOARD + r" dello stato"
+    r"|" + _SHOW_IT + r" (?:lo stato della (?:board|scheda|batteria)|la batteria|(?:la )?" + _DASHBOARD + r" dello stato"
     r"|(?:(?:la )?" + _DASHBOARD + r" dei |i |il )?consum[io](?: (?:energetic[io]|elettric[io]|di " + _ENERGY + r"))?(?: della (?:board|scheda))?)"
     r"|(?:la )?" + _DASHBOARD + r" (?:dello stato|dei consumi)|consumi " + _DASHBOARD + r")(?: please| per favore)?")
 _STATUS_QUESTION = re.compile(
@@ -126,7 +129,7 @@ _LEVEL_EN, _LEVEL_IT = r"(?P<name>volume|brightness)", r"(?P<name>volume|luminos
 _SET_LEVEL = [re.compile(_PREFIX + body + r"(?: please| per favore)?") for body in (
     r"(?:(?:set|put|turn) )?(?:the )?" + _LEVEL_EN + r" (?:at |to )?(?:the )?(?P<to>" + _NUMBER + r")" + _PERCENT,
     r"(?:(?:set|put|turn) )?(?:the )?(?P<to>maximum|minimum) " + _LEVEL_EN,
-    r"(?:(?:metti|imposta) )?(?:la |il )?" + _LEVEL_IT + r" (?:al |all'|a )?(?P<to>" + _NUMBER + r")" + _PERCENT,
+    r"(?:(?:metti|imposta|imposto) )?(?:la |il )?" + _LEVEL_IT + r" (?:al |all'|a )?(?P<to>" + _NUMBER + r")" + _PERCENT,
 )]
 _STEP_LEVEL = [re.compile(_PREFIX + body + r"(?: please| per favore)?") for body in (
     r"(?:the )?" + _LEVEL_EN + r" (?P<way>up|down)",
@@ -145,7 +148,7 @@ _TIMER = r"(?:timer|countdown|conto alla rovescia)"
 _ASK = _PREFIX + r"(?:(?:puoi|mi|can you|could you|please|per favore) )*"
 _POLITE = r"(?: please| per favore| grazie| thanks)?"
 # The length is checked by durations.parse: if it has any other word, the model answers.
-_SET_VERB = (r"(?:(?:metti(?:mi)?|mettere|imposta(?:mi|re)?|avvia(?:re)?|attiva(?:re)?|crea(?:re)?|fammi|fai partire"
+_SET_VERB = (r"(?:(?:metti(?:mi)?|mettere|imposta(?:mi|re)?|imposto|avvia(?:re)?|attiva(?:re)?|crea(?:re)?|fammi|fai partire"
              r"|set|start|make|create|give me) )?")
 _SET_TIMER = [re.compile(_ASK + _SET_VERB + body + _POLITE) for body in (
     r"(?:un |il |a |the )?" + _TIMER + r" (?:di |da |per |for |of )?(?P<length>.+?)",
@@ -277,7 +280,7 @@ def _match(sentence: str, today: date | None) -> Intent | None:
             return Intent("set_timer", seconds=seconds)
 
     m = _find(_TIME, sentence)
-    if m and not set(sentence[m.end():].split()) & _TIME_PREPS:
+    if (m and not set(sentence[m.end():].split()) & _TIME_PREPS) or _TIME_WHOLE.fullmatch(sentence):
         return Intent("time")
 
     if _WEATHER.search(sentence):

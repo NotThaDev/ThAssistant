@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { AuthFrame } from '@/components/auth-frame';
 import { Live } from '@/components/message';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { errorText } from '@/lib/api';
@@ -34,33 +34,25 @@ export function LoginPage({ notice, onSignedIn }: LoginProps) {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="items-center text-center">
-          <img src="/logo.svg" alt="" width={96} height={96} className="mx-auto" />
-          <h1 className="text-2xl font-semibold">Tha</h1>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form method="post" action="/api/login" onSubmit={onSubmit} className="space-y-4">
-            <Field>
-              <FieldLabel htmlFor="login-password">Password</FieldLabel>
-              <Input
-                id="login-password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                ref={passwordRef}
-              />
-            </Field>
-            <Button type="submit" className="w-full" disabled={sending}>
-              Sign in
-            </Button>
-          </form>
-          <Live message={notice ? ['info', notice] : null} />
-          <Live message={error} role="alert" />
-        </CardContent>
-      </Card>
-    </main>
+    <AuthFrame>
+      <form method="post" action="/api/login" onSubmit={onSubmit} className="space-y-4">
+        <Field>
+          <FieldLabel htmlFor="login-password">Password</FieldLabel>
+          <Input
+            id="login-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            ref={passwordRef}
+          />
+        </Field>
+        <Button type="submit" className="w-full" disabled={sending}>
+          Sign in
+        </Button>
+      </form>
+      <Live message={notice ? ['info', notice] : null} />
+      <Live message={error} role="alert" />
+    </AuthFrame>
   );
 }

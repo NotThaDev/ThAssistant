@@ -92,7 +92,7 @@ def test_level_not_local(text):
     ("volume at 50", 50), ("set the volume to 50 percent", 50), ("maximum volume", 100), ("minimum volume", 10),
     ("volume to the max", 100), ("volume al 50%", 50), ("metti il volume a 50 per cento", 50), ("volume al massimo", 100),
     ("volume al minimo", 10), ("volume a 0", 0), ("volume al 5", 5),
-    ("Il volume al sessanta percianto.", 60), ("volume a zero", 0), ("volume al cento per cento", 100),
+    ("Il volume al sessanta percianto.", 60), ("volume a zero", 0), ("volume al cento per cento", 100), ("Metti il volume al centro.", 100),
     ("the volume to fifty five percent", 55), ("volume to one hundred", 100), ("Davis volume al 30", 30),
 ])
 def test_volume_level(text, level):

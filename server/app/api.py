@@ -4,24 +4,27 @@ import logging
 import math
 import re
 from collections.abc import AsyncIterable
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx
 import psycopg
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
-from app import board_status, boards, db, live, weather
-from app.auth import COOKIE, TTL, ApiError, check_login, new_cookie_value, require_session, secret_key_ok
-from app.config import LANGUAGES, SPEECH_LANGUAGES, get_language, get_llm_config, get_speech_language, key_for
+from app import board_status, boards, db, firmware, live, updates, weather
+from app.auth import (
+    COOKIE, TTL, ApiError, check_login, choose_password, new_cookie_value, require_session, secret_key_ok, setup_needed,
+)
+from app.config import LANGUAGES, get_language, get_llm_config, key_for
 from app.providers import PRESETS, normalize_url, reports_daily_limit, summarize_usage
 from app.usage import board_data as usage_board_data
 
 log = logging.getLogger(__name__)
 
-public = APIRouter(prefix="/api")  # login only
+public = APIRouter(prefix="/api")  # login and the first-start setup only
 router = APIRouter(prefix="/api", dependencies=[Depends(require_session)])
 
 KEY_RE = re.compile(r"[\x21-\x7e]{1,500}")
@@ -33,6 +36,10 @@ ANTHROPIC_HOST = "api.anthropic.com"
 
 class LoginIn(BaseModel):
     password: str
+
+
+class SetupIn(BaseModel):
+    password: str = Field(min_length=8, max_length=200)
 
 
 class LLMIn(BaseModel):
@@ -49,7 +56,6 @@ class WeatherIn(BaseModel):
 
 class SettingsIn(BaseModel):
     language: str | None = None
-    speech_language: str | None = None
     llm: LLMIn | None = None
     weather: WeatherIn | None = None
 
@@ -133,7 +139,6 @@ async def _settings_body() -> dict:
     city, lat, lon = await weather.location()
     return {
         "language": await get_language(),
-        "speech_language": await get_speech_language(),
         "llm": {
             "base_url": config.base_url,
             "model": config.model,
@@ -144,12 +149,30 @@ async def _settings_body() -> dict:
     }
 
 
-@public.post("/login", status_code=204)
-async def login(body: LoginIn) -> Response:
-    check_login(body.password)
+def _session() -> Response:
     response = Response(status_code=204)
     response.set_cookie(COOKIE, new_cookie_value(), max_age=TTL, httponly=True, samesite="strict", path="/")
     return response
+
+
+@public.post("/login", status_code=204)
+async def login(body: LoginIn) -> Response:
+    await check_login(body.password)
+    return _session()
+
+
+@public.get("/setup")
+async def setup_status() -> dict:
+    return {"needed": setup_needed()}
+
+
+@public.post("/setup", status_code=204)
+async def setup(body: SetupIn, request: Request) -> Response:
+    # When the page is open on the network, nobody else can choose the password first.
+    if request.url.hostname not in ("localhost", "127.0.0.1"):
+        raise ApiError(403, "local_only")
+    await choose_password(body.password)
+    return _session()
 
 
 @router.post("/logout", status_code=204)
@@ -228,8 +251,6 @@ async def put_settings(body: SettingsIn) -> dict:
     invalid: list[str] = []
     if "language" in fields and body.language not in LANGUAGES:
         invalid.append("language")
-    if "speech_language" in fields and body.speech_language not in SPEECH_LANGUAGES:
-        invalid.append("speech_language")
     if "llm" in fields:
         if body.llm is None:
             invalid.append("llm")
@@ -249,8 +270,6 @@ async def put_settings(body: SettingsIn) -> dict:
     values: dict[str, str | None] = {}
     if "language" in fields:
         values["language"] = body.language
-    if "speech_language" in fields:
-        values["speech_language"] = body.speech_language
     if "llm" in fields:
         llm = body.llm
         effective = await get_llm_config()  # the URL the stored key belongs to
@@ -360,7 +379,11 @@ async def devices() -> list[dict]:
 
 @router.get("/boards")
 async def list_boards() -> list[dict]:
-    return [{**board, "live": live.snapshot(board["id"])} for board in await db.list_boards()]
+    rows = await db.list_boards()
+    for board in rows:
+        await boards.restore(board["id"])
+    return [{**board, "live": live.snapshot(board["id"]),
+             "update": await updates.view(board["id"], live.report_of(board["id"]))} for board in rows]
 
 
 async def _reachable(device_id: str) -> None:
@@ -395,6 +418,76 @@ async def board_command(device_id: str, body: CommandIn) -> Response:
         commands["dashboard"]["data"] = json.dumps(data, ensure_ascii=False)  # as in the board's show_dashboard tool
     live.queue(device_id, commands)
     return Response(status_code=204)
+
+
+async def _bundle(source: str, version: str) -> firmware.Bundle:
+    if source == "github":  # a download can take a minute: the caller checks the board after it
+        bundle = await firmware.download(version, updates.in_use_versions())
+        if bundle is None:
+            raise ApiError(503, "github_unavailable")
+        return bundle
+    bundle = firmware.find("local", version)
+    if bundle is None:
+        raise ApiError(404, "not_found")
+    return bundle
+
+
+class UpdateIn(BaseModel):
+    source: Literal["github", "local"]
+    version: str | None = Field(default=None, pattern=f"^{firmware.VERSION_PATTERN}$")
+
+    @model_validator(mode="after")
+    def version_for_github_only(self):  # a local update builds its own version
+        if (self.source == "github") != (self.version is not None):
+            raise ValueError("version is required for github and refused for local")
+        return self
+
+
+FirmwareVersion = Path(pattern=f"^{firmware.VERSION_PATTERN}$")
+
+
+@router.post("/boards/{device_id}/update", status_code=204)
+async def board_update(device_id: str, body: UpdateIn) -> Response:
+    # "Update" and "Reinstall" are the same: the app and the assets are sent again either way.
+    await _reachable(device_id)
+    if updates.in_progress(device_id):
+        raise ApiError(409, "already_updating")
+    if (code := updates.blocked(device_id)) is not None:
+        raise ApiError(409, code)
+    updates.begin(device_id, body.source, body.version)  # the build or the download, and the send, follow in the background
+    return Response(status_code=204)
+
+
+@router.get("/firmware")
+async def firmware_state() -> dict:
+    github, builder = await asyncio.gather(firmware.github_latest(), firmware.builder_state())
+    return {"github": {"state": github[0], "version": github[1]},
+            "local": {**builder, "version": firmware.local_version()}}
+
+
+@router.post("/firmware/build", status_code=202)
+async def firmware_build() -> JSONResponse:
+    state = await firmware.start_build()
+    if state is None:
+        raise ApiError(503, "builder_off")
+    return JSONResponse(state, status_code=202)
+
+
+@router.get("/firmware/{source}/{version}")
+async def firmware_parts(source: Literal["github", "local"], version: Annotated[str, FirmwareVersion]) -> dict:
+    bundle = await _bundle(source, version)
+    parts = sorted(bundle.parts.items(), key=lambda item: item[1].address)
+    return {"version": bundle.version,
+            "parts": [{"name": name, "address": part.address, "size": part.size} for name, part in parts]}
+
+
+@router.get("/firmware/{source}/{version}/{name}")  # a name is only looked up in the bundle, never used as a path
+async def firmware_part(source: Literal["github", "local"], version: Annotated[str, FirmwareVersion], name: str) -> FileResponse:
+    bundle = firmware.find(source, version)  # never downloads
+    part = bundle.parts.get(name) if bundle else None
+    if part is None:
+        raise ApiError(404, "not_found")
+    return FileResponse(part.path, media_type="application/octet-stream")
 
 
 @router.post("/boards/{device_id}/message", status_code=204)

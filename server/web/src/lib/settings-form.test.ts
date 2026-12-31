@@ -18,13 +18,12 @@ import type { Preset, Settings } from './settings.ts';
 
 const saved: Settings = {
   language: 'en',
-  speech_language: 'auto',
   llm: { base_url: 'https://api.example.com/v1', model: 'm1', key: { source: 'db', last4: 'abcd' } },
   weather: { city: 'Rome', lat: 41.9, lon: 12.5 },
   presets: [],
 };
 
-const base: Form = { language: 'en', speech_language: 'auto', base_url: 'https://api.example.com/v1', model: 'm1', api_key: '', city: 'Rome' };
+const base: Form = { language: 'en', base_url: 'https://api.example.com/v1', model: 'm1', api_key: '', city: 'Rome' };
 const form = (over: Partial<Form> = {}): Form => ({ ...base, ...over });
 
 const presets: Preset[] = [
@@ -56,7 +55,6 @@ test('isDirty is false for an unchanged form, also with a trailing slash or spac
 
 test('isDirty is true for a language, a typed key, a picked city or a typed city', () => {
   assert.equal(isDirty(form({ language: 'it' }), saved, null), true);
-  assert.equal(isDirty(form({ speech_language: 'it' }), saved, null), true);
   assert.equal(isDirty(form({ api_key: 'sk-1' }), saved, null), true);
   assert.equal(isDirty(base, saved, { city: 'Rome', lat: 41.9, lon: 12.5 }), true);
   assert.equal(isDirty(form({ city: 'Milan' }), saved, null), true);
@@ -79,7 +77,6 @@ test('buildUpdate returns an empty body when nothing changed', () => {
 
 test('buildUpdate sends only the language that changed', () => {
   assert.deepEqual(buildUpdate(form({ language: 'it' }), saved, null), { language: 'it' });
-  assert.deepEqual(buildUpdate(form({ speech_language: 'it' }), saved, null), { speech_language: 'it' });
 });
 
 test('buildUpdate sends base_url, model and api_key when a new key is typed', () => {
