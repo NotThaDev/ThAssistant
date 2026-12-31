@@ -41,7 +41,6 @@ class Update:
     restored: bool = False  # found in the database after a restart
     error: str | None = None
     done: bool = False
-    percent: int = 0  # of the build
     log: str | None = None  # the output of a failed build
     task: asyncio.Task | None = None  # prepares the update, then sends it
 
@@ -124,7 +123,6 @@ async def _build(device_id: str, update: Update) -> bool:
             return update.bundle is not None
         if state["state"] == "building":
             misses = 0
-            update.percent = state["percent"]
         elif state["state"] == "failed":
             update.log = state["error"]
             await fail(device_id, update, "build_failed")
@@ -281,23 +279,16 @@ async def on_report(device_id: str, report: dict) -> None:
 
 async def view(device_id: str, report: dict | None) -> dict:
     update = _updates.get(device_id)
-    stage = progress = source = None
+    stage = source = None
     if in_progress(device_id) and update.stage not in PREPARING and time.monotonic() - update.active_at > NO_ANSWER:
         await fail(device_id, update, "no_answer")
     if in_progress(device_id):
         source = update.source
-        if update.stage == "build":
-            stage, progress = "build", update.percent
-        elif update.stage == "fetch":
-            stage = "fetch"  # a download has no known percentage
-        else:
-            stage = "restart" if update.stage == "app" and (update.restored or update.started and update.sent >= update.size) else update.stage
-            progress = 100 if stage == "restart" else (update.sent * 100 // update.size if update.size else 0)
+        stage = "restart" if update.stage == "app" and (update.restored or update.started and update.sent >= update.size) else update.stage
     return {
         "installed": report.get("firmware") if report else None,
         "needs_cable": report is not None and report.get("assets") is None,
         "stage": stage,
-        "progress": progress,
         "source": source,
         "error": update and update.error,
         "log": update.log if update and update.error == "build_failed" else None,

@@ -345,8 +345,8 @@ function Tile({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="space-y-2 rounded-xl border border-border bg-card p-4">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      {/* Room for two lines on a phone, so the page stays still when a value becomes "—". */}
-      <dd className="font-medium break-words max-md:min-h-12">{children}</dd>
+      {/* Room for two lines where the tiles are narrow, so the page stays still when a value becomes "—". */}
+      <dd className="font-medium break-words max-md:min-h-12 xl:min-h-12">{children}</dd>
     </div>
   );
 }

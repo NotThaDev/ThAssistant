@@ -140,7 +140,9 @@ private:
     bool missing_key_ = false;    // SetServerState(kMissingKey)
     bool alert_error_ = false;    // emotion "error" from a server alert, until listening starts
     std::string alert_text_;      // that alert's message
-    std::string info_text_;       // pairing code, Wi-Fi setup: "link" and "gear" alerts
+    std::string info_text_;       // pairing code, Wi-Fi setup, update: the notice shows while it is not empty
+    std::string info_title_;      // the notice's title, from the emotion that sent the text
+    int progress_ = -1;           // update or media download, 0..100; -1: no bar
     std::string last_emotion_;    // the emotion set last; tells which system message is which
     bool thinking_ = false;       // emotion "thinking", until neutral or listening
     Face expression_ = Face::kNeutral;

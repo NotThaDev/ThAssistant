@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { BuildLog, FirmwareSources } from '@/components/firmware-sources';
 import { ConfirmDialog } from '@/components/confirm';
 import { MessageText } from '@/components/message';
-import { Meter } from '@/components/meter';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -47,8 +46,8 @@ export function FirmwareCard({ board, onChanged }: { board: Board; onChanged: ()
   const label = confirming === 'local' ? 'Build and install' : github !== null && github === update.installed ? 'Reinstall' : 'Update';
   const busySource = update.stage !== null ? update.source : pending;
   let shown: FirmwareText | null = firmwareText(update);
-  if (update.stage === null && postError) shown = { kind: 'failed', text: postError, busy: false, percent: null };
-  else if (update.stage === null && pending) shown = { kind: 'info', text: 'Starting…', busy: true, percent: null };
+  if (update.stage === null && postError) shown = { kind: 'failed', text: postError, busy: false };
+  else if (update.stage === null && pending) shown = { kind: 'info', text: 'Starting…', busy: true };
 
   async function onConfirm(source: Source) {
     if (!firmware) return;
@@ -71,29 +70,25 @@ export function FirmwareCard({ board, onChanged }: { board: Board; onChanged: ()
         <p className="text-sm">Installed: {update.installed ?? '—'}</p>
         {/* The status block never changes its height or its elements during an update. */}
         <div className="space-y-2">
-          <div aria-hidden="true" className="min-h-15 text-sm sm:min-h-10">
-            {shown &&
-              (shown.busy ? (
-                <span className="inline-flex items-center gap-2">
-                  <LoaderCircle aria-hidden="true" className="size-4 shrink-0 motion-safe:animate-spin" />
-                  {shown.text}
-                </span>
-              ) : (
-                <MessageText kind={shown.kind}>{shown.text}</MessageText>
-              ))}
-          </div>
-          {/* The percentage changes often: the screen reader gets the text without it. */}
-          <div role="status" className="sr-only">
-            {shown && shown.text.replace(/: \d+%/, '')}
-          </div>
-          <div className="flex h-8 items-center">
-            {shown && shown.percent !== null ? (
-              <Meter label="Firmware progress" value={shown.percent} min={0} max={100} text={shown.percent + '%'} />
-            ) : shown?.busy ? (
-              <div aria-hidden="true" className="h-2 w-full rounded-full bg-primary/40 motion-safe:animate-pulse" />
-            ) : update.log ? (
+          <div className="flex min-h-15 items-center justify-between gap-3 text-sm sm:min-h-10">
+            <div aria-hidden="true" className="min-w-0">
+              {shown &&
+                (shown.busy ? (
+                  <span className="inline-flex items-center gap-2">
+                    <LoaderCircle aria-hidden="true" className="size-4 shrink-0 motion-safe:animate-spin" />
+                    {shown.text}
+                  </span>
+                ) : (
+                  <MessageText kind={shown.kind}>{shown.text}</MessageText>
+                ))}
+            </div>
+            {/* Always mounted, so the screen reader hears each change. */}
+            <div role="status" className="sr-only">
+              {shown?.text}
+            </div>
+            {!shown?.busy && update.log && (
               <Dialog>
-                <DialogTrigger render={<Button variant="outline" size="sm" className="w-fit" />}>Show errors</DialogTrigger>
+                <DialogTrigger render={<Button variant="outline" size="sm" className="w-fit shrink-0" />}>Show errors</DialogTrigger>
                 <DialogContent>
                   <DialogHeader>
                     <DialogTitle>Build errors</DialogTitle>
@@ -101,7 +96,7 @@ export function FirmwareCard({ board, onChanged }: { board: Board; onChanged: ()
                   <BuildLog text={update.log} />
                 </DialogContent>
               </Dialog>
-            ) : null}
+            )}
           </div>
         </div>
         {!update.needs_cable && (

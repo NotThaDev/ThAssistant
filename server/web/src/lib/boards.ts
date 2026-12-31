@@ -26,7 +26,6 @@ export interface BoardUpdate {
   installed: string | null;
   needs_cable: boolean; // the board must be flashed over USB once
   stage: null | 'build' | 'fetch' | 'app' | 'restart' | 'assets';
-  progress: number | null; // 0-100 while building or downloading; null = not known
   error: string | null; // code, see lib/firmware.ts
   done: boolean;
   source: Source | null; // where the update comes from

@@ -65,7 +65,13 @@ Pass the address when the detected one is wrong (for example with a VPN on); it 
 
 ## Update over Wi-Fi
 
-Open **Board** in the web page: the **Firmware** card has a button for each of the [two sources](#two-sources). The board downloads about 7 MB from the server, shows the progress and restarts. Wi-Fi and pairing are kept. This was not tried on the real board yet.
+Open **Board** in the web page: the **Firmware** card has a button for each of the [two sources](#two-sources). The page shows only the stage. The board shows the progress:
+
+1. **Updating Tha**, with a bar and the percentage: it downloads about 7 MB from the server.
+2. **Restarting**.
+3. **Downloading media**, with a bar: only when fonts, images or wake word changed.
+
+Keep the board on. Wi-Fi and pairing are kept.
 
 - **Changing the code:** save the file, press **Build and install**. Tha keeps answering during the build. You can leave the page: the server builds and installs by itself, and the card shows where it is when you come back. A server restart during the build stops the install: press again.
 - **A board installed before version 1.0.0 needs the cable once more**, with `./install.sh` or from the browser: it has smaller partitions and does not know the command.

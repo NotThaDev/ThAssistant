@@ -204,7 +204,7 @@ async def test_whole_update_app_then_assets(page, device, firmware, test_db):
     assert got.headers["content-type"] == "application/octet-stream"
     assert (await device.get(app)).status_code == 404  # one use
     view = (await page.get("/api/boards")).json()[0]["update"]
-    assert (view["stage"], view["progress"]) == ("restart", 100)
+    assert view["stage"] == "restart"
 
     backdate_reboot()
     r = await report(device, token, firmware=NEW, assets=OLD_ASSETS, uptime=5)
@@ -315,7 +315,7 @@ async def test_restart_repairs_the_assets_without_a_message(page, device, firmwa
     assert (await report(device, token, firmware=NEW, assets=ASSETS_SHA, uptime=6)).json()["commands"] == {}
     assert (await page.get("/api/boards")).json()[0]["update"] == {
         "installed": NEW, "needs_cable": False, "source": None,
-        "stage": None, "progress": None, "error": None, "log": None, "done": False}
+        "stage": None, "error": None, "log": None, "done": False}
     assert await db.updating_ids() == []
 
 
@@ -377,7 +377,7 @@ async def test_build_is_shown_and_writes_nothing(page, device, firmware, test_db
     assert (await page.post(UPDATE, json=BODY)).status_code == 204
     await asyncio.sleep(0.05)  # the build runs meanwhile
     view = (await page.get("/api/boards")).json()[0]["update"]
-    assert (view["stage"], view["progress"], view["source"], view["error"]) == ("build", 40, "local", None)
+    assert (view["stage"], view["source"], view["error"]) == ("build", "local", None)
     assert await db.updating_ids() == []
     # A report from the old version while the build runs gets no command and no verdict.
     assert (await report(device, token, firmware=OLD, assets=OLD_ASSETS, uptime=100)).json()["commands"] == {}
