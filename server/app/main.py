@@ -26,11 +26,11 @@ log = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.init_db()
-    updates.bundle = updates.load()
-    updates.restore(await db.updating_ids())
+    await updates.restore(await db.updating_ids())
     await asyncio.to_thread(stt.load)
     await asyncio.to_thread(tts.load)
     yield
+    await updates.stop()
     await db.close_db()
 
 

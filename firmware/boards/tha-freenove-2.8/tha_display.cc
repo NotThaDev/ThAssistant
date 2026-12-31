@@ -268,12 +268,24 @@ bool ThaDisplay::SetEmotion(const char* emotion) {
     }
     if (strcmp(emotion, "cancel") == 0 || strcmp(emotion, "cloud_off") == 0) {
         disconnected_ = true;
+        if (strcmp(emotion, "cancel") == 0) {
+            info_text_.clear();
+            progress_ = -1;
+        }
         return true;
     }
     if (strcmp(emotion, "error") == 0) {
         alert_error_ = true;
         alert_text_.clear();  // the alert's message follows in SetChatMessage
         return true;
+    }
+    if (strcmp(emotion, "download") == 0 || strcmp(emotion, "cloud_download") == 0) {
+        progress_ = 0;
+    } else if (strcmp(emotion, "link") == 0 || strcmp(emotion, "gear") == 0) {
+        progress_ = -1;
+    }
+    if (strcmp(emotion, "gear") == 0) {
+        disconnected_ = false;  // the Wi-Fi setup text must not stay hidden behind the disconnected face
     }
     return false;  // link, gear, warning, download, robot_2, ...: no face of ours
 }
@@ -292,9 +304,21 @@ void ThaDisplay::SetChatMessage(const char* role, const char* content) {
     // so the last emotion says which system message this is.
     if (last_emotion_ == "error") {
         alert_text_ = text;
-    } else if (last_emotion_ == "link" || last_emotion_ == "gear" || last_emotion_ == "download" ||
-               last_emotion_ == "cloud_download") {
-        info_text_ = text;  // pairing code, Wi-Fi setup, progress of an update
+    } else if (last_emotion_ == "link" || last_emotion_ == "gear") {
+        info_title_ = last_emotion_ == "link" ? "Pair Tha" : "Wi-Fi setup";
+        info_text_ = text;  // the pairing code, or the Wi-Fi setup instructions
+        const size_t url = text.find(" http");
+        if (url != std::string::npos) info_text_[url] = '\n';  // on its own line, or it breaks in the middle
+    } else if (last_emotion_ == "download" || last_emotion_ == "cloud_download") {
+        // The upstream text is not shown: a percent sets the bar, the rest only changes the title.
+        info_text_ = text;
+        info_title_ = last_emotion_ == "cloud_download" ? "Downloading media" : "Updating Tha";
+        const size_t digits = text.find_first_not_of("0123456789");
+        if (digits != 0 && digits <= 3 && digits < text.size() && text[digits] == '%') {
+            progress_ = std::min(std::stoi(text.substr(0, digits)), 100);
+        } else if (last_emotion_ == "download" && progress_ == 100) {
+            info_title_ = "Restarting";  // the upgrade is downloaded and the board restarts
+        }
     }
     // Anything else (version, "please wait", wake word hint) stays hidden.
 }
@@ -400,8 +424,6 @@ void ThaDisplay::Tick() {
         text = missing_key_ ? "API key missing" : alert_text_;
         color = ThaColors::kError;
         warn = true;
-    } else {
-        text = info_text_;
     }
 
     // Which view: the timer when it is over, else the one asked for; disconnected and info texts need the full screen.
@@ -417,7 +439,11 @@ void ThaDisplay::Tick() {
     } else if (ts == ThaTimer::State::kRunning && !error) {
         view = ThaDashboard::View::kTimer;
     }
-    if (disconnected_ || !info_text_.empty()) view = ThaDashboard::View::kNone;
+    if (disconnected_ || (error && !info_text_.empty())) {
+        view = ThaDashboard::View::kNone;
+    } else if (!info_text_.empty()) {
+        view = ThaDashboard::View::kNotice;  // over the timer and the dashboard
+    }
 
     // A change waits for the end of the one before.
     if (!moving_ && view != view_) {
@@ -441,8 +467,13 @@ void ThaDisplay::Tick() {
     const float kx = motion_.k * motion_.sx, ky = motion_.k * motion_.sy;
     face_ = {kx, ky, motion_.x - kCx * kx, motion_.y - kFeetY * ky};
     const bool full_face = !moving_ && view_ == ThaDashboard::View::kNone;
-    const bool centre = view_ == ThaDashboard::View::kClock || view_ == ThaDashboard::View::kTimer;
+    const bool centre = view_ == ThaDashboard::View::kClock || view_ == ThaDashboard::View::kTimer ||
+                        view_ == ThaDashboard::View::kNotice;
 
+    // Kept while the notice leaves the screen, so its content does not change during the move.
+    if (!info_text_.empty()) {
+        dashboard_.SetNotice({info_title_, progress_ >= 0 ? std::string() : info_text_, progress_});
+    }
     if (view_ == ThaDashboard::View::kClock) {
         dashboard_.UpdateClock();
     } else if (view_ == ThaDashboard::View::kTimer) {

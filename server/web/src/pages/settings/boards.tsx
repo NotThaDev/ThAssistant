@@ -5,6 +5,7 @@ import { BoardsListSkeleton, Loading } from '@/components/skeletons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { UsbInstall } from '@/components/usb-install';
 import { useApp } from '@/App';
 import { Section } from './section';
 import { ApiFailure, errorText } from '@/lib/api';
@@ -148,6 +149,7 @@ export function BoardsSection() {
         </div>
       </div>
       <Live message={message} />
+      <UsbInstall />
 
       <ConfirmDialog
         open={removeId !== null}

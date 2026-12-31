@@ -242,3 +242,44 @@ index 85a1d36..35f2e90 100755
      if target not in _ESP_WAKE_WORD_TARGETS | _AFE_WAKE_WORD_TARGETS:
          raise ValueError(f"Wake-word selection is not supported for target {target}")
      if not _WAKE_WORD_MODEL_PATTERN.fullmatch(normalized):
+diff --git a/scripts/build_default_assets.py b/scripts/build_default_assets.py
+index ad9a54a..a1d12ab 100755
+--- a/scripts/build_default_assets.py
++++ b/scripts/build_default_assets.py
+@@ -87,12 +87,14 @@ def pack_models(model_path, out_file="srmodels.bin"):
+     file_num = 0
+     model_num = 0
+     for root, dirs, _ in os.walk(model_path):
++        dirs.sort()  # os.walk order follows the disk: the same files must give the same bin
+         for model_name in dirs:
+             models[model_name] = {}
+             model_dir = os.path.join(root, model_name)
+             model_num += 1
+-            for _, _, files in os.walk(model_dir):
+-                for file_name in files:
++            for _, model_subdirs, files in os.walk(model_dir):
++                model_subdirs.sort()
++                for file_name in sorted(files):
+                     file_num += 1
+                     file_path = os.path.join(model_dir, file_name)
+                     models[model_name][file_name] = read_data(file_path)
+@@ -283,7 +285,8 @@ def process_emoji_collection(emoji_collection_dir, assets_dir):
+     
+     # Copy each image from input directory to build/assets directory
+     for root, dirs, files in os.walk(emoji_collection_dir):
+-        for file in files:
++        dirs.sort()
++        for file in sorted(files):
+             if file.lower().endswith(('.png', '.gif')):
+                 # Copy file
+                 src_file = os.path.join(root, file)
+@@ -315,7 +318,8 @@ def process_extra_files(extra_files_dir, assets_dir):
+     
+     # Copy each file from input directory to build/assets directory
+     for root, dirs, files in os.walk(extra_files_dir):
+-        for file in files:
++        dirs.sort()
++        for file in sorted(files):
+             # Skip hidden files and directories
+             if file.startswith('.'):
+                 continue

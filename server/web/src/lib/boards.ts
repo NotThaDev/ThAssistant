@@ -1,4 +1,5 @@
 import { api } from './api.ts';
+import type { Source } from './firmware-source.ts';
 
 export interface BoardLive {
   volume: number;
@@ -22,14 +23,13 @@ export interface BoardLive {
 }
 
 export interface BoardUpdate {
-  available: string | null; // firmware version on this server
   installed: string | null;
-  outdated: boolean;
   needs_cable: boolean; // the board must be flashed over USB once
-  stage: null | 'app' | 'restart' | 'assets';
-  progress: number | null; // 0-100 while downloading
+  stage: null | 'build' | 'fetch' | 'app' | 'restart' | 'assets';
   error: string | null; // code, see lib/firmware.ts
   done: boolean;
+  source: Source | null; // where the update comes from
+  log: string | null; // the error lines of a failed build
 }
 
 export interface Board {
@@ -68,6 +68,7 @@ export function sendMessage(id: string, text: string) {
   return api.post('/boards/' + encodeURIComponent(id) + '/message', { text });
 }
 
-export function updateFirmware(id: string) {
-  return api.post('/boards/' + encodeURIComponent(id) + '/update');
+// The server answers at once and does the build, the download and the install itself.
+export function updateFirmware(id: string, source: Source, version?: string) {
+  return api.post('/boards/' + encodeURIComponent(id) + '/update', source === 'github' ? { source, version } : { source });
 }
