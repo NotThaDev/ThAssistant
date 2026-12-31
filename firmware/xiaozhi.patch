@@ -156,6 +156,50 @@ index aff9540..fd925e7 100644
      auto& theme_manager = LvglThemeManager::GetInstance();
      auto light_theme = theme_manager.GetTheme("light");
      auto dark_theme = theme_manager.GetTheme("dark");
+diff --git a/main/audio/wake_words/custom_wake_word.cc b/main/audio/wake_words/custom_wake_word.cc
+index 8759ef4..16bd14f 100644
+--- a/main/audio/wake_words/custom_wake_word.cc
++++ b/main/audio/wake_words/custom_wake_word.cc
+@@ -182,6 +182,7 @@ void CustomWakeWord::FeedSamples(const int16_t* data, size_t samples, bool mono)
+         return;
+     }
+ 
++    size_t kept = input_buffer_.size();
+     // If input channels is 2, we need to fetch the left channel data
+     if (!mono && codec_->input_channels() > 1) {
+         for (size_t i = 0; i < samples; i += codec_->input_channels()) {
+@@ -190,6 +191,11 @@ void CustomWakeWord::FeedSamples(const int16_t* data, size_t samples, bool mono)
+     } else {
+         input_buffer_.insert(input_buffer_.end(), data, data + samples);
+     }
++    // Tha: only MultiNet hears the raised sound, the server gets the original.
++    int gain = gain_.Next(input_buffer_.data() + kept, input_buffer_.size() - kept);
++    for (size_t i = kept; i < input_buffer_.size(); i++) {
++        input_buffer_[i] *= gain;
++    }
+     
+     int chunksize = multinet_->get_samp_chunksize(multinet_model_data_);
+     while (input_buffer_.size() >= chunksize) {
+diff --git a/main/audio/wake_words/custom_wake_word.h b/main/audio/wake_words/custom_wake_word.h
+index 9284cc4..dac0a68 100644
+--- a/main/audio/wake_words/custom_wake_word.h
++++ b/main/audio/wake_words/custom_wake_word.h
+@@ -17,6 +17,7 @@
+ #include <atomic>
+ 
+ #include "audio_codec.h"
++#include "boards/tha-freenove-2.8/tha_wake_gain.h"
+ #include "wake_word.h"
+ #include "wake_word_audio_cache.h"
+ 
+@@ -60,6 +61,7 @@ private:
+     std::string last_detected_wake_word_;
+     std::atomic<bool> running_ = false;
+     std::vector<int16_t> input_buffer_;
++    ThaWakeGain gain_;
+     std::mutex input_buffer_mutex_;
+ 
+     TaskHandle_t wake_word_encode_task_ = nullptr;
 diff --git a/main/boards/common/wifi_board.cc b/main/boards/common/wifi_board.cc
 index d7fa51d..cb34be1 100644
 --- a/main/boards/common/wifi_board.cc
@@ -243,7 +287,7 @@ index 85a1d36..35f2e90 100755
          raise ValueError(f"Wake-word selection is not supported for target {target}")
      if not _WAKE_WORD_MODEL_PATTERN.fullmatch(normalized):
 diff --git a/scripts/build_default_assets.py b/scripts/build_default_assets.py
-index ad9a54a..a1d12ab 100755
+index ad9a54a..7dd774d 100755
 --- a/scripts/build_default_assets.py
 +++ b/scripts/build_default_assets.py
 @@ -87,12 +87,14 @@ def pack_models(model_path, out_file="srmodels.bin"):
@@ -283,3 +327,12 @@ index ad9a54a..a1d12ab 100755
              # Skip hidden files and directories
              if file.startswith('.'):
                  continue
+@@ -1070,7 +1074,7 @@ def main():
+         # Build multinet_model info structure
+         multinet_model_info = {
+             "language": language,
+-            "duration": 3000,  # Default duration in ms
++            "duration": 6000,  # Tha: MultiNet starts again every 6 s, with 3 s it loses more words
+             "threshold": custom_wake_word_config['threshold'],
+             "commands": [
+                 {

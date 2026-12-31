@@ -51,6 +51,10 @@ jobs:
         run: >-
           g++ -std=c++17 -Wall -Wextra -Werror firmware/tests/test_level.cc -o /tmp/test_level
           && /tmp/test_level
+      - name: Test the gain of the wake word
+        run: >-
+          g++ -std=c++17 -Wall -Wextra -Werror firmware/tests/test_wake_gain.cc -o /tmp/test_wake_gain
+          && /tmp/test_wake_gain
       - name: Test the builder and its service
         run: |
           python3 firmware/tests/test_builder.py

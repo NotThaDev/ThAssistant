@@ -8,12 +8,13 @@ from zoneinfo import ZoneInfo
 
 from app import durations
 
-# Optional wake words in front of a command: "jarvis what time is it".
-_PREFIX = r"(?:(?:thavis|davis|jarvis|tha) )?"
+# Optional wake words in front of a command: "ehi thavis what time is it".
+_PREFIX = r"(?:(?:(?:ehi|ehy|hey|ei|hi) )?(?:thavis|davis|davies|jarvis|tha) )?"
 # The speech model often gets the last vowel wrong: "mostre il timer".
 _SHOW_IT = r"(?:mostr[aeio](?:mi)?|apri|fammi vedere)"
 # One word before a stop is often the wake word misheard: "Degis. Luminosità all'80%", "Dei, mostrami lo stato".
-_FIRST_WORD = re.compile(r"\s*[^\W\d]+[.,!?]\s+(?=\S)")
+# Two when the first can be "Ehi": "Eight days. Mostrami il timer", "A. Davis. Volume al 30".
+_FIRST_WORD = re.compile(r"\s*(?:(?:ehi|ehy|hey|ei|hi|a|eight)[.,]?\s+)?[^\W\d]+[.,!?]\s+(?=\S)", re.IGNORECASE)
 _NOT_PUNCT = re.compile(r"[^\w\s']")
 _MAX_EXTRA_WORDS = 6
 

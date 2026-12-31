@@ -305,6 +305,13 @@ def test_dimmilo_ora_is_the_time_question(text):
     assert intents.match(text) == intents.match("Dimmi l'ora")
 
 
+@pytest.mark.parametrize("wake", ["Ehi Thavis, ", "Hey Davis. ", "A. Davis. ", "Eight days. ", "Thavis, ", "Degis. "])
+@pytest.mark.parametrize("command", ["mostrami il timer", "volume al 30"])
+def test_wake_word_before_a_command(wake, command):
+    assert intents.match(command) is not None
+    assert intents.match(wake + command) == intents.match(command)
+
+
 @pytest.mark.parametrize("text", ["Se lo sai dimmilo ora", "Dimmilo ora che hai finito"])
 def test_dimmilo_ora_inside_a_sentence_goes_on(text):
     assert intents.match(text) is None
