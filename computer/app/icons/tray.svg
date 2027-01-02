@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- The logo in one color, as the macOS menu bar wants. tray.png and tray-off.png (35% opacity) come from here. -->
+  <ellipse cx="64" cy="17" rx="32" ry="10" fill="none" stroke="#000" stroke-width="9"/>
+  <path fill-rule="evenodd" d="M30 40h68a22 22 0 0 1 22 22v38a22 22 0 0 1-22 22H30a22 22 0 0 1-22-22V62a22 22 0 0 1 22-22zM43 55a8 8 0 0 0-8 8v14a8 8 0 0 0 16 0V63a8 8 0 0 0-8-8zm42 0a8 8 0 0 0-8 8v14a8 8 0 0 0 16 0V63a8 8 0 0 0-8-8zM49 99q15 14 30 0l-4-5q-11 9-22 0z"/>
+</svg>

@@ -1,0 +1,45 @@
+/* Colors from the styles skill, as in server/web/src/index.css. */
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#ffffff, #1e1038);
+  --foreground: light-dark(#1e1038, #f5f0ff);
+  --muted: light-dark(#5f4b8b, #c4b5fd);
+  --input: #8b74bd;
+  --primary: #7c3aed;
+  --on-primary: #f5f0ff;
+  --error: light-dark(#b42318, #fda29b);
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+  padding: 24px 32px;
+  background: var(--background);
+  color: var(--foreground);
+  font: 15px/1.45 system-ui, sans-serif;
+  text-align: center;
+  cursor: default;
+  user-select: none;
+}
+
+h1 { margin: 12px 0; font-size: 18px; font-weight: 600; }
+p { color: var(--muted); }
+#error { margin-top: 12px; color: var(--error); user-select: text; }
+
+input, button { width: 100%; min-height: 44px; border-radius: 10px; font: inherit; }
+input {
+  padding: 0 12px;
+  border: 1px solid var(--input);
+  background: transparent;
+  color: inherit;
+  text-align: center;
+}
+#server-help { margin-top: 8px; font-size: 13px; }
+#code { font: 600 26px ui-monospace, monospace; letter-spacing: 0.1em; }
+#code::placeholder { font: 15px system-ui, sans-serif; letter-spacing: 0; }
+
+button { margin-top: 16px; border: 0; background: var(--primary); color: var(--on-primary); font-weight: 600; }
+button:disabled { opacity: 0.6; }
+:focus-visible { outline: 2px solid light-dark(#7c3aed, #c4b5fd); outline-offset: 2px; }
+::selection { background: var(--primary); color: var(--on-primary); }

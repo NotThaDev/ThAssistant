@@ -126,6 +126,12 @@ def test_server_error_message(monkeypatch, folder, capsys):
     assert "Turn on the board, then try again." in capsys.readouterr().err
 
 
+def test_impossible_host_name_is_a_clear_error(capsys):
+    with pytest.raises(SystemExit):
+        t._connect("a..b")
+    assert "Could not reach the server" in capsys.readouterr().err
+
+
 def test_config_and_folder_modes(folder, monkeypatch):
     run_pair(monkeypatch, PairServer(), ["48217390"])
     assert stat.S_IMODE(os.stat(folder / "computer.json").st_mode) == 0o600
@@ -346,12 +352,12 @@ def test_program_ends_when_the_app_is_gone():
 
 def test_texts_that_the_app_looks_for():
     here = os.path.dirname(t.__file__)
-    with open(t.__file__) as program, open(os.path.join(here, "mac", "Status.swift")) as app:
+    with open(t.__file__) as program, open(os.path.join(here, "app", "src", "status.rs")) as app:
         program, app = program.read(), app.read()
     for text in ("Code on the board: ", "Connected.", "Connection closed.", "Connection failed: ",
                  "Pair the computer again.", "Permission: "):
         assert text in program and text in app, text
-    assert "Could not reach the server" in program
+    assert "Could not reach the server" in program  # main.rs adds a hint to it
 
 
 # --- connection messages --------------------------------------------------------

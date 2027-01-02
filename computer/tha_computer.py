@@ -191,7 +191,7 @@ def _connect(server):
     conn = http.client.HTTPSConnection(server, PORT, context=ctx, timeout=10)
     try:
         conn.connect()
-    except OSError:
+    except (OSError, UnicodeError):  # UnicodeError: a name such as a..b
         conn.close()
         die(f"Could not reach the server on port {PORT}. Is Tha running?")
     return conn, conn.sock.getpeercert(True)

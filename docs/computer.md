@@ -17,9 +17,9 @@ You need:
 4. Type the 8 digits shown on Tha's screen. They are valid for 2 minutes.
 5. If macOS asks to let Tha control "System Events", allow it: restarting and shutting down need it.
 
-![The window that asks for the address of the server](assets/mac-app/address.png)
+![The window that asks for the address of the server](assets/computer-app/address.png)
 
-From then on Tha is in the menu bar and starts at login. A smiling face means connected. The menu has the state, a new pairing, the start at login and the log, which is `~/Library/Logs/tha-computer.log` and starts again each time Tha opens.
+From then on Tha is in the menu bar and starts at login. Its face is faded until it is connected. The menu has the state, a new pairing, the start at login and the log, which is `~/Library/Logs/tha-computer.log` and starts again each time Tha opens.
 
 **To update it,** quit Tha, then put the new version in Applications. The pairing stays. macOS can ask for the permissions again.
 
@@ -35,10 +35,10 @@ From then on Tha is in the menu bar and starts at login. A smiling face means co
 
 On the computer that runs the server, the address can be left out. `./computer/install.sh --uninstall` removes it.
 
-To build the app, with Xcode and uv installed:
+The app is made with [Tauri](https://tauri.app/): a small window and menu in `computer/app/`, which start the same program. To build it you need a Mac with Apple Silicon, the Xcode command line tools, [Rust](https://rustup.rs/), Node and uv:
 
 ```bash
-./computer/mac/build.sh
+./computer/app/build.sh
 ```
 
 To publish it, set the version in `computer/VERSION`, then push the tag `computer-v<version>`: CI builds the `.dmg` and attaches it to a GitHub release.
@@ -81,6 +81,6 @@ The first one paired is the default. In **Settings → Computers** you can chang
 | "Move Tha to Applications, then open it from there." | Drag it from the `.dmg` to Applications: elsewhere the start at login would not work |
 | "Could not reach the server on port 8002." | Allow Tha in System Settings, Privacy & Security, Local Network. Check the address and that the server runs. In its log, look for a warning about `SECRET_KEY`. On the server's Mac, allow incoming connections in the firewall |
 | "MacBook is not connected." | Look at the log. After a change of `SECRET_KEY`, pair again |
-| "MacBook did not give me the permission." | System Settings, Privacy & Security, Automation: allow Tha to control System Events |
+| "MacBook did not give me the permission." | System Settings, Privacy & Security, Automation: allow Tha to control System Events, then quit Tha and open it again |
 
 The design and the reasons are in the plans of the [commands](plans/computer-control.md) and of the [app](plans/computer-app.md).

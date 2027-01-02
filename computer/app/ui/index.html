@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Tha</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <img src="logo.svg" alt="" width="88" height="88" />
+    <main>
+      <section data-steps="move" hidden>
+        <h1>Move Tha to Applications</h1>
+        <p>Then open it from there.</p>
+      </section>
+
+      <form id="address" data-steps="address connecting" hidden>
+        <h1><label for="server">Where is Tha's server?</label></h1>
+        <input id="server" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="server-help" required />
+        <p id="server-help">On the computer that runs the server, leave localhost. On another one, write its name, such as my-mac.local.</p>
+        <button>Connect</button>
+      </form>
+
+      <form id="pairing" data-steps="code checking" hidden>
+        <h1><label for="code">Type the code on Tha's screen</label></h1>
+        <input id="code" inputmode="numeric" autocomplete="off" placeholder="8 digits" required />
+        <button>Pair</button>
+      </form>
+
+      <section data-steps="done" hidden>
+        <h1 id="paired"></h1>
+        <p>Tha is in the menu bar. If macOS asks to control System Events, allow it: restarting and shutting down need it.</p>
+        <button id="done" type="button">Done</button>
+      </section>
+
+      <p id="error" role="alert"></p>
+    </main>
+  </body>
+</html>

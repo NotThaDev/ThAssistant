@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Builds Tha for Mac and checks it: computer/mac/.build/Tha-<version>.dmg. Installs nothing.
-# Needs an Apple Silicon Mac with Xcode (or its command line tools) and uv.
+# Builds Tha for Mac and checks it: computer/app/.build/Tha-<version>.dmg. Installs nothing.
+# Needs an Apple Silicon Mac with the Xcode command line tools, Rust (rustup), Node and uv.
 set -euo pipefail
 
 PYTHON_VERSION=3.13.18
+TAURI_CLI=@tauri-apps/cli@2.13.1
 
 die() { echo "error: $*" >&2; exit 1; }
 [[ $(uname -sm) == "Darwin arm64" ]] || die "this builds on a Mac with Apple Silicon only."
 command -v uv >/dev/null || die "uv is needed: https://docs.astral.sh/uv/getting-started/installation/"
+command -v cargo >/dev/null || die "Rust is needed: https://rustup.rs"
+command -v npx >/dev/null || die "Node is needed: https://nodejs.org"
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 VERSION=$(cat ../VERSION)
@@ -17,13 +20,15 @@ DMG="$OUT/Tha-$VERSION.dmg"
 MOUNT=""
 trap '[[ -z $MOUNT ]] || hdiutil detach -quiet "$MOUNT"' EXIT
 
-rm -rf "$OUT/dmg" "$OUT/check" "$OUT/Tha.iconset" "$DMG"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OUT/Tha.iconset"
+export CARGO_TARGET_DIR="$PWD/$OUT/target"
+
+rm -rf "$OUT/dmg" "$OUT/check" "$OUT/python" "$DMG"
+mkdir -p "$OUT/dmg"
 
 echo "Python $PYTHON_VERSION"
-uv python install --quiet --no-bin --install-dir "$OUT/python" "$PYTHON_VERSION"
-PY="$APP/Contents/Resources/python"
-cp -R "$OUT/python/cpython-$PYTHON_VERSION-macos-aarch64-none" "$PY"
+uv python install --quiet --no-bin --install-dir "$OUT/uv" "$PYTHON_VERSION"
+PY="$OUT/python"
+cp -R "$OUT/uv/cpython-$PYTHON_VERSION-macos-aarch64-none" "$PY"
 WEBSOCKETS=$(grep -o 'websockets==[0-9.]*' ../tha_computer.py)
 # --break-system-packages: this Python is the app's own, not the system's.
 uv pip install --quiet --break-system-packages --no-deps --python "$PY/bin/python3.13" "$WEBSOCKETS"
@@ -34,22 +39,15 @@ rm -rf "$PY"/{include,share} "$PY"/lib/{pkgconfig,tcl*,tk*,itcl*,thread*,libtcl*
 find "$PY" -name __pycache__ -prune -exec rm -rf {} +
 
 echo "App"
-cp ../tha_computer.py "$APP/Contents/Resources/"
-cp Info.plist "$APP/Contents/"
-for key in CFBundleShortVersionString CFBundleVersion; do
-  plutil -replace "$key" -string "$VERSION" "$APP/Contents/Info.plist"
-done
-for size in 16 32 128 256 512; do
-  for scale in 1 2; do
-    name="icon_${size}x${size}$([[ $scale == 1 ]] || echo @2x).png"
-    sips -s format png -z $((size * scale)) $((size * scale)) ../../docs/assets/logo.svg --out "$OUT/Tha.iconset/$name" >/dev/null
-  done
-done
-iconutil -c icns "$OUT/Tha.iconset" -o "$APP/Contents/Resources/Tha.icns"
-swiftc -O -target arm64-apple-macos14 Status.swift Tha.swift -o "$APP/Contents/MacOS/Tha"
+cp ../../docs/assets/logo.svg ui/logo.svg
+npx --yes "$TAURI_CLI" icon ui/logo.svg --output "$OUT/icons" >/dev/null 2>&1 || die "the icons were not made"
+cargo test --quiet --locked
+cargo clippy --quiet --locked -- -D warnings
+npx --yes "$TAURI_CLI" build --ci --no-sign --bundles app --config "{\"version\":\"$VERSION\"}" -- --locked
+cp -R "$CARGO_TARGET_DIR/release/bundle/macos/Tha.app" "$APP"
 
 echo "Signature (ad hoc)"
-find "$PY" -type f \( -name '*.so' -o -name '*.dylib' -o -path '*/bin/*' \) -exec codesign --force --sign - {} + 2>/dev/null
+find "$APP/Contents/Resources/python" -type f \( -name '*.so' -o -name '*.dylib' -o -path '*/bin/*' \) -exec codesign --force --sign - {} + 2>/dev/null
 codesign --force --sign - "$APP"
 
 ln -s /Applications "$OUT/dmg/Applications"
