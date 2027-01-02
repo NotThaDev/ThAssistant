@@ -1,5 +1,7 @@
 # Step 5: wake word
 
+> Since 31 December 2026 the wake word is "Ehi Thavis", with other settings: see [A wake word that works at the first try](wake-word-reliability.md).
+
 Goal: "Thavis" wakes the board instead of "Jarvis", reliably and without waking up by itself. Builds on step 3.
 
 ## Decisions

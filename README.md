@@ -181,7 +181,7 @@ Later updates need no cable. The page installs the latest release, or builds and
 - [x] **2. Web page**: login, provider and model, API key, chat history, usage
 - [x] **3. Firmware**: audio, connection and Tha's face
 - [x] **4. Tools and dashboards**: weather, clock and timer on the screen
-- [ ] **5. Wake word**: "Thavis", said "Davis", replacing the built-in one
+- [ ] **5. Wake word**: "Ehi Thavis", said "Ehi Davis" with the English "Davis", replacing the built-in one
 
 What each step must deliver, and what is still open: [docs/roadmap.md](docs/roadmap.md).
 
