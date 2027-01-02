@@ -1,7 +1,14 @@
-import type { BoardLive } from './boards.ts';
+import type { BoardLive, ThaState } from './boards.ts';
 import type { Message } from './message.ts';
 import type { KeySource } from './status.ts';
 import type { UsageRow } from './usage.ts';
+
+export const STATE_TEXT: Record<ThaState, string> = {
+  waiting: 'Waiting',
+  listening: 'Listening',
+  thinking: 'Thinking',
+  speaking: 'Speaking',
+};
 
 export const KEY_TEXT: Record<KeySource, Message> = {
   db: ['ok', 'Saved on this page'],

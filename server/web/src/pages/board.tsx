@@ -12,12 +12,12 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Slider } from '@/components/ui/slider';
 import { errorText } from '@/lib/api';
 import { getBoards, sendCommand, sendMessage, type Board, type Command } from '@/lib/boards';
-import { timerText, wifiText } from '@/lib/format';
+import { STATE_TEXT, timerText, wifiText } from '@/lib/format';
 import { getHistory, type Turn } from '@/lib/history';
 import type { Message } from '@/lib/message';
 import { cn } from '@/lib/utils';
 
-const BOARD_POLL_MS = 2000;
+const BOARD_POLL_MS = 1000; // Tha often thinks for about a second
 const SLIDER_HOLD_MS = 4000; // after a change, polled data does not move that slider
 
 type SliderName = 'volume' | 'brightness';
@@ -217,7 +217,7 @@ export function BoardPage() {
             <Tile label="Connection">
               <MessageText kind={live ? 'ok' : updating ? 'info' : 'failed'}>{live ? 'Connected' : updating ? 'Updating' : 'Not connected'}</MessageText>
             </Tile>
-            <Tile label="Tha">{live ? (live.awake ? 'In a conversation' : 'Waiting for "Ehi Thavis"') : '—'}</Tile>
+            <Tile label="Tha">{live ? STATE_TEXT[live.state] : '—'}</Tile>
             <Tile label="Battery">{live && live.battery !== null ? live.battery + '%' : '—'}</Tile>
             <Tile label="Wi-Fi">{wifiText(live ? live.rssi : null)}</Tile>
             <Tile label="Firmware">{live ? live.firmware || '—' : '—'}</Tile>
@@ -267,7 +267,7 @@ export function BoardPage() {
               <CardContent className="space-y-3">
                 <h2 className="text-base font-semibold">Controls</h2>
                 <div className="grid grid-cols-2 gap-2">
-                  <Button variant="outline" disabled={!live || live.awake} onClick={() => runCommand({ wake: true })}>
+                  <Button variant="outline" disabled={!live || live.state !== 'waiting'} onClick={() => runCommand({ wake: true })}>
                     Wake up
                   </Button>
                   <Button variant="outline" disabled={!live} onClick={() => runCommand({ sleep: true })}>

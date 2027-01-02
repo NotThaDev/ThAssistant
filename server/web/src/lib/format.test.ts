@@ -21,7 +21,7 @@ const live = (over: Partial<BoardLive> = {}): BoardLive => ({
   firmware: '1.0',
   timer: null,
   ringing: false,
-  awake: true,
+  state: 'listening',
   charging: null,
   usb: null,
   uptime: null,

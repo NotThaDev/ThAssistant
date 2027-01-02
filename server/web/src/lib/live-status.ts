@@ -6,7 +6,7 @@ import { getStatus, type Status } from './status.ts';
 export type Sample = [time: number, rssi: number | null, temperature: number | null, heapFree: number | null];
 
 export type LiveReport = BoardLive & { power: number; power_max: number };
-export type LastReport = Omit<LiveReport, 'awake' | 'ssid' | 'ip'>;
+export type LastReport = Omit<LiveReport, 'state' | 'ssid' | 'ip'>;
 
 export interface LiveBoard {
   id: string;
