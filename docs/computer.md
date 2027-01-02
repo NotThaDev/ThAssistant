@@ -6,7 +6,7 @@ Tha opens and closes apps, changes the volume, controls what is playing, and loc
 
 You need:
 
-- Tha's server running, with `SECRET_KEY` set in `server/.env`;
+- Tha's server running;
 - a board that is on, with firmware that has the pairing screen: run `firmware/install.sh` again if it is older;
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Mac;
 - a network you trust, at least during the pairing.
