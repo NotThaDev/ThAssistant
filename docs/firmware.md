@@ -160,7 +160,7 @@ The board asks for Wi-Fi again when it has no known network for about 60 seconds
 
 ## Wake word
 
-The board recognises "Ehi Thavis" by itself, with MultiNet, Espressif's engine for spoken commands, and sends no sound to the server until it hears it. MultiNet only knows English, so the phrase is written `hey davis` in `firmware/boards/tha-freenove-2.8/config.json`: say "Davis" the English way, not with an open Italian A. Next to it is the threshold, in hundredths: a lower one hears the phrase more easily, but also wakes up by mistake more often. If Tha wakes up by itself too often, change it from 3 to 4 and install the firmware again. How it was chosen: [the measurement](plans/wake-word-reliability.md#second-measurement-with-the-users-voice).
+The board recognises "Ehi Thavis" by itself, with MultiNet, Espressif's engine for spoken commands, and sends no sound to the server until it hears it. MultiNet only knows English, so the phrase is written `hey davis` in `firmware/boards/tha-freenove-2.8/config.json`: say "Davis" the English way, not with an open Italian A. Next to it is the threshold, in hundredths: a lower one hears the phrase more easily, but also wakes up by mistake more often. It is 4: with 3 Tha heard the phrase every time, but also woke up when people were talking. After a change, install the firmware again. How it was chosen: [the measurement](plans/wake-word-reliability.md#second-measurement-with-the-users-voice).
 
 After "Ehi Thavis" wait for the sound before you ask: what you say in the meantime is lost.
 
@@ -199,7 +199,7 @@ Not tried yet:
 
 - The install over USB from the browser, on an erased board and on one already in use.
 - An update and a reinstall over Wi-Fi, a download cut in the middle, and going back to the old firmware.
-- "Ehi Thavis" by voice, from 2 metres and from very close, and how often it wakes up by mistake in a day. It was measured only with recordings played inside the board.
+- How often "Ehi Thavis" works from 2 metres and how often Tha wakes up by mistake in a day, with the threshold of 4. With 3 it always worked, with too many mistakes.
 - "Ehi Thavis" to stop a ringing timer or interrupt an answer.
 - The key removed from the server and added again.
 - The board removed from the page and paired again.
