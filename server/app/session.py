@@ -57,6 +57,15 @@ class Session:
         self.stops = 0
         self.turn: dict = {}
 
+    @property
+    def state(self) -> str:
+        """For the web pages."""
+        if self.tts_open:
+            return "speaking"
+        if not self.listening and self.pipeline is not None and not self.pipeline.done():
+            return "thinking"
+        return "listening"
+
     # --- sending
 
     async def _send(self, method, data) -> None:

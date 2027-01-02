@@ -935,6 +935,31 @@ async def test_text_while_thinking_replaces_the_turn(url, fakes, registered, mon
     await c.ws.close()
 
 
+async def test_state_follows_the_conversation(url, registered, monkeypatch):
+    gate = asyncio.Event()
+
+    async def slow(audio):
+        await gate.wait()
+        return "raccontami una storia"
+
+    monkeypatch.setattr(stt, "transcribe", slow)
+    c = await connect(url)
+    await c.listen()
+    session = live.session_of("dev")
+    assert session.state == "listening"
+    await c.say()
+    await c.until("llm")
+    assert session.state == "thinking"
+    gate.set()
+    await c.until("tts", "start")
+    assert session.state == "speaking"
+    await c.until("tts", "stop")
+    await c.listen()
+    await c.drain(0.1)
+    assert session.state == "listening"
+    await c.ws.close()
+
+
 async def test_text_between_turns_waits_for_listen_start(url, fakes, registered):
     c = await connect(url)
     await c.listen()

@@ -86,7 +86,7 @@ The weather data (city, day and date, condition, temperatures, chance of rain) g
 
 ## Board page
 
-The **Board** page of the web app shows the state of a paired board, changes its volume and brightness, opens the weather, the clock, the AI usage and the board status, wakes it, puts it to sleep, stops a ringing timer, and sends it written questions. A written question skips only the speech recognition.
+The **Board** page of the web app shows the state of a paired board, changes its volume and brightness, opens the weather, the clock, the AI usage and the board status, wakes it, puts it to sleep, stops a ringing timer, and sends it written questions. A written question skips only the speech recognition. Like the Status page, it says what Tha is doing: **Waiting** for the wake word, **Listening**, **Thinking** or **Speaking**. It asks the server every second.
 
 The WebSocket is open only during a conversation, so the page reaches the board in another way:
 
@@ -107,7 +107,7 @@ A command or a text that the board does not pick up in 15 seconds is dropped. Th
 
 ## Status page
 
-The **Status** page updates by itself, and a badge says whether it is live. It shows the database, the API key, the latest answer and, for each paired board, battery, estimated power, memory, Wi-Fi, chip temperature, network, uptime and the reason of the last restart. The charts cover the last 5 minutes. A copy goes to the `boards` table at most every 30 seconds, so they survive a restart, and a board that is off still shows its last data.
+The **Status** page updates by itself, and a badge says whether it is live. It shows the database, the API key, the latest answer and, for each paired board, what Tha is doing, battery, estimated power, memory, Wi-Fi, chip temperature, network, uptime and the reason of the last restart. The charts cover the last 5 minutes. A copy goes to the `boards` table at most every 30 seconds, so they survive a restart, and a board that is off still shows its last data.
 
 1. The page opens `GET /api/status/stream` and keeps it open. The server writes the whole state in it every second, as Server-Sent Events. A page in a hidden tab closes it.
 2. While at least one page is open, the server holds the board's `POST /xiaozhi/status` for 1.5 seconds instead of 8, so the board sends new values about every 2 seconds.

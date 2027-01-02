@@ -1,6 +1,8 @@
 import { api } from './api.ts';
 import type { Source } from './firmware-source.ts';
 
+export type ThaState = 'waiting' | 'listening' | 'thinking' | 'speaking'; // waiting = for the wake word
+
 export interface BoardLive {
   volume: number;
   brightness: number;
@@ -9,7 +11,7 @@ export interface BoardLive {
   firmware: string;
   timer: number | null; // seconds left; 0 = time is over; null = no timer
   ringing: boolean;
-  awake: boolean;
+  state: ThaState;
   charging: boolean | null;
   usb: boolean | null; // a computer is connected; false with a wall charger
   uptime: number | null; // seconds

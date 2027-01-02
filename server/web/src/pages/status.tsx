@@ -14,6 +14,7 @@ import {
   kbText,
   memoryKind,
   resetText,
+  STATE_TEXT,
   temperatureKind,
   uptimeText,
   wifiKind,
@@ -114,7 +115,7 @@ function BoardStatus({ board }: { board: LiveBoard }) {
           <h2 className="text-lg font-semibold">Board</h2>
           <p className="break-all text-sm text-muted-foreground">{board.id}</p>
           <MessageText kind={live ? 'ok' : 'failed'} className="text-sm">
-            {live ? 'Online' : 'Offline'}
+            {live ? 'Online · ' + STATE_TEXT[live.state] : 'Offline'}
           </MessageText>
         </div>
         <Link to="/board" className={cn(buttonVariants({ variant: 'outline' }), 'shrink-0')}>

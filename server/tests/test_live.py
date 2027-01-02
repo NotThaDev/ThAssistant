@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -172,16 +173,16 @@ async def test_online_and_snapshot_follow_the_report_age(monkeypatch):
     assert not live.online(DEVICE) and live.snapshot(DEVICE) is None
     ticket = await live.wait(DEVICE, REPORT)
     assert live.online(DEVICE)
-    assert live.snapshot(DEVICE) == {**REPORT, "awake": False}
+    assert live.snapshot(DEVICE) == {**REPORT, "state": "waiting"}
     live.take(DEVICE, ticket)
     monkeypatch.setattr(live, "ONLINE_SECONDS", 0)
     assert not live.online(DEVICE)
 
 
-async def test_snapshot_says_awake_while_a_session_is_open():
-    live.register(DEVICE, object())
+async def test_snapshot_has_the_state_of_the_open_session():
+    live.register(DEVICE, SimpleNamespace(state="thinking"))
     await live.wait(DEVICE, REPORT)
-    assert live.snapshot(DEVICE)["awake"] is True
+    assert live.snapshot(DEVICE)["state"] == "thinking"
 
 
 # --- the board's request
@@ -246,7 +247,7 @@ async def test_boards_list_shows_live_data(page, device, test_db, monkeypatch):
     token = await pair(device)
     assert (await page.get("/api/boards")).json()[0]["live"] is None
     waiting = await held(device, token, monkeypatch)
-    assert (await page.get("/api/boards")).json()[0]["live"] == {**REPORT, **NEW_FIELDS, "awake": False}
+    assert (await page.get("/api/boards")).json()[0]["live"] == {**REPORT, **NEW_FIELDS, "state": "waiting"}
     live.drop(DEVICE)
     await waiting
 
@@ -394,7 +395,7 @@ async def test_drop_clears_the_samples():
 async def test_report_without_the_new_fields_is_accepted(device, test_db):
     token = await pair(device)
     assert (await report(device, token)).status_code == 200
-    assert live.snapshot(DEVICE) == {**REPORT, **NEW_FIELDS, "awake": False}
+    assert live.snapshot(DEVICE) == {**REPORT, **NEW_FIELDS, "state": "waiting"}
 
 
 async def test_invalid_new_fields_become_none_and_the_report_is_kept(device, test_db):
@@ -402,7 +403,7 @@ async def test_invalid_new_fields_become_none_and_the_report_is_kept(device, tes
     r = await report(device, token, uptime=-1, ssid="x" * 100, temperature="hot", charging="yes",
                      reset_reason="r" * 33, heap_free=-1, heap_min=-1, heap_total=-1, ip="1" * 46)
     assert r.status_code == 200
-    assert live.snapshot(DEVICE) == {**REPORT, **NEW_FIELDS, "awake": False}
+    assert live.snapshot(DEVICE) == {**REPORT, **NEW_FIELDS, "state": "waiting"}
 
 
 # --- what survives a restart

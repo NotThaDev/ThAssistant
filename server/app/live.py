@@ -197,7 +197,7 @@ def snapshot(device_id: str) -> dict | None:
     if not online(device_id):
         return None
     live = _devices[device_id]
-    return {**live.report, "awake": live.session is not None}
+    return {**live.report, "state": live.session.state if live.session else "waiting"}
 
 
 def set_level(device_id: str, name: str, value: int) -> None:
