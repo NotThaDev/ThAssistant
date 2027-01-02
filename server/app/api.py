@@ -18,7 +18,7 @@ from app import board_status, boards, db, firmware, live, updates, weather
 from app.auth import (
     COOKIE, TTL, ApiError, check_login, choose_password, new_cookie_value, require_session, secret_key_ok, setup_needed,
 )
-from app.config import LANGUAGES, get_language, get_llm_config, key_for
+from app.config import LANGUAGES, SPOKEN_LANGUAGES, get_language, get_llm_config, get_spoken_language, key_for
 from app.providers import PRESETS, normalize_url, reports_daily_limit, summarize_usage
 from app.usage import board_data as usage_board_data
 
@@ -56,6 +56,7 @@ class WeatherIn(BaseModel):
 
 class SettingsIn(BaseModel):
     language: str | None = None
+    spoken_language: str | None = None
     llm: LLMIn | None = None
     weather: WeatherIn | None = None
 
@@ -139,6 +140,7 @@ async def _settings_body() -> dict:
     city, lat, lon = await weather.location()
     return {
         "language": await get_language(),
+        "spoken_language": await get_spoken_language(),
         "llm": {
             "base_url": config.base_url,
             "model": config.model,
@@ -251,6 +253,8 @@ async def put_settings(body: SettingsIn) -> dict:
     invalid: list[str] = []
     if "language" in fields and body.language not in LANGUAGES:
         invalid.append("language")
+    if "spoken_language" in fields and body.spoken_language not in SPOKEN_LANGUAGES:
+        invalid.append("spoken_language")
     if "llm" in fields:
         if body.llm is None:
             invalid.append("llm")
@@ -270,6 +274,8 @@ async def put_settings(body: SettingsIn) -> dict:
     values: dict[str, str | None] = {}
     if "language" in fields:
         values["language"] = body.language
+    if "spoken_language" in fields:
+        values["spoken_language"] = body.spoken_language
     if "llm" in fields:
         llm = body.llm
         effective = await get_llm_config()  # the URL the stored key belongs to

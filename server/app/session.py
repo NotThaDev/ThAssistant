@@ -11,9 +11,9 @@ from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from app import board_status, db, durations, intents, live, llm, providers, stt, tts, usage, weather
+from app import board_status, db, durations, intents, italian, live, llm, providers, stt, tts, usage, weather
 from app.audio import RATE_OUT, EndOfUtterance, OpusDecoder, OpusEncoder
-from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config
+from app.config import DEFAULT_LANGUAGE, get_language, get_llm_config, get_spoken_language
 from app.mcp import McpClient
 from app.texts import TEXTS
 
@@ -31,6 +31,10 @@ HISTORY_LIMIT = 6  # messages sent to the model: enough for the follow-up questi
 MODEL_ERRORS = (llm.GenericError, llm.RejectedKey, llm.RateLimited, llm.Unreachable)
 # Kept in memory per device, so a new connection still shows the last model failure until one answer works.
 LAST_MODEL_ERROR: dict[str, llm.LLMError] = {}
+
+
+def _can_be_italian(text: str) -> bool:
+    return intents.match(text) is not None or italian.possible(text)
 
 
 class Session:
@@ -52,6 +56,7 @@ class Session:
         self.mcp_task: asyncio.Task | None = None
         self.error: llm.LLMError | None = LAST_MODEL_ERROR.get(device_id)
         self.said_missing_key = False
+        self.said_unclear = False
         self.language = DEFAULT_LANGUAGE
         self.tts_open = False
         self.stops = 0
@@ -307,8 +312,18 @@ class Session:
         self.language = await get_language()
         if text is None:
             started = time.monotonic()
-            text = await stt.transcribe(audio)
+            accept = _can_be_italian if await get_spoken_language() == "italian" else None
+            text = await stt.transcribe(audio, accept)
             self.turn["stt"] = time.monotonic() - started
+            if text and accept and not accept(text):
+                log.info("device=%s not Italian, thrown away", self.device_id)
+                if not self.said_unclear:
+                    self.said_unclear = True
+                    await self._speak(self._text("fallback"))
+                    return
+                text = ""  # the second in a row is a noise, or Tha would answer people who talk near it for ever
+            elif text:
+                self.said_unclear = False
         if not text:
             await self.send_json({"type": "llm", "emotion": "neutral"})
             if self.mode != "manual":

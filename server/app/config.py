@@ -10,6 +10,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_LANGUAGE = "en"
 LANGUAGES = ("en", "it")
+SPOKEN_LANGUAGES = ("any", "italian")  # what the user speaks
 
 
 def _env(name: str, default: str) -> str:
@@ -112,3 +113,14 @@ async def get_language() -> str:
         log.warning("cannot read the language setting, using %s", DEFAULT_LANGUAGE)
         return DEFAULT_LANGUAGE
     return language if language in LANGUAGES else DEFAULT_LANGUAGE
+
+
+async def get_spoken_language() -> str:
+    from app import db
+
+    try:
+        spoken = await db.get_setting("spoken_language")
+    except Exception:
+        log.warning("cannot read the spoken language setting, using any")
+        return "any"
+    return spoken if spoken in SPOKEN_LANGUAGES else "any"
