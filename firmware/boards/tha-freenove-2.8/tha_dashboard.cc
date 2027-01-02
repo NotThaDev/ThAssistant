@@ -24,6 +24,7 @@ constexpr int kLevelH = 32;
 constexpr int kLevelY = 10;
 constexpr int kLevelInMs = 200;
 constexpr int kLevelMoveMs = 500;
+constexpr int kPairBarW = 200;  // the pairing bar: 200 px, centred on 160
 
 enum class Align { kStart, kMiddle, kEnd };
 
@@ -97,7 +98,7 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     using ThaColors::kMist;
     using ThaColors::kTrack;
 
-    for (lv_obj_t** root : {&weather_, &clock_, &timer_, &table_, &gauges_, &notice_}) {
+    for (lv_obj_t** root : {&weather_, &clock_, &timer_, &table_, &gauges_, &notice_, &pairing_}) {
         *root = NewBox(screen, 0, 0, kScreenW, kScreenH);
         lv_obj_add_flag(*root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_background(*root);  // Tha and its halo pass in front
@@ -211,6 +212,15 @@ void ThaDashboard::Create(lv_obj_t* screen, const lv_font_t* text_font) {
     lv_obj_add_flag(notice_bar_, LV_OBJ_FLAG_HIDDEN);
     notice_percent_ = Label(notice_, &lv_font_montserrat_28, kMist);
     PlaceLabel(notice_percent_, &lv_font_montserrat_28, 160, 206, 200, Align::kMiddle);
+    // Pairing: the code screen, or the green check when the computer is connected
+    pairing_title_ = Label(pairing_, text_font, kLilac);
+    pairing_code_ = Label(pairing_, &lv_font_montserrat_48, kMist);
+    pairing_hint_ = Label(pairing_, text_font, kLilac);
+    pairing_track_ = Rect(pairing_, 160, 214, 200, 8, 4, kTrack);
+    pairing_bar_ = Rect(pairing_, 160, 214, 200, 8, 4, kLilac);  // x is set by UpdatePairing
+    pairing_ok_ = Rect(pairing_, 160, 134, 44, 44, 22, ThaColors::kSuccess);
+    const float check[3][2] = {{150, 135}, {157, 142}, {171, 127}};
+    SetLine(pairing_check_, pairing_, check, 3, ThaColors::kInk, 5);
 
     CreateLevel(screen);
 
@@ -231,6 +241,7 @@ void ThaDashboard::SetTextFont(const lv_font_t* font) {
     lv_obj_set_height(notice_text_, 4 * font->line_height);  // up to 4 lines, wrapped
     LayoutTable();
     LayoutGauges();
+    LayoutPairing();
 }
 
 void ThaDashboard::SetNotice(const ThaNotice& notice) {
@@ -332,6 +343,43 @@ void ThaDashboard::LayoutTable() {
 void ThaDashboard::SetGauges(const ThaGauges& gauges) {
     gauges_data_ = gauges;
     LayoutGauges();
+}
+
+void ThaDashboard::SetPairing(const ThaPairing& pairing) {
+    pairing_data_ = pairing;
+    LayoutPairing();
+}
+
+void ThaDashboard::UpdatePairing(int left, int total) {
+    if (pairing_data_.done || total <= 0) return;
+    const int width = static_cast<int>(kPairBarW * std::clamp(left, 0, total) / total);
+    if (width != lv_obj_get_style_width(pairing_bar_, LV_PART_MAIN)) {
+        lv_obj_set_width(pairing_bar_, width);
+    }
+    SetHidden(pairing_bar_, width == 0);
+}
+
+// The waiting screen: title, code, hint and the bar. The done screen: green check, title, hint.
+void ThaDashboard::LayoutPairing() {
+    if (text_font_ == nullptr) return;
+    const bool done = pairing_data_.done;
+    const int title_baseline = done ? 190 : 116;
+    PlaceLabel(pairing_title_, done ? &lv_font_montserrat_28 : text_font_, 160, title_baseline, 300, Align::kMiddle);
+    lv_obj_set_style_text_color(pairing_title_, lv_color_hex(done ? ThaColors::kMist : ThaColors::kLilac), 0);
+    lv_label_set_text(pairing_title_, pairing_data_.title.c_str());
+    PlaceLabel(pairing_hint_, text_font_, 160, done ? 214 : 192, 300, Align::kMiddle);
+    lv_label_set_text(pairing_hint_, pairing_data_.hint.c_str());
+    PlaceLabel(pairing_code_, &lv_font_montserrat_48, 160, 166, 300, Align::kMiddle);
+    lv_label_set_text(pairing_code_, done ? "" : pairing_data_.code.c_str());
+    SetHidden(pairing_code_, done);
+    SetHidden(pairing_track_, done);
+    SetHidden(pairing_bar_, done);
+    SetHidden(pairing_ok_, !done);
+    SetHidden(pairing_check_.obj, !done);
+    if (!done) {
+        lv_obj_set_x(pairing_bar_, 60);  // the bar grows from its left edge
+        lv_obj_set_width(pairing_bar_, kPairBarW);
+    }
 }
 
 void ThaDashboard::SetGaugeBrightness(int percent) {
@@ -449,6 +497,7 @@ void ThaDashboard::Show(View view, View leaving) {
     SetHidden(table_, view != View::kTable && leaving != View::kTable);
     SetHidden(gauges_, view != View::kGauges && leaving != View::kGauges);
     SetHidden(notice_, view != View::kNotice && leaving != View::kNotice);
+    SetHidden(pairing_, view != View::kPairing && leaving != View::kPairing);
 }
 
 // Calls place(object, order, height) for each piece that moves alone. Same order as the mock-up.
@@ -496,6 +545,15 @@ void ThaDashboard::ForEachPiece(View view, F place) {
         place(notice_track_, 1, 164);
         place(notice_bar_, 1, 164);
         place(notice_percent_, 2, 206);
+    } else if (view == View::kPairing) {
+        const bool done = pairing_data_.done;
+        place(pairing_title_, 0, done ? 190 : 116);
+        place(pairing_code_, 1, 166);
+        place(pairing_hint_, 2, done ? 214 : 192);
+        place(pairing_track_, 3, 214);
+        place(pairing_bar_, 3, 214);
+        place(pairing_ok_, 0, 134);
+        place(pairing_check_.obj, 0, 134);
     }
 }
 

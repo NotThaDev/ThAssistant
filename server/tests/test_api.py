@@ -387,6 +387,49 @@ async def test_boards_pair_list_and_remove(client):
     assert (r.status_code, r.json()) == (404, {"error": "not_found"})
 
 
+async def test_computers_list_rename_default_and_remove(client, monkeypatch):
+    await login(client)
+    monkeypatch.setattr(api.computers, "certificate", b"")
+    assert (await client.get("/api/computers")).json() == {"available": False, "computers": []}
+    monkeypatch.setattr(api.computers, "certificate", b"der")
+
+    await db.save_computer("c1", "Studio", "h1")
+    await db.save_computer("c2", "Desk", "h2")
+    listed = (await client.get("/api/computers")).json()
+    assert listed["available"] is True
+    assert [(c["id"], c["is_default"], c["online"]) for c in listed["computers"]] == [
+        ("c1", True, False),
+        ("c2", False, False),
+    ]
+    assert set(listed["computers"][0]) == {"id", "name", "is_default", "online", "last_seen"}  # no token hash
+
+    r = await client.patch("/api/computers/c2", json={"name": "  Kitchen  "}, headers=ORIGIN)
+    assert r.status_code == 204
+    r = await client.patch("/api/computers/c2", json={"is_default": True}, headers=ORIGIN)
+    assert r.status_code == 204
+    names = {c["id"]: (c["name"], c["is_default"]) for c in (await client.get("/api/computers")).json()["computers"]}
+    assert names == {"c1": ("Studio", False), "c2": ("Kitchen", True)}
+
+    for bad in ({"name": ""}, {"name": "   "}, {"name": "x" * 33}, {"name": "a/b"}, {"name": 5}, {}, {"is_default": False}, {"other": 1}):
+        r = await client.patch("/api/computers/c1", json=bad, headers=ORIGIN)
+        assert (r.status_code, r.json()["error"]) == (422, "invalid_input"), bad
+    r = await client.patch("/api/computers/c1", json={"name": "a/b"}, headers=ORIGIN)
+    assert r.json()["fields"] == ["name"]
+
+    r = await client.patch("/api/computers/c1", json={"name": "kitchen"}, headers=ORIGIN)
+    assert (r.status_code, r.json()) == (409, {"error": "name_taken"})
+    r = await client.patch("/api/computers/c1", json={"name": "Studio", "is_default": True}, headers=ORIGIN)
+    assert r.status_code == 204  # the same name is not taken by itself
+    assert (await client.patch("/api/computers/missing", json={"is_default": True}, headers=ORIGIN)).status_code == 404
+    assert (await client.patch("/api/computers/missing", json={"name": "Lab"}, headers=ORIGIN)).json() == {"error": "not_found"}
+
+    assert (await client.delete("/api/computers/c1", headers=ORIGIN)).status_code == 204
+    r = await client.delete("/api/computers/c1", headers=ORIGIN)
+    assert (r.status_code, r.json()) == (404, {"error": "not_found"})
+    [left] = (await client.get("/api/computers")).json()["computers"]
+    assert (left["id"], left["is_default"]) == ("c2", True)  # the default moves to the one left
+
+
 GROQ = "https://api.groq.com/openai/v1"
 LIMITS = ("remaining_requests", "limit_requests", "limits_at")
 

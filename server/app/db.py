@@ -12,6 +12,7 @@ from app.providers import first_day
 log = logging.getLogger(__name__)
 
 _pool: AsyncConnectionPool | None = None
+ENCRYPTED = {"llm_api_key", "computer_tls_key"}  # stored encrypted with SECRET_KEY
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (
@@ -49,6 +50,14 @@ CREATE TABLE IF NOT EXISTS boards (
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS last_state jsonb;  -- last report and last 5 minutes, overwritten
 ALTER TABLE boards DROP COLUMN IF EXISTS updating;
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS update_target text;  -- "<source> <version>" during an update
+CREATE TABLE IF NOT EXISTS computers (
+    id text PRIMARY KEY,
+    name text NOT NULL,
+    token_hash text NOT NULL,
+    is_default boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_seen timestamptz
+);
 """
 
 
@@ -98,7 +107,7 @@ async def get_settings(keys: list[str]) -> dict[str, str | None]:
         ).fetchall()
     values: dict[str, str | None] = dict.fromkeys(keys)
     for key, value in rows:
-        values[key] = _decrypt(value) if key == "llm_api_key" else value
+        values[key] = _decrypt(key, value) if key in ENCRYPTED else value
     return values
 
 
@@ -113,7 +122,7 @@ async def save_settings(values: dict[str, str | None]) -> None:
                 if value is None:
                     await cur.execute("DELETE FROM settings WHERE key = %s", (key,))
                     continue
-                if key == "llm_api_key":
+                if key in ENCRYPTED:
                     value = _fernet().encrypt(value.encode()).decode()
                 await cur.execute(
                     "INSERT INTO settings (key, value) VALUES (%s, %s) "
@@ -142,11 +151,11 @@ def _fernet() -> Fernet:
     return Fernet(settings.secret_key.encode())
 
 
-def _decrypt(token: str) -> str:
+def _decrypt(key: str, token: str) -> str:
     try:
         return _fernet().decrypt(token.encode()).decode()
     except (ValueError, InvalidToken):  # ValueError: SECRET_KEY unset or invalid
-        log.warning("llm_api_key cannot be decrypted: SECRET_KEY missing or changed")
+        log.warning("%s cannot be decrypted: SECRET_KEY missing or changed", key)
         return ""  # "" means stored but unreadable; None means not stored
 
 
@@ -377,3 +386,104 @@ async def delete_board(device_id: str) -> bool:
     async with _pool.connection() as conn:
         cur = await conn.execute("DELETE FROM boards WHERE device_id = %s", (device_id,))
         return cur.rowcount == 1
+
+
+COMPUTER_LOCK = 743210001  # one transaction at a time for the names and the default, across all the server's connections
+
+
+async def _lock(conn) -> None:
+    await conn.execute("SELECT pg_advisory_xact_lock(%s)", (COMPUTER_LOCK,))
+
+
+def _free_name(name: str, taken: set[str]) -> str:
+    candidate, number = name, 2
+    while candidate.lower() in taken:
+        suffix = f" {number}"
+        candidate = name[: 32 - len(suffix)].rstrip() + suffix
+        number += 1
+    return candidate
+
+
+async def save_computer(computer_id: str, name: str, token_hash: str) -> str:
+    # A new pairing of a known computer keeps its name and default; only the token changes.
+    async with _pool.connection() as conn:
+        await _lock(conn)
+        row = await (await conn.execute("SELECT name FROM computers WHERE id = %s", (computer_id,))).fetchone()
+        if row:
+            await conn.execute("UPDATE computers SET token_hash = %s WHERE id = %s", (token_hash, computer_id))
+            return row[0]
+        taken = {r[0].lower() for r in await (await conn.execute("SELECT name FROM computers")).fetchall()}
+        name = _free_name(name, taken)
+        await conn.execute(
+            "INSERT INTO computers (id, name, token_hash, is_default) VALUES (%s, %s, %s, "
+            "NOT EXISTS (SELECT 1 FROM computers WHERE is_default))",
+            (computer_id, name, token_hash),
+        )
+        return name
+
+
+async def get_computer(computer_id: str) -> dict | None:
+    async with _pool.connection() as conn:
+        row = await (
+            await conn.execute("SELECT id, name, token_hash FROM computers WHERE id = %s", (computer_id,))
+        ).fetchone()
+    return {"id": row[0], "name": row[1], "token_hash": row[2]} if row else None
+
+
+async def list_computers() -> list[dict]:
+    async with _pool.connection() as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT id, name, is_default, created_at, last_seen FROM computers ORDER BY created_at, id"
+            )
+        ).fetchall()
+    return [
+        {"id": cid, "name": name, "is_default": default, "created_at": created, "last_seen": seen}
+        for cid, name, default, created, seen in rows
+    ]
+
+
+async def rename_computer(computer_id: str, name: str) -> str:
+    async with _pool.connection() as conn:
+        await _lock(conn)
+        if not await (await conn.execute("SELECT 1 FROM computers WHERE id = %s", (computer_id,))).fetchone():
+            return "missing"
+        clash = await (
+            await conn.execute(
+                "SELECT 1 FROM computers WHERE lower(name) = lower(%s) AND id <> %s", (name, computer_id)
+            )
+        ).fetchone()
+        if clash:
+            return "taken"
+        await conn.execute("UPDATE computers SET name = %s WHERE id = %s", (name, computer_id))
+        return "ok"
+
+
+async def set_default_computer(computer_id: str) -> bool:
+    async with _pool.connection() as conn:
+        await _lock(conn)
+        if not await (await conn.execute("SELECT 1 FROM computers WHERE id = %s", (computer_id,))).fetchone():
+            return False
+        await conn.execute("UPDATE computers SET is_default = (id = %s)", (computer_id,))
+        return True
+
+
+async def delete_computer(computer_id: str) -> bool:
+    async with _pool.connection() as conn:
+        await _lock(conn)
+        row = await (
+            await conn.execute("DELETE FROM computers WHERE id = %s RETURNING is_default", (computer_id,))
+        ).fetchone()
+        if row is None:
+            return False
+        if row[0]:  # the oldest one left takes the default
+            await conn.execute(
+                "UPDATE computers SET is_default = true WHERE id = "
+                "(SELECT id FROM computers ORDER BY created_at, id LIMIT 1)"
+            )
+        return True
+
+
+async def touch_computer(computer_id: str) -> None:
+    async with _pool.connection() as conn:
+        await conn.execute("UPDATE computers SET last_seen = now() WHERE id = %s", (computer_id,))

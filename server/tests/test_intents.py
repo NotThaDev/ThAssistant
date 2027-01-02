@@ -308,3 +308,34 @@ def test_dimmilo_ora_is_the_time_question(text):
 @pytest.mark.parametrize("text", ["Se lo sai dimmilo ora", "Dimmilo ora che hai finito"])
 def test_dimmilo_ora_inside_a_sentence_goes_on(text):
     assert intents.match(text) is None
+
+
+@pytest.mark.parametrize("text", ["buonanotte, spegni il computer", "good night, shut down the studio", "buonanotte, riavvia il pc"])
+def test_computer_sentences_go_to_the_model(text):
+    assert intents.match(text, computers=["MacBook", "Studio"]) is None
+
+
+@pytest.mark.parametrize("text", ["buonanotte, spegni il computer", "good night, shut down the studio"])
+def test_without_a_paired_computer_the_fixed_rules_apply(text):
+    assert intents.match(text) == intents.Intent("sleep")
+
+
+def test_a_computer_name_matches_whole_words_only():
+    assert intents.match("good night", computers=["Studio"]) == intents.Intent("sleep")
+    assert intents.match("good night", computers=["Stu"]) == intents.Intent("sleep")
+    assert intents.match("time to sleep", computers=["MacBook Pro"]) == intents.Intent("sleep")
+
+
+@pytest.mark.parametrize("text, answer", [
+    ("sì", True), ("Sì!", True), ("si", True), ("sì grazie", True), ("sì certo", True), ("certo", True),
+    ("conferma", True), ("confermo", True), ("sì confermo", True), ("procedi", True), ("vai", True),
+    ("ok", True), ("va bene", True), ("yes", True), ("Yeah.", True), ("yep", True), ("yes please", True),
+    ("sure", True), ("confirm", True), ("go ahead", True), ("do it", True),
+    ("no", False), ("no grazie", False), ("annulla", False), ("lascia stare", False), ("lascia perdere", False),
+    ("non farlo", False), ("fermo", False), ("stop", False), ("cancel", False), ("never mind", False),
+    ("don't", False), ("do not", False),
+    ("sì, spegni il mac", None), ("yes shut it down", None), ("forse", None), ("", None), ("ciao", None),
+    ("tha sì", None), ("no, aspetta", None),
+])
+def test_answer(text, answer):
+    assert intents.answer(text) is answer

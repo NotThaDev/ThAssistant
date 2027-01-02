@@ -1,4 +1,4 @@
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export class ApiFailure extends Error {
   readonly status: number; // 0 = the server did not answer
@@ -24,6 +24,7 @@ export const MESSAGES: Record<string, string> = {
   city_search_unavailable: 'City search is not available right now.',
   invalid_input: 'Some fields are not valid.',
   board_offline: 'The board is not connected. Check that it is on.',
+  name_taken: 'Another computer has this name.',
   weather_unavailable: 'The weather is not available right now.',
   builder_off: 'The builder is not running.',
   github_unavailable: 'The firmware could not be downloaded from GitHub. Try again later.',
@@ -84,5 +85,6 @@ export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T = void>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T = void>(path: string, body?: unknown) => request<T>('PUT', path, body),
+  patch: <T = void>(path: string, body?: unknown) => request<T>('PATCH', path, body),
   del: <T = void>(path: string) => request<T>('DELETE', path),
 };

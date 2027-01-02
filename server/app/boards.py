@@ -173,9 +173,10 @@ class StatusIn(BaseModel):
     ssid: str | None = Field(default=None, max_length=32)
     ip: str | None = Field(default=None, max_length=45)
     assets: str | None = Field(default=None, max_length=64)  # None: firmware that cannot update over Wi-Fi
+    pairing: StrictBool | None = Field(default=None, exclude_if=lambda value: value is None)  # old firmware: absent
 
     @field_validator("charging", "usb", "uptime", "reset_reason", "heap_free", "heap_min", "heap_total",
-                     "temperature", "ssid", "ip", "assets", mode="wrap")
+                     "temperature", "ssid", "ip", "assets", "pairing", mode="wrap")
     @classmethod
     def _optional(cls, value, handler):
         # A refused report makes the board show the disconnected face, so extra data must never cause it.

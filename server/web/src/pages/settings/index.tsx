@@ -13,6 +13,7 @@ import type { Message } from '@/lib/message';
 import { getSettings, listModels, saveSettings, type Settings, type SettingsUpdate, type WeatherCity } from '@/lib/settings';
 import { buildUpdate, cityTyped, deletesSavedKey, FIELD_ERRORS, isDirty, normalizeUrl, type Form } from '@/lib/settings-form';
 import { BoardsSection } from './boards';
+import { ComputersSection } from './computers';
 import { CityField, type CityHandle } from './city';
 import { ProviderFields, type Listing } from './provider';
 import { Section } from './section';
@@ -275,6 +276,7 @@ export function SettingsPage() {
           </form>
         )}
         <BoardsSection />
+        <ComputersSection />
       </div>
 
       <div

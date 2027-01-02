@@ -231,6 +231,7 @@ private:
             cJSON_AddNullToObject(root, "timer");
         }
         cJSON_AddBoolToObject(root, "ringing", timer.ringing);
+        cJSON_AddBoolToObject(root, "pairing", true);  // the server can send the pairing code
         // Only a computer is seen: a wall charger or a power bank sends no USB signal.
         cJSON_AddBoolToObject(root, "usb", usb_serial_jtag_is_connected());
         cJSON_AddNumberToObject(root, "uptime", esp_timer_get_time() / 1000000);
@@ -386,7 +387,11 @@ private:
                         }
                         if (commands.stop_ringing) self->StopRinging();
                         if (!commands.dashboard.empty()) {
-                            const std::string error = self->ShowDashboard(commands.dashboard, commands.dashboard_data);
+                            // Only the server opens the pairing view, and only its "none" closes it.
+                            if (commands.dashboard == "none") static_cast<ThaDisplay*>(self->display_)->ClosePairing();
+                            const std::string error = commands.dashboard == "codice"
+                                ? self->ShowPairing(commands.dashboard_data)
+                                : self->ShowDashboard(commands.dashboard, commands.dashboard_data);
                             if (!error.empty()) ESP_LOGW(TAG, "%s", error.c_str());
                         }
                         if (commands.sleep) {
@@ -668,6 +673,27 @@ private:
         const bool ok = ParseGaugesJson(root, out);
         cJSON_Delete(root);
         return ok;
+    }
+
+    // {"title", "code", "hint", "seconds": 1..600} or {"title", "hint", "done": true, "seconds"}: no code when done.
+    static bool ParsePairing(const std::string& data, ThaPairing& out) {
+        cJSON* root = cJSON_Parse(data.c_str());
+        int seconds = 0;
+        out.done = cJSON_IsObject(root) && cJSON_IsTrue(cJSON_GetObjectItem(root, "done"));
+        const bool ok = cJSON_IsObject(root) && ReadString(root, "title", out.title) &&
+            ReadString(root, "hint", out.hint) && (out.done || ReadString(root, "code", out.code)) &&
+            ReadInt(cJSON_GetObjectItem(root, "seconds"), seconds) && seconds >= 1 && seconds <= 600;
+        out.seconds = seconds;
+        cJSON_Delete(root);
+        return ok;
+    }
+
+    // From the server's command only, never from the tool: the language model does not know this name.
+    std::string ShowPairing(const std::string& data) {
+        ThaPairing pairing;
+        if (!ParsePairing(data, pairing)) return "Missing or invalid pairing data.";
+        static_cast<ThaDisplay*>(display_)->ShowPairing(pairing);
+        return "";
     }
 
     // For the tool and for the web page's command. Returns the error, empty if it worked.

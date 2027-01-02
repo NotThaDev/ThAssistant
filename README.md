@@ -28,6 +28,7 @@ An ESP32 on the desk listens, speaks and shows expressions. A server you run doe
 | 💾 | **Persistent memory** | Conversations are stored in PostgreSQL, so they survive a restart |
 | 🌤️ | **Weather** | "Che tempo fa?" gets a spoken answer and the weather dashboard on the screen |
 | ⏱️ | **Timers** | Set and cancel them by voice, with the countdown on the screen |
+| 💻 | **Control a Mac** | Open and close apps, control what is playing, lock or shut down the Mac by voice. See [Control the computer](docs/computer.md) |
 | ⚙️ | **Web page** | Pick provider and model, enter the API key, read the chat history, see usage in charts and, with Groq, the requests left today. See the board's state live, control it and write to Tha |
 
 ## 👀 Tha's Face
@@ -124,7 +125,7 @@ To understand what happens in between, read [How the voice server works](docs/vo
 
 <http://localhost:8000>, with the password chosen at the first start. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. The page is reachable only from the computer that runs the server.
 
-The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Two ports](docs/voice-server.md#two-ports).
+The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Ports](docs/voice-server.md#ports).
 
 ### Settings in a file
 

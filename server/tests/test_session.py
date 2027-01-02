@@ -12,7 +12,7 @@ import pytest_asyncio
 import uvicorn
 import websockets
 
-from app import db, live, llm, main, session, stt, tts, weather
+from app import computers, db, live, llm, main, session, stt, tts, weather
 from app.audio import OpusEncoder
 from app.config import settings
 from app.main import app
@@ -1041,4 +1041,276 @@ async def test_usage_is_spoken_when_the_board_fails_to_show_it(url, fakes, monke
     c = await connect(url, mcp=True)
     await say_and_wait_for_device(c, fakes, "quanto ho speso oggi", [])
     assert TEXTS["en"]["usage_no_month"] in " ".join(c.sentences())
+    await c.ws.close()
+
+
+# --- computers: a risky action waits for a yes said by voice
+
+COMP, COMP2 = "6f1c2a3e-2222-4b2c-8d9e-000000000001", "6f1c2a3e-2222-4b2c-8d9e-000000000002"
+QUESTION = "Shut down MacBook? Say yes or no."
+
+
+class Mac:
+    """computers.run recorded; the model calls `plan` once, on the next turn only."""
+
+    def __init__(self, monkeypatch):
+        self.calls, self.results, self.seen_tools = [], [], []
+        self.plan, self.raise_after, self.result, self.online = [], None, {"ok": True}, True
+        monkeypatch.setattr(computers, "online", lambda computer_id: self.online)
+
+        async def run(computer_id, action, **args):
+            self.calls.append((computer_id, action, args))
+            return self.result
+
+        async def run_turn(config, history, text, tools, call_tool, on_usage, language):
+            self.seen_tools.append(tools)
+            plan, self.plan = self.plan, []
+            for name, args in plan:
+                self.results.append(await call_tool(name, args))
+            if self.raise_after:
+                raise self.raise_after
+            return [{"role": "user", "content": text}, {"role": "assistant", "content": "Ok."}]
+
+        monkeypatch.setattr(computers, "run", run)
+        monkeypatch.setattr(llm, "run_turn", run_turn)
+
+
+@pytest.fixture
+def mac(monkeypatch, fakes):
+    return Mac(monkeypatch)
+
+
+async def pair_mac():
+    await db.save_computer(COMP, "MacBook", "h1")
+
+
+async def turn(c, fakes, text):
+    fakes.text = text
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+
+
+async def history_has(text):
+    return any(m["content"] == text for m in await db.get_history("dev", limit=20))
+
+
+async def test_risky_action_waits_for_the_yes_and_runs_once(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    assert mac.calls == []
+    assert await history_has(QUESTION)
+    await c.listen()  # the board's real order: `tts stop`, then `listen start` at once
+    await turn(c, fakes, "sì")
+    assert mac.calls == [(COMP, "shut_down", {})]
+    await turn(c, fakes, "sì")  # a second yes: nothing is pending any more
+    assert mac.calls == [(COMP, "shut_down", {})]
+    await c.ws.close()
+
+
+async def test_no_cancels_the_risky_action(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    await turn(c, fakes, "no")
+    assert mac.calls == []
+    assert await history_has("Ok, I won't.")
+    await c.ws.close()
+
+
+async def test_another_sentence_cancels_the_risky_action(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    await turn(c, fakes, "che ore sono")
+    await turn(c, fakes, "sì")
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_empty_transcript_keeps_the_question(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    fakes.text = ""
+    await c.listen()
+    await c.say()
+    assert (await c.until("llm"))["emotion"] == "thinking"
+    assert (await c.until("llm"))["emotion"] == "neutral"
+    await turn(c, fakes, "sì")
+    assert mac.calls == [(COMP, "shut_down", {})]
+    await c.ws.close()
+
+
+async def test_written_yes_does_not_confirm(url, fakes, mac, registered):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    await live.session_of("dev").ask("sì")
+    await c.listen()
+    assert (await c.until("stt"))["text"] == "sì"
+    await c.until("tts", "stop")
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_expired_question_does_not_confirm(url, fakes, mac, monkeypatch):
+    await pair_mac()
+    monkeypatch.setattr(session, "CONFIRM_SECONDS", 0)
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    await turn(c, fakes, "sì")
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_abort_drops_the_question(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    await c.send(type="abort")
+    await c.drain()
+    await turn(c, fakes, "sì")
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_new_session_has_no_question(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    await c.ws.close()
+    c = await connect(url)
+    await turn(c, fakes, "sì")
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_model_failure_after_the_tool_call_asks_nothing(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    mac.raise_after = llm.Unreachable()
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    mac.raise_after = None
+    await turn(c, fakes, "sì")
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_tts_failure_during_the_question_asks_nothing(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    fakes.tts_error = RuntimeError("no voice")
+    await turn(c, fakes, "spegni il mac")
+    fakes.tts_error = None
+    await turn(c, fakes, "sì")
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_turn_cancelled_while_the_question_is_spoken_asks_nothing(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    fakes.seconds = 2
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until_audio()
+    await c.listen()  # cancels the question in the middle
+    await c.drain()
+    await turn(c, fakes, "sì")
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_two_risky_actions_one_question_suspend_last(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "restart"}),
+                ("control_computer", {"action": "close_app", "app": "Safari"})]
+    c = await connect(url)
+    await turn(c, fakes, "chiudi Safari e riavvia")
+    assert mac.calls == []
+    assert await history_has("Restart MacBook and close Safari on MacBook? Say yes or no.")
+    assert c.kinds().count("tts:start") == 1
+    await turn(c, fakes, "sì")
+    assert mac.calls == [(COMP, "close_app", {"app": "Safari"}), (COMP, "restart", {})]
+    await c.ws.close()
+
+
+async def test_default_changed_after_the_question_keeps_the_computer(url, fakes, mac):
+    await pair_mac()
+    await db.save_computer(COMP2, "Studio", "h2")
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni")
+    await db.set_default_computer(COMP2)
+    await turn(c, fakes, "sì")
+    assert mac.calls == [(COMP, "shut_down", {})]
+    await c.ws.close()
+
+
+async def test_offline_computer_is_an_error_not_a_question(url, fakes, mac):
+    await pair_mac()
+    mac.online = False
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    assert mac.results == ["Errore: MacBook is not connected."]
+    await turn(c, fakes, "sì")
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_unknown_computer_name_lists_the_names(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "lock", "computer": "Nope"})]
+    c = await connect(url)
+    await turn(c, fakes, "blocca il pc")
+    assert mac.results[0].startswith("Errore: ") and "MacBook" in mac.results[0]
+    assert mac.calls == []
+    await c.ws.close()
+
+
+async def test_safe_action_runs_at_once(url, fakes, mac):
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "lock"}), ("control_computer", {"action": "volume_set", "level": 30.0})]
+    c = await connect(url)
+    await turn(c, fakes, "blocca il mac")
+    assert mac.calls == [(COMP, "lock", {}), (COMP, "volume_set", {"level": 30})]
+    assert mac.results == ["ok", "ok"]
+    await c.ws.close()
+
+
+async def test_tool_is_only_offered_with_a_paired_computer(url, fakes, mac):
+    c = await connect(url)
+    await turn(c, fakes, "ciao")
+    assert "control_computer" not in [t["function"]["name"] for t in mac.seen_tools[-1]]
+    await pair_mac()
+    await turn(c, fakes, "ciao")
+    names = {t["function"]["name"]: t for t in mac.seen_tools[-1]}
+    assert names["control_computer"]["function"]["parameters"]["properties"]["computer"]["enum"] == ["MacBook"]
+    await c.ws.close()
+
+
+async def test_italian_question_and_outcome(url, fakes, mac):
+    await db.set_setting("language", "it")
+    await pair_mac()
+    mac.plan = [("control_computer", {"action": "shut_down"})]
+    c = await connect(url)
+    await turn(c, fakes, "spegni il mac")
+    assert await history_has("Spengo MacBook? Dimmi sì o no.")
+    await turn(c, fakes, "sì")
+    assert mac.calls == [(COMP, "shut_down", {})]
+    assert await history_has("Ho chiesto a MacBook di spegnersi.")
     await c.ws.close()

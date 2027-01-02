@@ -43,12 +43,22 @@ struct ThaNotice {
     int percent = -1;
 };
 
+// What the server sends with show_dashboard-like command "codice": the pairing code, or done = true for the
+// screen that says the computer is connected. seconds: how long the screen stays (1..600).
+struct ThaPairing {
+    std::string title, code, hint;
+    int seconds = 0;
+    bool done = false;
+};
+
 // The weather, clock, timer, table and gauge views of docs/assets/dashboard-mockup.html, around the small Tha.
-// The notice (update, Wi-Fi setup, pairing) is not in the mock-up: it has the whole screen, Tha is small above it.
+// The notice (update, Wi-Fi setup, pairing of the board) is not in the mock-up: it has the whole screen,
+// Tha is small above it.
+// The pairing code view is docs/assets/pairing-mockup.html.
 // Every call needs the display lock.
 class ThaDashboard {
 public:
-    enum class View { kNone, kWeather, kClock, kTimer, kTable, kGauges, kNotice };
+    enum class View { kNone, kWeather, kClock, kTimer, kTable, kGauges, kNotice, kPairing };
 
     void Create(lv_obj_t* screen, const lv_font_t* text_font);  // everything starts hidden
     void SetTextFont(const lv_font_t* text_font);
@@ -57,6 +67,9 @@ public:
     void SetGauges(const ThaGauges& gauges);
     void SetNotice(const ThaNotice& notice);  // cheap when nothing changed
     void SetGaugeBrightness(int percent);  // keeps the gauge right when the brightness changes under it
+    void SetPairing(const ThaPairing& pairing);
+    // The bar: left of total seconds. Ignored when the pairing is done.
+    void UpdatePairing(int left, int total);
     // The volume and brightness slider, above everything. Moves from the value on the screen, or from `from`
     // when it was hidden or showed the other kind.
     void ShowLevel(ThaLevel::Kind kind, int from, int to);
@@ -89,6 +102,7 @@ private:
     void DrawIcon(const std::string& name);
     void LayoutTable();  // places and fills the table from table_data_ with text_font_
     void LayoutGauges();  // places and fills the gauges from gauges_data_ with text_font_
+    void LayoutPairing();  // places the pairing labels for the waiting or the done screen
     void CreateLevel(lv_obj_t* screen);
     template <typename F>
     void ForEachPiece(View view, F place);
@@ -148,6 +162,16 @@ private:
     lv_obj_t* rain_ = nullptr;
     Line icon_lines_[kIconLines];
     Line max_mark_, min_mark_, drop_mark_, bell_line_;
+
+    lv_obj_t* pairing_ = nullptr;
+    ThaPairing pairing_data_;
+    lv_obj_t* pairing_title_ = nullptr;
+    lv_obj_t* pairing_code_ = nullptr;
+    lv_obj_t* pairing_hint_ = nullptr;
+    lv_obj_t* pairing_track_ = nullptr;
+    lv_obj_t* pairing_bar_ = nullptr;
+    lv_obj_t* pairing_ok_ = nullptr;  // green circle of the done screen
+    Line pairing_check_;
 
     lv_obj_t* clock_time_ = nullptr;
     lv_obj_t* clock_date_ = nullptr;
