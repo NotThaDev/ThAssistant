@@ -9,14 +9,14 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app import db, live
+from app import auth, db, live, updates
 from app.config import get_language, get_llm_config
 from app.session import Session
 from app.texts import TEXTS
@@ -55,6 +55,7 @@ def _hash(token: str) -> str:
 
 async def _close(device_id: str) -> None:
     live.drop(device_id)
+    updates.drop(device_id)
     for ws in _sockets.pop(device_id, set()):
         try:
             await asyncio.wait_for(ws.close(code=1008), 2)
@@ -118,14 +119,12 @@ def _pairing(device_id: str, client_id: str, language: str) -> dict:
 async def ota(request: Request) -> dict:
     device_id, client_id = _ids(request.headers)
     now = datetime.now(ZoneInfo("Europe/Rome"))
-    # Caddy always overwrites this header: a board that came encrypted keeps talking encrypted.
-    scheme = "wss" if request.headers.get("x-forwarded-proto") == "https" else "ws"
     result = {
         "server_time": {
             "timestamp": int(time.time() * 1000),
             "timezone_offset": int(now.utcoffset().total_seconds() // 60),
         },
-        "websocket": {"url": f"{scheme}://{request.headers['host']}/xiaozhi/v1/"},
+        "websocket": {"url": f"{'wss' if auth.over_https(request) else 'ws'}://{request.headers['host']}/xiaozhi/v1/"},
     }
     board = await db.get_board(device_id)
     if board and board["client_id"] == client_id:
@@ -173,9 +172,10 @@ class StatusIn(BaseModel):
     temperature: StrictInt | None = Field(default=None, ge=-50, le=150)
     ssid: str | None = Field(default=None, max_length=32)
     ip: str | None = Field(default=None, max_length=45)
+    assets: str | None = Field(default=None, max_length=64)  # None: firmware that cannot update over Wi-Fi
 
     @field_validator("charging", "usb", "uptime", "reset_reason", "heap_free", "heap_min", "heap_total",
-                     "temperature", "ssid", "ip", mode="wrap")
+                     "temperature", "ssid", "ip", "assets", mode="wrap")
     @classmethod
     def _optional(cls, value, handler):
         # A refused report makes the board show the disconnected face, so extra data must never cause it.
@@ -191,7 +191,7 @@ async def restore(device_id: str) -> None:
 
 
 @device_app.post("/xiaozhi/status")
-async def status_report(request: Request, body: StatusIn) -> dict:
+async def status_report(request: Request, response: Response, body: StatusIn) -> dict:
     device_id = request.headers.get("device-id", "")
     if not await verify(device_id, request.headers.get("authorization")):
         raise HTTPException(401, "unauthorized")
@@ -199,13 +199,28 @@ async def status_report(request: Request, body: StatusIn) -> dict:
     await restore(device_id)
     if state := live.state_to_save(device_id):  # up to the previous report, which is intended
         await db.save_state(device_id, state)
-    ticket = await live.wait(device_id, body.model_dump())
+    if auth.over_https(request):  # the board reuses its connection, and the handshake, only if the answer says so
+        response.headers["Connection"] = "keep-alive"
+    report = body.model_dump()
+    await updates.on_report(device_id, report)  # before the wait: a command it queues leaves with this answer
+    ticket = await live.wait(device_id, report)
     try:
         configured = (await get_llm_config()).api_key
     except BaseException:  # the commands stay queued for the next request
         live.release(device_id, ticket)
         raise
     return {"llm": "ok" if configured else "missing_key", "commands": live.take(device_id, ticket)}
+
+
+@device_app.get("/xiaozhi/firmware/{ticket}")
+async def firmware(ticket: str) -> StreamingResponse:
+    # No board token: the ticket came in the authenticated status answer, and it works once.
+    found = updates.take(ticket)
+    if found is None:
+        raise HTTPException(404, "not_found")
+    update, part = found
+    return StreamingResponse(updates.stream(update, part), media_type="application/octet-stream",
+                             headers={"Content-Length": str(part.size)})
 
 
 @device_app.websocket("/xiaozhi/v1/")

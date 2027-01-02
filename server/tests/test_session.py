@@ -1,6 +1,7 @@
 """The real app over a real WebSocket, with fake VAD, STT, TTS and LLM."""
 import asyncio
 import json
+import socket
 import threading
 import time
 from datetime import datetime, timedelta
@@ -15,7 +16,8 @@ import websockets
 from app import db, live, llm, main, session, stt, tts, weather
 from app.audio import OpusEncoder
 from app.config import settings
-from app.main import app
+from app import serve
+from app.serve import app
 from app.mcp import McpClient
 from app.texts import TEXTS
 
@@ -48,10 +50,8 @@ class Fakes:
         self.tool = None
         self.tool_result = None
         self.seconds = SENTENCE
-        self.heard_in = None
 
-    async def transcribe(self, audio, language):
-        self.heard_in = language
+    async def transcribe(self, audio):
         return self.text
 
     async def synthesize(self, sentence, language):
@@ -79,13 +79,17 @@ def fakes(monkeypatch):
 
 
 @pytest_asyncio.fixture
-async def url(test_db, fakes):
+async def url(test_db, fakes, monkeypatch):
     # lifespan off: test_db already opened the pool, and no models are needed.
-    server = uvicorn.Server(uvicorn.Config(app, port=0, lifespan="off", ws="websockets", log_level="warning"))
-    task = asyncio.create_task(server.serve())
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    monkeypatch.setattr(serve, "MAIN_PORT", port)  # the local port: the WebSocket is open only there
+    server = uvicorn.Server(uvicorn.Config(app, lifespan="off", ws="websockets", log_level="warning"))
+    task = asyncio.create_task(server.serve(sockets=[sock]))
     while not server.started:
         await asyncio.sleep(0.01)
-    yield f"ws://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/xiaozhi/v1/"
+    yield f"ws://127.0.0.1:{port}/xiaozhi/v1/"
     server.should_exit = True
     await task
 
@@ -178,13 +182,6 @@ async def test_no_hello_is_closed(url, monkeypatch):
 async def test_origin_rejected(url):
     with pytest.raises(websockets.InvalidStatus):
         await websockets.connect(url, origin="http://evil.example")
-
-
-@pytest.mark.parametrize("host", ["tha.example.com", "tha.example.com:443", "THA.EXAMPLE.COM"])
-async def test_websocket_refused_on_web_domain(url, host):
-    port = url.rsplit(":", 1)[1].split("/")[0]
-    with pytest.raises(websockets.InvalidStatus):
-        await websockets.connect(f"ws://{host}/xiaozhi/v1/", host="127.0.0.1", port=int(port))
 
 
 async def test_full_turn_order_and_history(url):
@@ -373,17 +370,6 @@ async def test_alert_and_speech_follow_the_language_setting(url, fakes):
     assert alert["message"] == TEXTS["it"]["rate_limited"]
     await c.until("tts", "stop")
     assert c.sentences()[0].startswith("Ho raggiunto il limite")
-    await c.ws.close()
-
-
-async def test_speech_language_does_not_change_the_voice_language(url, fakes):
-    fakes.llm_error = llm.RateLimited()
-    c = await connect(url)
-    await db.set_setting("speech_language", "it")
-    await c.listen()
-    await c.say()
-    assert (await c.until("alert"))["message"] == TEXTS["en"]["rate_limited"]
-    assert fakes.heard_in == "it"
     await c.ws.close()
 
 
@@ -940,7 +926,7 @@ async def test_text_while_speaking_cuts_and_waits_for_listen_start(url, fakes, r
 async def test_text_while_thinking_replaces_the_turn(url, fakes, registered, monkeypatch):
     gate = asyncio.Event()
 
-    async def slow(audio, language):
+    async def slow(audio):
         await gate.wait()
         return "primo"
 

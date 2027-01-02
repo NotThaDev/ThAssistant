@@ -14,11 +14,12 @@ from starlette.requests import Request
 
 from app import api, auth, board_status, boards, db, live
 from app.config import settings
-from app.main import app
+from app.serve import app
+from app import serve
 from app.serve import Server
 
 BASE = "http://192.168.1.10:8001"
-HOST = "http://localhost"
+HOST = "http://localhost:8000"
 DEVICE = "aa:bb:cc:dd:ee:ff"
 PASSWORD = "correct horse"
 REPORT = {"volume": 70, "brightness": 100, "battery": 80, "rssi": -55, "firmware": "2.6.1",
@@ -58,8 +59,9 @@ async def stream(session, board):
 
 
 def request_with_cookie() -> Request:
-    cookie = f"{auth.COOKIE}={auth.new_cookie_value()}"
-    return Request({"type": "http", "method": "GET", "path": "/api/status/stream",
+    cookie = f"{auth.COOKIE}={auth.new_cookie_value(False)}"
+    return Request({"type": "http", "method": "GET", "path": "/api/status/stream", "scheme": "http",
+                    "server": ("localhost", 8000), "access": "local",
                     "headers": [(b"cookie", cookie.encode())]})
 
 
@@ -164,9 +166,10 @@ async def test_real_server_ends_the_stream_on_disconnect_and_on_stop(board, monk
     # uvicorn re-raises a captured SIGINT when it stops: that would interrupt pytest, so it is skipped here.
     monkeypatch.setattr(signal, "raise_signal", lambda sig: None)
     port = free_port()
+    monkeypatch.setattr(serve, "MAIN_PORT", port)
     server = Server(uvicorn.Config(app, host="127.0.0.1", port=port, lifespan="off", timeout_graceful_shutdown=8))
     task = asyncio.create_task(server.serve())
-    cookies = {auth.COOKIE: auth.new_cookie_value()}
+    cookies = {auth.COOKIE: auth.new_cookie_value(False)}
     try:
         async with asyncio.timeout(5):
             while not server.started:

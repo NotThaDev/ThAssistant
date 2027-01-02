@@ -163,6 +163,7 @@ def test_che_tempo_about_duration_goes_to_the_model(text):
 
 @pytest.mark.parametrize("text", [
     "meteo dashboard", "Meteo Dashboard!", "dashboard meteo", "mostra la dashboard del meteo", "mostrami il meteo",
+    "Mostre il meteo",
     "fammi vedere il meteo per favore", "show the weather dashboard", "weather dashboard",
 ])
 def test_show_weather_dashboard(text):
@@ -187,7 +188,7 @@ def test_time_somewhere_else_goes_to_the_model(text):
     assert intents.match(text) is None
 
 
-@pytest.mark.parametrize("text", ["mostra il timer", "timer dashboard", "open the timer"])
+@pytest.mark.parametrize("text", ["mostra il timer", "Mostre il timer.", "Mostro il timer", "timer dashboard", "open the timer"])
 def test_show_timer_dashboard(text):
     assert intents.match(text) == intents.Intent("timer", by_name=True)
 
@@ -213,6 +214,7 @@ def test_weather_in_a_city_is_still_a_question():
     ("timer 5 minuti", 300), ("metti un timer di un'ora e mezza", 5400), ("metti un timer da mezz'ora", 1800),
     ("puoi mettere un timer di un quarto d'ora", 900), ("avvia un timer di 1 ora e 20 minuti", 4800),
     ("timer di un minuto e mezzo", 90), ("metti un timer di ventotto minuti", 1680),
+    ("Imposto un timer di un'ora e mezza.", 5400),
     ("Set a timer for ten seconds.", 10), ("set a 5-minute timer", 300), ("start a timer for twenty five minutes", 1500),
     ("set a timer for half an hour", 1800), ("set a timer for an hour and a half", 5400), ("timer for 24 hours", 86400),
 ])
@@ -288,3 +290,21 @@ def test_usage_is_closed(text):
 def test_usage_non_matches(text):
     intent = intents.match(text)
     assert intent is None or intent.kind != "usage"
+
+
+@pytest.mark.parametrize("misheard, correct", [
+    ("Mostro interesse per il meteo di Marte", "Mostra interesse per il meteo di Marte"),
+    ("Abbasso un po' il volume.", "Abbassa un po' il volume."),
+])
+def test_misheard_verb_gives_the_same_result(misheard, correct):
+    assert intents.match(misheard) == intents.match(correct)
+
+
+@pytest.mark.parametrize("text", ["Dimmilo ora.", "dimmilo ora per favore", "Thavis, dimmilo ora"])
+def test_dimmilo_ora_is_the_time_question(text):
+    assert intents.match(text) == intents.match("Dimmi l'ora")
+
+
+@pytest.mark.parametrize("text", ["Se lo sai dimmilo ora", "Dimmilo ora che hai finito"])
+def test_dimmilo_ora_inside_a_sentence_goes_on(text):
+    assert intents.match(text) is None

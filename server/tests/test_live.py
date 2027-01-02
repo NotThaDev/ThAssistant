@@ -9,17 +9,17 @@ from httpx import ASGITransport, AsyncClient
 
 from app import api, auth, board_status, boards, db, live
 from app.config import settings
-from app.main import app
+from app.serve import app
 
 BASE = "http://192.168.1.10:8001"
-HOST = "http://localhost"
+HOST = "http://localhost:8000"
 DEVICE = "aa:bb:cc:dd:ee:ff"
 CLIENT = "client-1"
 PASSWORD = "correct horse"
 REPORT = {"volume": 70, "brightness": 100, "battery": 80, "rssi": -55, "firmware": "2.6.1",
           "timer": None, "ringing": False}
 NEW_FIELDS = {key: None for key in ("charging", "usb", "uptime", "reset_reason", "heap_free", "heap_min",
-                                    "heap_total", "temperature", "ssid", "ip")}
+                                    "heap_total", "temperature", "ssid", "ip", "assets")}
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +47,6 @@ async def device(test_db):
 @pytest_asyncio.fixture
 async def page(test_db, monkeypatch):
     monkeypatch.setattr(settings, "admin_password", PASSWORD)
-    auth._failures.clear()
     async with AsyncClient(transport=ASGITransport(app=app), base_url=HOST, headers={"Origin": HOST}) as c:
         assert (await c.post("/api/login", json={"password": PASSWORD}, headers={"Origin": HOST})).status_code == 204
         yield c
@@ -491,3 +490,12 @@ async def test_last_is_none_while_online():
     live.take(DEVICE, await live.wait(DEVICE, REPORT))
     assert live.online(DEVICE)
     assert live.last(DEVICE) is None
+
+
+async def test_status_keeps_the_connection_open_only_over_https(device):
+    token = await pair(device)
+    headers = {"Device-Id": DEVICE, "Authorization": f"Bearer {token}"}
+    plain = await device.post("/xiaozhi/status", json=REPORT, headers=headers)
+    https = await device.post("/xiaozhi/status", json=REPORT, headers={**headers, "X-Forwarded-Proto": "https"})
+    assert plain.status_code == https.status_code == 200
+    assert "connection" not in plain.headers and https.headers["connection"] == "keep-alive"

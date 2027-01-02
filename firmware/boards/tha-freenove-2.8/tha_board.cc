@@ -17,6 +17,7 @@
 #include "adc_battery_monitor.h"
 #include "settings.h"
 #include "system_info.h"
+#include "ota.h"
 #include "device_state.h"
 #include <wifi_manager.h>
 #include <cJSON.h>
@@ -27,9 +28,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <esp_log.h>
 #include <esp_app_desc.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
+#include <psa/crypto.h>
 #include <driver/i2c_master.h>
 #include <driver/spi_common.h>
 #include <freertos/FreeRTOS.h>
@@ -93,16 +98,18 @@ private:
         adc_battery_monitor_ = new AdcBatteryMonitor(ADC_UNIT_1, ADC_CHANNEL_8, 200000, 200000, GPIO_NUM_NC);
     }
 
-    // ws://host:port/xiaozhi/v1/ -> http://host:port/xiaozhi/status ("" if not a ws/wss URL)
-    static std::string StatusUrlFromWs(const std::string& ws_url) {
+    // ws://host:port/xiaozhi/v1/ -> http://host:port ("" if not a ws/wss URL)
+    static std::string HttpBaseFromWs(const std::string& ws_url) {
         auto scheme_end = ws_url.find("://");
         if (scheme_end == std::string::npos) return "";
         std::string scheme = ws_url.substr(0, scheme_end) == "wss" ? "https" : "http";
         size_t host_start = scheme_end + 3;
         size_t host_end = ws_url.find('/', host_start);
         std::string host = ws_url.substr(host_start, host_end == std::string::npos ? std::string::npos : host_end - host_start);
-        return scheme + "://" + host + "/xiaozhi/status";
+        return scheme + "://" + host;
     }
+
+    static constexpr int64_t kConfirmTimeoutUs = 5 * 60 * 1000000LL;
 
     // Commands from the server's answer; a missing key means no command.
     struct ServerCommands {
@@ -112,6 +119,7 @@ private:
         bool sleep = false;
         bool stop_ringing = false;
         std::string dashboard, dashboard_data;  // as in self.show_dashboard
+        std::string update_app, update_version, update_assets;  // paths on the server; not in any()
 
         bool any() const {
             return volume || brightness || wake || sleep || stop_ringing || !dashboard.empty();
@@ -131,8 +139,73 @@ private:
         return true;
     }
 
+    // SHA-256 of the assets in flash, the same as the file on the server only if they are complete.
+    static std::string HashAssets() {
+        const esp_partition_t* partition =
+            esp_partition_find_first(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, "assets");
+        uint32_t header[3];  // files, checksum, length of the rest
+        if (partition == nullptr || esp_partition_read(partition, 0, header, sizeof(header)) != ESP_OK ||
+            header[2] > partition->size - sizeof(header)) {
+            return "none";  // empty, or a download cut in the middle
+        }
+        const size_t total = sizeof(header) + header[2];
+        std::vector<uint8_t> buffer(4096);
+        psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
+        bool ok = psa_crypto_init() == PSA_SUCCESS && psa_hash_setup(&hash, PSA_ALG_SHA_256) == PSA_SUCCESS;
+        for (size_t at = 0; ok && at < total; at += buffer.size()) {
+            const size_t size = std::min(buffer.size(), total - at);
+            ok = esp_partition_read(partition, at, buffer.data(), size) == ESP_OK &&
+                 psa_hash_update(&hash, buffer.data(), size) == PSA_SUCCESS;
+            if (at % (64 * 1024) == 0) vTaskDelay(1);  // the wake word engine needs the CPU too
+        }
+        uint8_t digest[32];
+        size_t length = 0;
+        if (!ok || psa_hash_finish(&hash, digest, sizeof(digest), &length) != PSA_SUCCESS) {
+            psa_hash_abort(&hash);
+            return "none";
+        }
+        std::string hex;
+        char byte[3];
+        for (uint8_t b : digest) {
+            snprintf(byte, sizeof(byte), "%02x", b);
+            hex += byte;
+        }
+        return hex;
+    }
+
+    // A new firmware is confirmed by the first answer of the server (Application::CheckNewVersion).
+    static bool IsPendingVerify() {
+        esp_ota_img_states_t state;
+        return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+               state == ESP_OTA_IMG_PENDING_VERIFY;
+    }
+
+    // Runs in the server check task: the board sends no reports while it downloads, and the server relies on it.
+    void Update(const std::string& base, const ServerCommands& commands) {
+        auto &app = Application::GetInstance();
+        static_cast<ThaDisplay*>(display_)->CloseDashboard();
+        if (!commands.update_app.empty()) {
+            // The published firmware has no address in it: keep the one in use.
+            const std::string address = Ota().GetCheckVersionUrl();
+            {
+                Settings settings("wifi", true);
+                if (settings.GetString("server_url") != address) settings.SetString("server_url", address);
+            }
+            if (!app.UpgradeFirmware(base + commands.update_app, commands.update_version)) {
+                app.SetDeviceState(kDeviceStateIdle);
+            }
+            return;
+        }
+        {
+            Settings settings("assets", true);
+            settings.SetString("download_url", base + commands.update_assets);  // downloaded at the next start
+        }
+        app.Schedule([]() { Application::GetInstance().Reboot(); });
+        vTaskDelay(pdMS_TO_TICKS(30000));  // no more reports before the restart
+    }
+
     // The board's state for the server: what the server shows and what it needs to decide.
-    static std::string BuildReport(ThaDisplay* display) {
+    static std::string BuildReport(ThaDisplay* display, const std::string& assets) {
         auto& board = Board::GetInstance();
         Settings settings("display");
         cJSON* root = cJSON_CreateObject();
@@ -152,6 +225,7 @@ private:
         std::string firmware = esp_app_get_description()->version;
         if (firmware.size() > 32) firmware.resize(32);
         cJSON_AddStringToObject(root, "firmware", firmware.c_str());
+        cJSON_AddStringToObject(root, "assets", assets.c_str());  // "" = not known yet
         const auto timer = display->GetTimerStatus();
         if (timer.active) {
             cJSON_AddNumberToObject(root, "timer", timer.left);
@@ -188,7 +262,8 @@ private:
 
     // One POST /xiaozhi/status with the report. Any failure (no answer, non-200, bad body) is kUnreachable.
     static ThaDisplay::ServerState CheckServer(Http& http, const std::string& url, std::string token,
-                                               ThaDisplay* display, ServerCommands& commands) {
+                                               ThaDisplay* display, const std::string& assets,
+                                               ServerCommands& commands) {
         if (token.find(' ') == std::string::npos) token = "Bearer " + token;
         // A new encrypted connection for each report would cost a full handshake.
         const bool keep_alive = url.rfind("https://", 0) == 0;
@@ -198,7 +273,7 @@ private:
         http.SetHeader("Authorization", token);
         http.SetHeader("Device-Id", SystemInfo::GetMacAddress());
         http.SetHeader("Content-Type", "application/json");
-        http.SetContent(BuildReport(display));
+        http.SetContent(BuildReport(display, assets));
         if (!http.Open("POST", url)) return ThaDisplay::ServerState::kUnreachable;
         auto status = http.GetStatusCode();
         if (!status || *status != 200) {
@@ -231,6 +306,13 @@ private:
             cJSON* data = cJSON_GetObjectItem(dashboard, "data");
             if (cJSON_IsString(name)) commands.dashboard = name->valuestring;
             if (cJSON_IsString(data)) commands.dashboard_data = data->valuestring;
+            cJSON* update = cJSON_GetObjectItem(cmds, "update");
+            cJSON* update_app = cJSON_GetObjectItem(update, "app");
+            cJSON* update_version = cJSON_GetObjectItem(update, "version");
+            cJSON* update_assets = cJSON_GetObjectItem(update, "assets");
+            if (cJSON_IsString(update_app)) commands.update_app = update_app->valuestring;
+            if (cJSON_IsString(update_version)) commands.update_version = update_version->valuestring;
+            if (cJSON_IsString(update_assets)) commands.update_assets = update_assets->valuestring;
         }
         cJSON_Delete(root);
         return result;
@@ -244,13 +326,26 @@ private:
         int failures = 0;
         bool stack_logged = false;
         int delay_ms = 5000;
+        bool pending_verify = IsPendingVerify();
+        std::string assets;  // hashed once: they change only with a restart
         std::unique_ptr<Http> http;
+        // The address in use, wherever it comes from: the Wi-Fi setup page, the firmware or the last update.
+        const bool encrypted = Ota().GetCheckVersionUrl().rfind("https://", 0) == 0;
 
         while (true) {
             vTaskDelay(pdMS_TO_TICKS(delay_ms));
             delay_ms = 5000;
 
+            if (pending_verify && (pending_verify = IsPendingVerify())) {
+                if (esp_timer_get_time() > kConfirmTimeoutUs) {
+                    ESP_LOGE(TAG, "The new firmware got no answer from the server: going back to the previous one");
+                    esp_ota_mark_app_invalid_rollback_and_reboot();
+                }
+                continue;  // no report from a firmware that is not confirmed
+            }
+
             DeviceState state = app.GetDeviceState();
+            if (state == kDeviceStateUpgrading) continue;  // downloading the assets at the start
             // First Wi-Fi setup: nothing to check yet.
             if (state == kDeviceStateStarting || state == kDeviceStateWifiConfiguring) continue;
 
@@ -259,16 +354,17 @@ private:
             std::string token = settings.GetString("token");
             // Not paired yet.
             if (ws_url.empty() || token.empty()) continue;
-            // After an update to an https address, the saved one is still ws:// until the server answers: never send the token there.
-            if (strncmp(CONFIG_OTA_URL, "https://", 8) == 0 && ws_url.rfind("wss://", 0) != 0) continue;
+            // After a change to an https address, the saved one is still ws:// until the server answers: never send the token there.
+            if (encrypted && ws_url.rfind("wss://", 0) != 0) continue;
 
-            std::string status_url = StatusUrlFromWs(ws_url);
-            if (status_url.empty()) continue;
+            const std::string base = HttpBaseFromWs(ws_url);
+            if (base.empty()) continue;
+            if (assets.empty() && state == kDeviceStateIdle) assets = HashAssets();
 
-            // Created late: the network may not be ready when this task starts.
-            if (!http) http = Board::GetInstance().GetNetwork()->CreateHttp(0);
+            // Over HTTPS the same client, so the connection stays open; otherwise a new one each time.
+            if (!http || !encrypted) http = Board::GetInstance().GetNetwork()->CreateHttp(0);
             ServerCommands commands;
-            auto result = CheckServer(*http, status_url, token, display, commands);
+            auto result = CheckServer(*http, base + "/xiaozhi/status", token, display, assets, commands);
             // The request can last several seconds: read the state again.
             state = app.GetDeviceState();
 
@@ -288,6 +384,11 @@ private:
                 if (!stack_logged) {
                     ESP_LOGI(TAG, "server_check stack free: %u bytes", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
                     stack_logged = true;
+                }
+                if ((!commands.update_app.empty() || !commands.update_assets.empty()) && state == kDeviceStateIdle) {
+                    http.reset();  // the download needs the memory of a second encrypted connection
+                    self->Update(base, commands);
+                    continue;
                 }
                 if (commands.any()) {
                     // Applied in the main task, in one step.
@@ -317,7 +418,6 @@ private:
     }
 
     void InitializeServerCheck() {
-        // 8192: the TLS handshake runs in this task.
         xTaskCreatePinnedToCore(ServerCheckTask, "server_check", 8192, this, 3, nullptr, 0);
     }
 

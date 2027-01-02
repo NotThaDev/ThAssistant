@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
+import psycopg
 from cryptography.fernet import Fernet, InvalidToken
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
@@ -11,6 +12,7 @@ from app.providers import first_day
 log = logging.getLogger(__name__)
 
 _pool: AsyncConnectionPool | None = None
+ENCRYPTED = ("llm_api_key", "cloudflare_token")  # stored with Fernet, never in clear text
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (
@@ -46,15 +48,33 @@ CREATE TABLE IF NOT EXISTS boards (
     last_seen timestamptz
 );
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS last_state jsonb;  -- last report and last 5 minutes, overwritten
+ALTER TABLE boards DROP COLUMN IF EXISTS updating;
+ALTER TABLE boards ADD COLUMN IF NOT EXISTS update_target text;  -- "<source> <version>" during an update
 """
 
 
 async def init_db() -> None:
     global _pool
+    try:  # one direct connection: the pool hides why a connection fails
+        async with await psycopg.AsyncConnection.connect(settings.database_url, connect_timeout=5):
+            pass
+    except psycopg.OperationalError as e:
+        if "password authentication failed" in str(e):
+            log.error(
+                "The database refuses the password: POSTGRES_PASSWORD was set or changed after the first start. "
+                "Put the old password back, or set the new one in the database with "
+                "`docker compose exec db psql -U tha -d tha -c '\\password'`."
+            )
+        raise
     _pool = AsyncConnectionPool(settings.database_url, open=False, min_size=1, max_size=5, timeout=5)
     await _pool.open()
     async with _pool.connection() as conn:
         await conn.execute(SCHEMA)
+    settings.password_hash = await get_setting("admin_password_hash") or ""
+    access = await get_settings(["access_mode", "network", "access_domain"])
+    settings.access_mode = access["access_mode"] or "local"
+    settings.network = None if access["network"] is None else access["network"] == "1"
+    settings.access_domain = access["access_domain"] or ""
 
 
 async def close_db() -> None:
@@ -83,7 +103,7 @@ async def get_settings(keys: list[str]) -> dict[str, str | None]:
         ).fetchall()
     values: dict[str, str | None] = dict.fromkeys(keys)
     for key, value in rows:
-        values[key] = _decrypt(value) if key == "llm_api_key" else value
+        values[key] = _decrypt(value) if key in ENCRYPTED else value
     return values
 
 
@@ -98,7 +118,7 @@ async def save_settings(values: dict[str, str | None]) -> None:
                 if value is None:
                     await cur.execute("DELETE FROM settings WHERE key = %s", (key,))
                     continue
-                if key == "llm_api_key":
+                if key in ENCRYPTED:
                     value = _fernet().encrypt(value.encode()).decode()
                 await cur.execute(
                     "INSERT INTO settings (key, value) VALUES (%s, %s) "
@@ -111,6 +131,16 @@ async def set_setting(key: str, value: str) -> None:
     await save_settings({key: value})
 
 
+async def add_password_hash(value: str) -> bool:
+    # False when a password is already there: of two requests at once only one wins.
+    async with _pool.connection() as conn:
+        cur = await conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('admin_password_hash', %s) ON CONFLICT (key) DO NOTHING",
+            (value,),
+        )
+        return cur.rowcount == 1
+
+
 def _fernet() -> Fernet:
     if not settings.secret_key:
         raise ValueError("SECRET_KEY is not set")
@@ -121,7 +151,7 @@ def _decrypt(token: str) -> str:
     try:
         return _fernet().decrypt(token.encode()).decode()
     except (ValueError, InvalidToken):  # ValueError: SECRET_KEY unset or invalid
-        log.warning("llm_api_key cannot be decrypted: SECRET_KEY missing or changed")
+        log.warning("a saved key cannot be decrypted: SECRET_KEY missing or changed")
         return ""  # "" means stored but unreadable; None means not stored
 
 
@@ -288,7 +318,7 @@ async def save_board(device_id: str, client_id: str) -> None:
         await conn.execute(
             "INSERT INTO boards (device_id, client_id) VALUES (%s, %s) "
             "ON CONFLICT (device_id) DO UPDATE SET client_id = EXCLUDED.client_id, token_hash = NULL, "
-            "created_at = now(), last_seen = NULL, last_state = NULL",
+            "created_at = now(), last_seen = NULL, last_state = NULL, update_target = NULL",
             (device_id, client_id),
         )
 
@@ -327,6 +357,17 @@ async def get_state(device_id: str) -> dict | None:
 async def save_state(device_id: str, state: dict) -> None:
     async with _pool.connection() as conn:
         await conn.execute("UPDATE boards SET last_state = %s WHERE device_id = %s", (Jsonb(state), device_id))
+
+
+async def set_updating(device_id: str, target: str | None) -> None:
+    async with _pool.connection() as conn:
+        await conn.execute("UPDATE boards SET update_target = %s WHERE device_id = %s", (target, device_id))
+
+
+async def updating_ids() -> list[tuple[str, str]]:
+    async with _pool.connection() as conn:
+        rows = await (await conn.execute("SELECT device_id, update_target FROM boards WHERE update_target IS NOT NULL")).fetchall()
+    return [(row[0], row[1]) for row in rows]
 
 
 async def list_boards() -> list[dict]:

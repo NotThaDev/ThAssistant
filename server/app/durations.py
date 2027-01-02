@@ -35,7 +35,8 @@ def _number_words() -> dict[str, int]:
 
 _NUMBERS = _number_words()
 _ARTICLES = {"un", "una", "a", "an"}
-_PERCENTS = {"zero": 0, "cento": 100, "hundred": 100, "a hundred": 100, "one hundred": 100}
+# "centro" is "cento" misheard: "metti il volume al centro".
+_PERCENTS = {"zero": 0, "cento": 100, "centro": 100, "hundred": 100, "a hundred": 100, "one hundred": 100}
 
 
 def percent(text: str) -> int | None:

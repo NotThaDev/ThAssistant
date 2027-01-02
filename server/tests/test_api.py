@@ -8,13 +8,13 @@ from fastapi.routing import APIRoute
 from starlette.requests import Request
 from httpx import ASGITransport, AsyncClient
 
-from app import api, auth, boards, db, main
+from app import api, auth, boards, db
 from app.api import public, router
 from app.auth import ApiError
 from app.config import settings
-from app.main import app
+from app.serve import app
 
-HOST = "http://localhost"
+HOST = "http://localhost:8000"  # the local port: serve.py decides by it
 ORIGIN = {"Origin": HOST}
 PASSWORD = "correct horse"
 SECRET = "sk-live-SECRET-0123456789"
@@ -23,7 +23,6 @@ SECRET = "sk-live-SECRET-0123456789"
 @pytest.fixture
 async def client(test_db, monkeypatch):
     monkeypatch.setattr(settings, "admin_password", PASSWORD)
-    auth._failures.clear()
     async with AsyncClient(transport=ASGITransport(app=app), base_url=HOST) as c:
         yield c
 
@@ -64,10 +63,10 @@ async def test_wrong_password_and_blocked_after_five(client):
     assert (r.status_code, r.json()) == (429, {"error": "too_many_attempts"})
 
 
-async def test_login_disabled_without_admin_password(client, monkeypatch):
+async def test_login_needs_setup_without_password(client, monkeypatch):
     monkeypatch.setattr(settings, "admin_password", "")
     r = await login(client)
-    assert (r.status_code, r.json()) == (503, {"error": "login_disabled"})
+    assert (r.status_code, r.json()) == (409, {"error": "setup_needed"})
 
 
 async def test_invalid_secret_key_is_a_clear_error(client, monkeypatch):
@@ -92,7 +91,8 @@ async def test_cookie_rejected_after_password_change_or_tampering(client, monkey
 def test_non_ascii_cookie_is_401(monkeypatch):
     monkeypatch.setattr(settings, "admin_password", PASSWORD)
     monkeypatch.setattr(settings, "secret_key", Fernet.generate_key().decode())
-    request = Request({"type": "http", "headers": [(b"cookie", "tha_session=\u00e9x".encode())]})
+    request = Request({"type": "http", "scheme": "http", "path": "/", "server": ("localhost", 8000),
+                       "headers": [(b"cookie", "tha_session=\u00e9x".encode())]})
     with pytest.raises(ApiError) as err:
         auth.require_session(request)
     assert err.value.code == "not_authenticated"
@@ -101,7 +101,7 @@ def test_non_ascii_cookie_is_401(monkeypatch):
 async def test_every_api_route_but_login_needs_a_session(client):
     checked = 0
     for route in [*public.routes, *router.routes]:
-        if not isinstance(route, APIRoute) or route.path == "/api/login":
+        if not isinstance(route, APIRoute) or route.path in ("/api/login", "/api/setup"):
             continue
         for method in route.methods:
             r = await client.request(method, route.path, json={}, headers=ORIGIN)
@@ -119,8 +119,9 @@ async def test_state_changing_requests_need_same_origin(client):
 
 
 async def test_unknown_host_is_refused(client):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://evil.example") as other:
-        assert (await other.get("/health")).status_code == 400
+    # The local port checks the Host header; a name on the network port is allowed (test_access.py).
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=HOST) as other:
+        assert (await other.get("/health", headers={"Host": "evil.example"})).status_code == 400
 
 
 async def test_security_headers_on_page_and_api_error(client):
@@ -158,16 +159,12 @@ async def test_422_names_fields_and_never_echoes_values(client):
     assert "secret-value" not in r.text
     r = await client.put("/api/settings", json={"language": None}, headers=ORIGIN)
     assert r.json() == {"error": "invalid_input", "fields": ["language"]}
-    for value in (None, "fr"):
-        r = await client.put("/api/settings", json={"speech_language": value}, headers=ORIGIN)
-        assert (r.status_code, r.json()) == (422, {"error": "invalid_input", "fields": ["speech_language"]})
 
 
-async def test_speech_language_is_saved_apart_from_the_voice_language(client):
+async def test_old_page_speech_language_is_ignored(client):
     await login(client)
-    assert (await client.get("/api/settings")).json()["speech_language"] == "auto"
     r = await client.put("/api/settings", json={"speech_language": "it"}, headers=ORIGIN)
-    assert (r.json()["speech_language"], r.json()["language"]) == ("it", "en")
+    assert r.status_code == 200 and "speech_language" not in r.json()
 
 
 async def test_empty_put_changes_nothing(client):
@@ -381,7 +378,7 @@ async def test_boards_pair_list_and_remove(client):
     r = await client.post("/api/boards", json={"code": code}, headers=ORIGIN)
     assert (r.status_code, r.json()) == (200, {"id": ids["Device-Id"]})
     [listed] = (await client.get("/api/boards")).json()
-    assert set(listed) == {"id", "created_at", "last_seen", "live"}  # no client id, no token hash
+    assert set(listed) == {"id", "created_at", "last_seen", "live", "update"}  # no client id, no token hash
     assert listed["live"] is None  # not connected
     assert (listed["id"], listed["last_seen"]) == (ids["Device-Id"], None)
 
@@ -423,35 +420,3 @@ async def test_usage_other_url_has_no_limits(client, monkeypatch):
     await db.add_usage("m", other, 1, 1, 42, 100)
     data = (await client.get("/api/usage")).json()
     assert [data[k] for k in LIMITS] == [None, None, None]
-
-
-async def test_login_cookie_secure_only_on_web_domain(client):
-    r = await login(client)
-    assert "secure" not in r.headers["set-cookie"].lower()
-
-    domain = "https://tha.example.com"
-    async with AsyncClient(transport=ASGITransport(app=app), base_url=domain) as c:
-        r = await c.post("/api/login", json={"password": PASSWORD}, headers={"Origin": domain})
-        assert r.status_code == 204
-        assert "secure" in r.headers["set-cookie"].lower()
-
-
-async def test_login_on_web_domain_with_port_and_uppercase_is_secure(client):
-    domain = "https://THA.example.com:443"
-    async with AsyncClient(transport=ASGITransport(app=app), base_url=domain) as c:
-        r = await c.post("/api/login", json={"password": PASSWORD},
-                         headers={"Host": "THA.example.com:443", "Origin": domain})
-        assert r.status_code == 204
-        assert "secure" in r.headers["set-cookie"].lower()
-
-
-async def test_post_from_other_origin_on_web_domain_is_refused():
-    domain = "https://tha.example.com"
-    async with AsyncClient(transport=ASGITransport(app=app), base_url=domain) as c:
-        r = await c.post("/api/login", json={"password": PASSWORD}, headers={"Origin": "https://evil.example"})
-    assert (r.status_code, r.json()) == (403, {"error": "bad_origin"})
-
-
-def test_allowed_hosts_include_domain_only_when_set():
-    assert "" not in main.allowed_hosts("")
-    assert "tha.example.com" in main.allowed_hosts("tha.example.com")

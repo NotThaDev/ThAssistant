@@ -1,14 +1,12 @@
 import asyncio
-import hashlib
-import os
 import re
-import urllib.request
 from pathlib import Path
 
 import numpy as np
 from kokoro_onnx import Kokoro
 
 from app.config import settings
+from app.download import fetch
 
 BASE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
 FILES = {
@@ -25,34 +23,18 @@ _MARKUP = re.compile(r"[*_#`]")
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\U0001F1E6-\U0001F1FF\u200d\ufe0f]")
 
 
-def _download(url: str, dest: Path, sha256: str) -> None:
-    # Written under a temporary name and renamed only once the hash matches: a broken download is never loaded.
-    part = dest.with_name(dest.name + ".part")
-    digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=60) as src, part.open("wb") as out:
-        for chunk in iter(lambda: src.read(1 << 20), b""):
-            digest.update(chunk)
-            out.write(chunk)
-    if digest.hexdigest() != sha256:
-        part.unlink()
-        raise RuntimeError(f"{dest.name}: SHA-256 mismatch")
-    os.replace(part, dest)
-
-
 def load():
     global _kokoro
     model_dir = Path(settings.models_dir) / "kokoro"
     for name, sha256 in FILES.items():
-        if not (model_dir / name).exists():
-            model_dir.mkdir(parents=True, exist_ok=True)
-            _download(BASE_URL + name, model_dir / name, sha256)
+        fetch(BASE_URL + name, model_dir / name, sha256)
     _kokoro = Kokoro(str(model_dir / "kokoro-v1.0.onnx"), str(model_dir / "voices-v1.0.bin"))
 
 
 def split_sentences(text: str) -> list[str]:
     sentences = [s.strip() for s in _SPLIT.split(text) if s.strip()]
     # The first piece decides how long the user waits: cut a long one at the first comma after a few words.
-    if sentences and len(sentences[0]) > 60 and (cut := _CLAUSE.match(sentences[0])):
+    if sentences and len(sentences[0]) > 30 and (cut := _CLAUSE.match(sentences[0])):
         sentences[:1] = [cut[1], cut[2]]
     return sentences
 

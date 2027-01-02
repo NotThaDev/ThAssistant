@@ -52,7 +52,7 @@ flowchart TB
 
     subgraph S["Server (Docker)"]
         direction LR
-        STT["faster-whisper<br/>speech to text"] --> LLM["LLM client<br/>+ tools"] --> TTS["Kokoro<br/>text to speech"]
+        STT["Parakeet<br/>speech to text"] --> LLM["LLM client<br/>+ tools"] --> TTS["Kokoro<br/>text to speech"]
     end
 
     LLM <--> P["LLM provider"]
@@ -61,7 +61,7 @@ flowchart TB
 ```
 
 1. The device hears the wake word and streams your voice to the server.
-2. faster-whisper turns it into text on the CPU.
+2. Parakeet turns it into text on the CPU.
 3. The model answers and can call tools. The device exposes its own over MCP: `show_face`, `go_to_sleep`, `show_dashboard`, `set_timer` and `cancel_timer`. The weather lookup runs on the server.
 4. Kokoro speaks the answer, streamed back to the device.
 
@@ -72,7 +72,7 @@ flowchart TB
 ## Tech Stack
 
 - **Server**: Python 3.13, FastAPI, WebSocket
-- **Speech to text**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper), `small` model
+- **Speech to text**: [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) through [onnx-asr](https://github.com/istupakov/onnx-asr). It recognizes by itself if you speak English or Italian
 - **Text to speech**: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), one English and one Italian voice
 - **LLM**: OpenAI-compatible client, [Groq](https://groq.com/) by default
 - **Web page**: React, TypeScript, Tailwind CSS and shadcn/ui, built with Vite
@@ -87,26 +87,27 @@ The server comes with a test client that stands in for the device, so you can tr
 
 ## Setup
 
-You need Docker with Compose, and an API key from an OpenAI-compatible provider such as [Groq](https://console.groq.com/).
+You need Docker with Compose 2.24 or later, and an API key from an OpenAI-compatible provider such as [Groq](https://console.groq.com/).
 
-1. Create the configuration:
+1. Start the server. The first start downloads the speech models, about 1 GB:
 
    ```bash
    cd server
-   cp .env.example .env
-   ```
-
-2. Fill in `.env`. The comments in the file explain each variable.
-3. Start the server. The first start downloads the speech models, about 2 GB:
-
-   ```bash
    docker compose up -d --build
    ```
 
+2. On the same computer, open <http://localhost:8000> and choose the password of the web page.
+3. In **Settings**, choose the provider and the model, and enter the API key.
 4. Check that it is ready. The answer should be `{"db":"ok","llm":"ok"}`:
 
    ```bash
    curl localhost:8000/health
+   ```
+
+   If you used Tha before Parakeet, the old Whisper model still takes up to 2 GB. To delete it:
+
+   ```bash
+   docker compose run --rm --no-deps server rm -rf /models/whisper
    ```
 
 5. Ask something. Put a recording named `question.wav` in the `server` folder, then:
@@ -121,63 +122,75 @@ To understand what happens in between, read [How the voice server works](docs/vo
 
 ### Web page
 
-Set `ADMIN_PASSWORD` in `.env`, run `docker compose up -d` again and open <http://localhost:8000>. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. The page is reachable only from the computer that runs the server, unless you turn on [HTTPS](#open-the-page-from-other-devices).
+<http://localhost:8000>, with the password chosen at the first start. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. Who else can open it is set in Settings: see [Who can open the web page](#who-can-open-the-web-page).
 
 The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Ports](docs/voice-server.md#ports).
 
-### Open the page from other devices
+### Who can open the web page
 
-Optional. The page can open from phones and computers on your home network, over HTTPS. Everything is set in `server/.env`. Choose a long `ADMIN_PASSWORD` first: every device at home can then reach the login. Do not open ports on your router for this.
+| In Settings | Address | Who can open it | Encrypted |
+|---|---|---|---|
+| Always | `http://localhost:8000` | Only the computer that runs the server | Not needed: it never leaves the computer |
+| **Local**, the default, with **Visible on the home network** on | `http://<address of the computer>:8080` | Every device on the home network, with the password | **No** |
+| **Local**, with the switch off | none | Nobody else | — |
+| **Cloudflare** | `https://<your domain>` | Every device on the home network, with the password | **Yes** |
 
-**With a domain on Cloudflare**, there is nothing to install on the devices:
+**In HTTP, the password and the conversations can be read by whoever controls the network. On a network you do not trust, choose "Only this computer" or Cloudflare.**
 
-1. In Cloudflare, create an API token limited to that domain, with the permissions `Zone.Zone: Read` and `Zone.DNS: Edit`. Keep it safe: it can change every DNS record of the domain.
-2. Add an `A` record for a subdomain, with the address of the server on your home network and the proxy off (**DNS only**). The name and this address are public, so choose a name that says nothing private.
-3. In your router, reserve that address for the server, so it does not change.
-4. Fill in `.env`:
+**Local.** In **Settings**, section **Who can open this page**, turn on **Visible on the home network**. The first start asks this, and the switch is on by default. An installation updated from an older version stays closed until you choose.
 
-   ```bash
-   COMPOSE_PROFILES=https
-   WEB_DOMAIN=tha.example.com
-   WEB_CERT=cloudflare
-   CLOUDFLARE_API_TOKEN=your-token
-   ```
+**Cloudflare**, with a domain managed by Cloudflare:
 
-5. Run `docker compose up -d --build` and open `https://tha.example.com`. The first certificate can take a few minutes.
+1. Create an API token limited to your domain, with **Zone: Read** and **DNS: Edit**. Whoever has it can change every DNS record of that domain.
+2. Add an `A` record with the address of the server on your home network, and the proxy off (**DNS only**). The name and the address become public: choose a name that says nothing private.
+3. Reserve the address of the server in your router, so the record stays right.
+4. In **Settings**, on <http://localhost:8000>, type the domain and the token. It can take a few minutes. By turning it on you accept the [terms of Let's Encrypt](https://letsencrypt.org/repository/).
 
-**Without a domain**, you install a certificate once on each device:
+The board keeps its unencrypted connection until you give it the domain too: see [Encrypted connection](docs/firmware.md#encrypted-connection).
 
-1. Choose a name that your devices can find, such as the server computer's own name followed by `.local`. On a Mac, `scutil --get LocalHostName` prints it.
-2. Fill in `.env`:
+**Your own proxy.** Put it in front of port 8080, keep the original `Host` header, and set `X-Forwarded-Proto` to `https`. The page must be visible on the network.
 
-   ```bash
-   COMPOSE_PROFILES=https
-   WEB_DOMAIN=my-computer.local
-   WEB_CERT=local
-   ```
+**Never forward ports 8000, 8001, 8080 or 443 in the router.** Tha is not made to be on the internet.
 
-3. Run `docker compose up -d --build`, then copy the certificate out:
+**`ADMIN_PASSWORD` in `.env` must have at least 8 characters,** or the page stays closed to the network. On `localhost` it still works.
 
-   ```bash
-   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
-   ```
+**Computer without a screen:** the first password is chosen only at <http://localhost:8000>. From another computer, run `ssh -L 8000:localhost:8000 <server>`, then open <http://localhost:8000>.
 
-4. Install `root.crt` on each device as a trusted root certificate, then open `https://my-computer.local`. On iPhone and iPad, also turn it on in **Settings → General → About → Certificate Trust Settings**. Share only this file, never `root.key`.
+#### If something goes wrong
 
-| Problem | Try |
+| Problem | What to do |
 |---|---|
-| The browser cannot connect | `docker compose logs caddy` gives the reason, for example a wrong token |
-| The name is not found, only at home | Your router may block public names that point to private addresses: allow the domain in its settings |
-| The browser shows a warning | With `local`, the certificate is not installed or not trusted on that device |
-| A device with an open session is lost | Change `ADMIN_PASSWORD` and run `docker compose up -d`: every session ends |
+| Port 8080 or 443 already in use | The server does not start, `localhost` included. Set `NETWORK_PORT` or `HTTPS_PORT` in `.env`. This applies also if you never use HTTPS, and after an update |
+| The name does not open at home | Some routers block public names that point to a private address: allow the domain in the router |
+| Certificate not obtained | Run `docker compose logs server` |
+| Docker Engine older than 28 on Linux | Update Docker. Older versions can let a device on the same network reach ports meant only for this computer |
 
-The board can use the same domain, so that its voice and its token are encrypted too: see [Encrypted connection](docs/firmware.md#encrypted-connection).
+### Settings in a file
 
-`http://localhost:8000` keeps working on the server computer.
+Everything works without a configuration file. The first start generates the password of the database and the key that encrypts the API key, and keeps them in the Docker volume `secrets`: include it in your backups. To set the values yourself, copy the example **before the first start**. A value in `.env` wins, and nothing is generated for it:
+
+```bash
+cp .env.example .env
+```
+
+- **Forgotten password:** set `ADMIN_PASSWORD` in `.env` and run `docker compose up -d`. Or delete the saved one, and the page asks for a new one:
+
+  ```bash
+  docker compose exec db psql -U tha -d tha -c "DELETE FROM settings WHERE key = 'admin_password_hash'"
+  docker compose restart server
+  ```
+
+- **Read the database:** `docker compose exec db psql -U tha -d tha` needs no password.
 
 ### Develop without rebuilding the image
 
-This runs the server and the web page directly on the computer, and only the database in Docker. You need [process-compose](https://f1bonacc1.github.io/process-compose/installation/), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node. In the `server` folder, with the same `.env`:
+This runs the server and the web page directly on the computer, and only the database in Docker. You need [process-compose](https://f1bonacc1.github.io/process-compose/installation/), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node. It needs a `.env` with `POSTGRES_PASSWORD` and `SECRET_KEY`. If the first start generated them, print them and copy them there:
+
+```bash
+docker compose run --rm --no-deps server sh -c 'for f in postgres_password secret_key; do echo "$f: $(cat /secrets/$f)"; done'
+```
+
+Then, in the `server` folder:
 
 ```bash
 process-compose up
@@ -196,7 +209,9 @@ cd firmware
 ./install.sh
 ```
 
-Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The wake word is "Thavis", said like "Davis".
+Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The web page can install it too, with no script: [Install from the browser](docs/firmware.md#install-from-the-browser). The wake word is "Thavis", said like "Davis".
+
+Later updates need no cable. The page installs the latest release, or builds and installs the code of this repository: [Update over Wi-Fi](docs/firmware.md#update-over-wi-fi).
 
 ## Roadmap
 
@@ -210,4 +225,8 @@ What each step must deliver, and what is still open: [docs/roadmap.md](docs/road
 
 ## Credits
 
-The firmware builds on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32), an open source (MIT) voice assistant for ESP32 boards. Weather data comes from [Open-Meteo](https://open-meteo.com/).
+The firmware builds on [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32), an open source (MIT) voice assistant for ESP32 boards. Weather data comes from [Open-Meteo](https://open-meteo.com/). Speech to text uses [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [converted to ONNX](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) by istupakov.
+
+## License
+
+[MIT](LICENSE). The libraries inside the firmware keep their own licenses.

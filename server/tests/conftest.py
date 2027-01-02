@@ -1,16 +1,24 @@
-import os
-
-# Read when app is imported: the tests must not use the domain in the user's .env.
-os.environ["WEB_DOMAIN"] = "tha.example.com"
-
 import secrets
+from collections import deque
 
 import psycopg
+import pytest
 import pytest_asyncio
 from cryptography.fernet import Fernet
 
-from app import db
+from app import access, auth, db
 from app.config import settings
+
+
+@pytest.fixture(autouse=True)
+def access_reset(monkeypatch, tmp_path):
+    # Every test starts with this computer only, the network closed and no certificate.
+    monkeypatch.setattr(settings, "access_mode", "local")
+    monkeypatch.setattr(settings, "network", None)
+    monkeypatch.setattr(settings, "access_domain", "")
+    monkeypatch.setattr(settings, "certs_dir", tmp_path / "certs")
+    monkeypatch.setattr(access, "state", {"state": "idle", "error": None})
+    monkeypatch.setattr(auth, "_failures", {"local": deque(), "network": deque()})
 
 
 @pytest_asyncio.fixture
@@ -27,6 +35,9 @@ async def test_db(monkeypatch):
     monkeypatch.setattr(settings, "llm_base_url", "https://env.example/v1")
     monkeypatch.setattr(settings, "llm_api_key", "env-key")
     monkeypatch.setattr(settings, "llm_model", "env-model")
+    monkeypatch.setattr(settings, "weather_city", "Roma")  # the tests expect it, whatever .env says
+    monkeypatch.setattr(settings, "admin_password", "")  # a developer's values never matter
+    monkeypatch.setattr(settings, "password_hash", "")
 
     await db.init_db()
     yield schema

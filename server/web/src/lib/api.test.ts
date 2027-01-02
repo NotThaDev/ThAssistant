@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiFailure, api, errorText, onSessionExpired } from './api.ts';
-import { signIn, signOut } from './auth.ts';
+import { choosePassword, setupNeeded, signIn, signOut } from './auth.ts';
 import { getStatus } from './status.ts';
 import { getBoards, pairBoard, removeBoard, sendCommand, sendMessage } from './boards.ts';
 import { getSettings, saveSettings, testConnection, listModels, searchCities } from './settings.ts';
@@ -20,6 +20,8 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
 const cases: [string, () => Promise<unknown>, string, string][] = [
   ['/login', () => signIn('pw'), 'POST', '/api/login'],
   ['/logout', () => signOut(), 'POST', '/api/logout'],
+  ['/setup', () => setupNeeded(), 'GET', '/api/setup'],
+  ['/setup (choose)', () => choosePassword('pw'), 'POST', '/api/setup'],
   ['/status', () => getStatus(), 'GET', '/api/status'],
   ['/boards', () => getBoards(), 'GET', '/api/boards'],
   ['/boards (pair)', () => pairBoard('123456'), 'POST', '/api/boards'],

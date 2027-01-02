@@ -1,0 +1,31 @@
+name: Firmware
+
+# A tag firmware-v<version> builds the firmware and attaches it to a GitHub release.
+on:
+  push:
+    tags: ["firmware-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag
+        run: |
+          test "$GITHUB_REF_NAME" = "firmware-v$(cat firmware/VERSION)" || { echo "::error::the tag does not match firmware/VERSION"; exit 1; }
+      # The ESP-IDF image is 13 GB: the tools that come with the runner leave too little space.
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+      - name: Build
+        run: firmware/install.sh --release
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Firmware $(cat firmware/VERSION)"
+          --notes "Install it from the web page of Tha."
+          firmware/.build/release/*

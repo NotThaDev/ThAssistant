@@ -119,6 +119,11 @@ def release(device_id: str, ticket: object) -> None:
         live.waiter = None
 
 
+def report_of(device_id: str) -> dict | None:
+    live = _devices.get(device_id)
+    return None if live is None else live.report
+
+
 def last(device_id: str) -> dict | None:
     live = _devices.get(device_id)
     if live is None or live.report is None or online(device_id):

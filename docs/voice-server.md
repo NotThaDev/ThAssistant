@@ -16,7 +16,7 @@ sequenceDiagram
     D->>S: listen start, then audio every 60 ms
     Note over S: 0.8 s of silence: the question is over
     S->>D: emotion "thinking"
-    Note over S: Whisper: audio to text
+    Note over S: Parakeet: audio to text
     S->>L: question, recent messages, tools
     L-->>S: call get_weather
     S->>D: show_dashboard("meteo", data)
@@ -27,9 +27,9 @@ sequenceDiagram
 ```
 
 1. **Listening.** Audio arrives as Opus packets. A voice detector (Silero) notices when the user starts and stops speaking. The limit is 30 seconds per question. After 10 seconds without a question, counted from the end of the answer, the server closes the conversation, and the board waits for the wake word again. A noise without words does not restart the 10 seconds.
-2. **Speech to text.** Whisper gets only the parts with speech, because on silence it invents sentences. It understands English and Italian. **Settings → Language you speak** chooses one of them, or "Automatic", which guesses it for each sentence. This is separate from the language Tha answers in. In Italian, Whisper also gets a short list of usual commands as a hint.
+2. **Speech to text.** Parakeet gets only the parts with speech, and writes down what was said. It recognizes the language by itself, separately from the language Tha answers in, and cannot be told which one to expect.
 3. **Thinking.** Simple commands are answered without the model. Weather: any question about the weather, in Italian or English (e.g. "che tempo fa", "meteo", "piove", "will it rain", "quanti gradi ci sono"), for one day up to 14 days from now ("domani", "venerdì", "il 30", "on the 30th"), in any city (the city after "a", "in", "per", "for"; without one, the saved city). Time and sleep ("go to sleep", "vai a dormire", "buonanotte") match inside a sentence of up to 6 extra words, so "senti, che ore sono?" works, but "go to sleep and wake me at seven" goes to the model. Timers are set and cancelled when the whole sentence is about that, with a length in digits or words ("metti un timer di un'ora e mezza", "set a 5 minute timer", "ferma il timer"). Volume and brightness are set to a value ("volume al 50", "maximum brightness") or moved by 10 points ("alza il volume", "turn down the brightness"), with the whole sentence; moving down stops at 10, so Tha can still be heard and seen. Faces ("make a happy face" / "fai la faccia felice": happy, sad, surprised, angry, neutral) must be the whole sentence. An optional "thavis", "jarvis" or "tha" can come first. If the sentence is not a command and starts with one word and a stop, the rest is tried alone: it is often the wake word misheard ("Degis. Luminosità all'80%"). A dashboard asked for by name ("meteo dashboard", "mostra l'orologio", "show me the timer") or closed ("chiudi il meteo", "close the dashboard") must be the whole sentence too. Anything else goes to the model: it receives the question, up to 6 recent messages and the list of tools. It can call tools, then answers. At most three requests per question, 10 seconds each, no retries.
-4. **Speaking.** The answer is spoken one sentence at a time, so the first words play while the rest is being prepared. Packets are sent in real time, because the board can queue only 20.
+4. **Speaking.** The answer is spoken one sentence at a time, so the first words play while the rest is being prepared. A first sentence of more than 30 characters is cut at a comma, so that the voice starts sooner. Packets are sent in real time, because the board can queue only 20.
 
 If the user interrupts, the board sends `abort`: the server drops the answer and always replies `tts stop`, otherwise the board would stay in the speaking state.
 
@@ -37,13 +37,15 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 
 | File in `server/app/` | Job |
 |---|---|
-| `serve.py` | Opens the two ports and sends each request to the right application |
+| `serve.py` | Opens the ports (8000, 8001, 8080, 443) and sends each request to the right application, by port |
+| `access.py` | Who can open the web page: checks the Cloudflare token, gets and renews the certificate with lego, keeps the state |
 | `main.py` | Port 8000: web page, `/health`, WebSocket for the test client |
 | `boards.py` | Port 8001: pairing, tokens and the WebSocket for boards |
 | `session.py` | One connected board: the flow above, interruptions, errors |
 | `live.py` | What the boards reported and the commands waiting for them, in memory |
 | `audio.py` | Opus, resampling, end of the question |
-| `stt.py`, `tts.py` | Whisper and Kokoro |
+| `stt.py`, `tts.py` | Parakeet and Kokoro |
+| `download.py` | Downloads the speech models and checks their hashes |
 | `llm.py` | Requests to the model and the tool loop |
 | `mcp.py` | Asks the board for its tools and calls them |
 | `intents.py`, `durations.py` | Questions answered without the model, lengths of time in words |
@@ -89,7 +91,7 @@ The **Board** page of the web app shows the state of a paired board, changes its
 
 The WebSocket is open only during a conversation, so the page reaches the board in another way:
 
-1. The board sends its data with `POST /xiaozhi/status` on port 8001, with its token.
+1. The board sends its data with `POST /xiaozhi/status` on port 8001 (443 with an encrypted connection), with its token.
 2. The server keeps the request waiting for up to 8 seconds, and answers as soon as the page has a command: `{"llm": "ok", "commands": {"volume": 30}}`.
 3. The board applies the commands and asks again.
 
@@ -111,6 +113,8 @@ The **Status** page updates by itself, and a badge says whether it is live. It s
 1. The page opens `GET /api/status/stream` and keeps it open. The server writes the whole state in it every second, as Server-Sent Events. A page in a hidden tab closes it.
 2. While at least one page is open, the server holds the board's `POST /xiaozhi/status` for 1.5 seconds instead of 8, so the board sends new values about every 2 seconds.
 
+**Firmware updates.** The report also has `firmware` (our version) and `assets`, the SHA-256 of the fonts, images and wake word in flash: empty while the board starts, missing in a firmware that cannot update over Wi-Fi. "Update" in the page sends the command `update` with the path `/xiaozhi/firmware/<ticket>`. The ticket is random, valid once and for 10 minutes, because the download code of the board sends no token. The board sends no reports while it downloads: a report in the middle means that the download failed. How to use it: [Update over Wi-Fi](firmware.md#update-over-wi-fi).
+
 The board's report has optional fields: `charging`, `usb`, `uptime`, `reset_reason`, `heap_free`, `heap_min`, `heap_total`, `temperature`, `ssid` and `ip`. An older firmware does not send them, and the page shows `—`. A value that is not valid is ignored, because refusing the report would make the board look disconnected. The network name and address are not stored or logged.
 
 The board has no charging pin. `usb` says for certain that a computer is connected, but does not see a wall charger or a power bank. "Charging" is estimated from the battery readings: it can be late, and is wrong when the battery is almost full. The memory is the internal RAM, without the PSRAM.
@@ -121,22 +125,29 @@ The board has no charging pin. `usb` says for certain that a computer is connect
 |---|---|
 | `messages` | Every question, answer and tool call, by device. This is Tha's memory |
 | `boards` | Paired boards: ids, a hash of the token, last connection |
-| `settings` | Values that win over `.env`. The API key is encrypted with `SECRET_KEY` |
+| `settings` | Values that win over `.env`. The API key and the Cloudflare token are encrypted with `SECRET_KEY`. The password chosen in the web page is a scrypt hash, and `ADMIN_PASSWORD` in `.env` wins over it |
 | `llm_usage` | Tokens of each request and, if the provider reports it, requests left |
 
 Audio is never stored.
 
 ## Ports
 
-| Port | Open to | Answers to |
-|---|---|---|
-| 8000 | this computer only | the web page, `/health`, the test client |
-| 8001 | the home network | boards only; everything else is 404 |
-| 80, 443 | the home network, only with HTTPS turned on | Caddy: 443 passes `/xiaozhi/*` on to port 8001 and the rest to port 8000, 80 only redirects to it |
+| Port | Open to | Answers to | Encrypted |
+|---|---|---|---|
+| 8000 | this computer only | the web page, `/health`, the voice WebSocket of the test client (no token) | Not needed |
+| 8001 | the home network | boards only; everything else is 404 | No |
+| 8080 | the home network, only while the page is visible | the web page with the password; in Cloudflare mode it only redirects to HTTPS | No |
+| 443 | the home network, only in Cloudflare mode | the web page and the board routes | Yes |
 
-The web page and the boards have separate ports because port 8000 has no encryption, so it must not be reachable from the network, while the board must reach the server. Other devices open the page through [Caddy](../README.md#open-the-page-from-other-devices), which adds HTTPS. The WebSocket of port 8000 asks for no token, so it answers only to local names and not to the domain.
+Who can open the web page, and what each choice exposes: [README](../README.md#who-can-open-the-web-page).
 
-A board installed with an `https://` address uses 443 and checks the certificate; the others use 8001, unencrypted: see [Encrypted connection](firmware.md#encrypted-connection). The server gives the board a `wss://` address when the request came through Caddy, which it knows from `X-Forwarded-Proto`. A board on 443 keeps one connection open for its status reports, to avoid a handshake every few seconds.
+- The port decides the rules, never the `Host` header.
+- The voice WebSocket of 8000 has no token, and answers only there.
+- `/xiaozhi/*` goes to the board routes on 443, and on 8080 while the page is visible. A board with an `https://` address uses 443, checks the certificate and keeps one connection open for its status reports; the others use 8001: see [Encrypted connection](firmware.md#encrypted-connection).
+- The page has two session cookies: one for HTTP and one for HTTPS. A cookie from HTTP does not open HTTPS.
+- The certificate and its key are in the volume `certs`, readable only by the server. The token is encrypted in the database.
+- [lego](https://go-acme.github.io/lego/) gets the certificate. The server runs it again every 12 hours, and it renews the certificate only when it is due.
+- Each kind of access has its own port, because Docker opens ports when it starts and the page cannot change them.
 
 ### Pairing a board
 
@@ -180,11 +191,13 @@ Follow the logs. After each question a line shows how long each part took; the w
 docker compose logs -f server
 ```
 
-Run the tests. They use a fake model, so they cost no requests:
+Run all the tests. They use a fake model, so they cost no requests:
 
 ```bash
-docker compose run --rm -T server pytest -q -p no:cacheprovider
+docker compose build server && docker compose run --rm -T server sh tests/run.sh
 ```
+
+To run one file, use `docker compose run --rm -T server pytest -q -p no:cacheprovider tests/test_session.py`.
 
 GitHub Actions builds the image and runs the same tests on every pull request and on `main` ([ci.yml](../.github/workflows/ci.yml)), except the one that calls the real weather service.
 
@@ -197,6 +210,6 @@ cd web && npm ci && npm test && npm run build
 ## Current limits
 
 - Traffic between board and server is not encrypted: someone already on the home network could read the voice and the token.
-- Whisper (`large-v3-turbo`) can still mishear a word: in the last test, 25 of 30 Italian sentences said to the board were written down perfectly, and all 20 commands were recognized. It takes about 2 seconds for a short question and 1.7 GB of memory. Measurements: [italian-speech.md](plans/italian-speech.md).
-- With Italian chosen as the language you speak, English is written down badly, and the other way round.
+- Parakeet can mishear a word, often the last vowel ("mostre il timer"): the direct commands accept the endings seen so far. In the last test, on 30 real Italian recordings, 25 sentences were written down perfectly and all 20 commands were recognized. A short question takes about 0.2 seconds with 4 cores of a recent Mac, and the model about 1.1 GB of memory. Measurements: [answer-speed.md](plans/answer-speed.md).
+- Parakeet knows 25 languages, so it can take a short or unclear sentence for another one. It may only write Latin letters, unless nothing would be left.
 - Tha remembers recent messages, not everything ever said.

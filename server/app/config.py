@@ -1,6 +1,8 @@
 import logging
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import quote
 
 from app.providers import PRESETS, normalize_url
 
@@ -8,7 +10,6 @@ log = logging.getLogger(__name__)
 
 DEFAULT_LANGUAGE = "en"
 LANGUAGES = ("en", "it")
-SPEECH_LANGUAGES = ("auto", "it", "en")  # what the user speaks; "auto" guesses it for each sentence
 
 
 def _env(name: str, default: str) -> str:
@@ -16,19 +17,44 @@ def _env(name: str, default: str) -> str:
     return os.environ.get(name) or default
 
 
+SECRETS_DIR = Path("/secrets")  # written by setup.sh
+
+
+def _secret(name: str) -> str:
+    # A value in the environment wins, then the one saved at the first start.
+    value = os.environ.get(name)
+    if value:
+        return value
+    try:
+        return (SECRETS_DIR / name.lower()).read_text().strip()
+    except OSError:
+        return ""
+
+
+def _database_url() -> str:
+    return os.environ.get("DATABASE_URL") or f"postgresql://tha:{quote(_secret('POSTGRES_PASSWORD'), safe='')}@db:5432/tha"
+
+
 class Settings:
     def __init__(self) -> None:
         self.llm_base_url = _env("LLM_BASE_URL", "https://api.groq.com/openai/v1")
         self.llm_api_key: str | None = os.environ.get("LLM_API_KEY") or None
         self.llm_model = _env("LLM_MODEL", "openai/gpt-oss-120b")
-        self.secret_key = os.environ.get("SECRET_KEY", "")
+        self.secret_key = _secret("SECRET_KEY")
         self.admin_password = os.environ.get("ADMIN_PASSWORD", "")
-        self.web_domain = os.environ.get("WEB_DOMAIN", "").lower()
-        self.database_url = _env("DATABASE_URL", "postgresql://tha:tha@localhost:5432/tha")
+        self.password_hash = ""  # of the password chosen in the web page, loaded by init_db
+        self.database_url = _database_url()
         self.weather_city = _env("WEATHER_CITY", "Roma")
         self.weather_lat = float(_env("WEATHER_LAT", "41.9"))
         self.weather_lon = float(_env("WEATHER_LON", "12.5"))
         self.models_dir = _env("MODELS_DIR", "/models")
+        # These three are loaded by init_db.
+        self.access_mode = "local"  # or "cloudflare"
+        self.network: bool | None = None  # None until the user chooses, and closed until then
+        self.access_domain = ""
+        self.network_port = int(_env("NETWORK_PORT", "8080"))
+        self.https_port = int(_env("HTTPS_PORT", "443"))  # as published by compose, only for the addresses shown
+        self.certs_dir = Path(_env("CERTS_DIR", "/certs"))
 
 
 settings = Settings()
@@ -93,15 +119,3 @@ async def get_language() -> str:
         log.warning("cannot read the language setting, using %s", DEFAULT_LANGUAGE)
         return DEFAULT_LANGUAGE
     return language if language in LANGUAGES else DEFAULT_LANGUAGE
-
-
-async def get_speech_language() -> str:
-    # Imported here: db.py imports settings from this module.
-    from app import db
-
-    try:
-        language = await db.get_setting("speech_language")
-    except Exception:
-        log.warning("cannot read the speech language setting, using auto")
-        return "auto"
-    return language if language in SPEECH_LANGUAGES else "auto"
