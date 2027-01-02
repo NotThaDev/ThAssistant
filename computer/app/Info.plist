@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Tha restarts and shuts down this Mac when you ask for it by voice.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Tha connects to its server on your home network.</string>
+</dict>
+</plist>

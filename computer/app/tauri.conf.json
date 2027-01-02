@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Tha",
+  "identifier": "com.thassistant.desktop",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": {
+    "active": true,
+    "icon": [".build/icons/icon.icns", ".build/icons/icon.ico", ".build/icons/icon.png"],
+    "resources": { ".build/python": "python", "../tha_computer.py": "tha_computer.py" },
+    "macOS": { "minimumSystemVersion": "14.0" }
+  }
+}

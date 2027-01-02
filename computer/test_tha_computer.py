@@ -6,6 +6,8 @@ import itertools
 import json
 import os
 import stat
+import subprocess
+import sys
 import types
 
 import pytest
@@ -122,6 +124,12 @@ def test_server_error_message(monkeypatch, folder, capsys):
     with pytest.raises(SystemExit):
         run_pair(monkeypatch, PairServer(error="no_board"), [])
     assert "Turn on the board, then try again." in capsys.readouterr().err
+
+
+def test_impossible_host_name_is_a_clear_error(capsys):
+    with pytest.raises(SystemExit):
+        t._connect("a..b")
+    assert "Could not reach the server" in capsys.readouterr().err
 
 
 def test_config_and_folder_modes(folder, monkeypatch):
@@ -326,6 +334,30 @@ def test_the_permission_is_logged_for_the_installer(monkeypatch, capsys, answer,
     monkeypatch.setattr(t, "sh", lambda *a, **k: answer)
     t.check_permission()
     assert line in capsys.readouterr().out
+
+
+# --- the Mac app ----------------------------------------------------------------
+
+def test_program_ends_when_the_app_is_gone():
+    code = "import time, tha_computer; tha_computer.exit_with_parent(); print('ready', flush=True); time.sleep(60)"
+    p = subprocess.Popen([sys.executable, "-c", code], cwd=os.path.dirname(t.__file__),
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        assert p.stdout.readline() == b"ready\n" and p.poll() is None
+        p.stdin.close()
+        assert p.wait(timeout=10) == 0
+    finally:
+        p.kill()
+
+
+def test_texts_that_the_app_looks_for():
+    here = os.path.dirname(t.__file__)
+    with open(t.__file__) as program, open(os.path.join(here, "app", "src", "status.rs")) as app:
+        program, app = program.read(), app.read()
+    for text in ("Code on the board: ", "Connected.", "Connection closed.", "Connection failed: ",
+                 "Pair the computer again.", "Permission: "):
+        assert text in program and text in app, text
+    assert "Could not reach the server" in program  # main.rs adds a hint to it
 
 
 # --- connection messages --------------------------------------------------------

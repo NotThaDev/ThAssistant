@@ -72,3 +72,18 @@ jobs:
           pip install pytest==9.2.0
           pytest -q computer
           bash -n computer/install.sh
+
+  mac-app:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test, build and check the .dmg
+        run: |
+          pipx install uv==0.14.0
+          computer/app/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Tha for Mac
+          path: computer/app/.build/Tha-*.dmg
+          retention-days: 7

@@ -4,7 +4,7 @@
 # ///
 """Tha's program for this Mac: pairs with the ThAssistant server and runs a fixed list of actions.
 
-Usage: tha_computer.py pair [server] | run
+Usage: tha_computer.py pair [server] | run [--with-parent]
 """
 
 import asyncio
@@ -25,6 +25,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -170,7 +171,7 @@ def load_running_config():
     cfg = load_config()
     if not all(isinstance(cfg.get(k), str) for k in ("id", "server", "certificate", "token")) \
             or not valid_host(cfg["server"]):
-        die("Pair the computer first: ./install.sh")
+        die("Pair the computer first.")
     return cfg
 
 
@@ -190,7 +191,7 @@ def _connect(server):
     conn = http.client.HTTPSConnection(server, PORT, context=ctx, timeout=10)
     try:
         conn.connect()
-    except OSError:
+    except (OSError, UnicodeError):  # UnicodeError: a name such as a..b
         conn.close()
         die(f"Could not reach the server on port {PORT}. Is Tha running?")
     return conn, conn.sock.getpeercert(True)
@@ -423,7 +424,7 @@ def run_action(action, msg):
 def check_permission():
     """Makes macOS ask for the permission now: a restart answers before it acts, so a refusal would come too late."""
     code, out = sh("osascript", "-e", 'tell application "System Events" to count processes', timeout=60)
-    log("Permission: ok" if code == 0 and not denied(out) else "Permission: missing")  # install.sh reads this line
+    log("Permission: ok" if code == 0 and not denied(out) else "Permission: missing")  # install.sh and the Mac app read this line
 
 
 # --- connection ---------------------------------------------------------------
@@ -463,9 +464,9 @@ async def session(ws):
 def refusal(exc):
     if isinstance(exc, ssl.SSLCertVerificationError) or \
             isinstance(exc.__cause__, ssl.SSLCertVerificationError):
-        return "The server's certificate is not the saved one. Pair the computer again: ./install.sh"
+        return "The server's certificate is not the saved one. Pair the computer again."
     if getattr(getattr(exc, "response", None), "status_code", None) in (401, 403):
-        return "The server refused the token. Pair the computer again: ./install.sh"
+        return "The server refused the token. Pair the computer again."
     return None
 
 
@@ -502,6 +503,15 @@ async def serve(cfg):
         delay = min(delay * 2, 30)
 
 
+def exit_with_parent():
+    """Ends the program when its input closes: the app that started it is gone, even if it was killed."""
+    def wait():
+        while os.read(0, 1024):
+            pass
+        os._exit(0)
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def main(argv):
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         die("Do not run this as root.")
@@ -512,12 +522,14 @@ def main(argv):
             die(HOST_MESSAGE)
         pair(server)
         return 0
-    if command == "run" and len(argv) == 2:
+    if command == "run" and argv[2:] in ([], ["--with-parent"]):
         cfg = load_running_config()
+        if argv[2:]:
+            exit_with_parent()
         check_permission()
         asyncio.run(serve(cfg))
         return 0
-    die("usage: tha_computer.py pair [server] | run")
+    die("usage: tha_computer.py pair [server] | run [--with-parent]")
 
 
 if __name__ == "__main__":

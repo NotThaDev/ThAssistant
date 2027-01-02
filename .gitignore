@@ -10,3 +10,6 @@ samples/
 node_modules/
 server/web/dist/
 firmware/.build/
+computer/app/.build/
+computer/app/gen/
+computer/app/ui/logo.svg

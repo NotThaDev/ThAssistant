@@ -145,10 +145,29 @@ export function ComputersSection() {
           </div>
         ) : (
           <div className="space-y-2">
-            <p>To add a Mac, run this on it, from the folder of the project:</p>
-            <code className="block rounded-md bg-muted px-3 py-2 text-sm break-words">./computer/install.sh &lt;server address&gt;</code>
-            <p className="text-sm text-muted-foreground">On the computer that runs the server, the address can be left out.</p>
-            <p>Then type the code shown on Tha's screen.</p>
+            <p>To add a Mac with Apple Silicon:</p>
+            <ol className="list-decimal space-y-1 pl-5">
+              <li>
+                Download the latest "Tha for Mac" from the{' '}
+                <a className="underline" href="https://github.com/NotThaDev/ThAssistant/releases" target="_blank" rel="noreferrer">
+                  releases
+                </a>{' '}
+                and drag Tha to Applications.
+              </li>
+              <li>
+                Open it. macOS blocks it the first time:{' '}
+                <a
+                  className="underline"
+                  href="https://github.com/NotThaDev/ThAssistant/blob/main/docs/computer.md#install-it-on-a-mac"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  what to do
+                </a>
+                .
+              </li>
+              <li>Type the address of the server, then the code shown on Tha's screen.</li>
+            </ol>
           </div>
         )}
         <div className="min-w-0 space-y-2">

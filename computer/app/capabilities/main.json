@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The window only hears the events of the app; its commands are in src/main.rs",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen"]
+}

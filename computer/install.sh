@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs Tha's computer program on this Mac: pairs it, copies it, starts it at login.
 # Usage: ./install.sh [server address]     or     ./install.sh --uninstall
+# For developers: everybody else uses the app, see docs/computer.md.
 set -euo pipefail
 
 LABEL=com.thassistant.computer
@@ -28,6 +29,11 @@ esac
 if [[ $MODE == install ]] && ! [[ $SERVER =~ ^[A-Za-z0-9.-]+$ ]]; then
   die "the server address can contain only letters, digits, dots and dashes: $SERVER"
 fi
+
+# Two programs with the same pairing would disconnect each other, and --uninstall would delete the app's pairing.
+for app in "/Applications/Tha.app" "$HOME/Applications/Tha.app"; do
+  [[ ! -d $app ]] || die "Tha is installed as an app: $app. Quit it and delete it first."
+done
 
 if [[ $MODE == uninstall ]]; then
   launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
