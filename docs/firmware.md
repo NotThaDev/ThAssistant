@@ -162,7 +162,7 @@ The board asks for Wi-Fi again when it has no known network for about 60 seconds
 
 The board recognises "Ehi Thavis" by itself, with MultiNet, Espressif's engine for spoken commands, and sends no sound to the server until it hears it. MultiNet only knows English, so the phrase is written `hey davis` in `firmware/boards/tha-freenove-2.8/config.json`: say "Davis" the English way, not with an open Italian A. Next to it is the threshold, in hundredths: a lower one hears the phrase more easily, but also wakes up by mistake more often. It is 4: with 3 Tha heard the phrase every time, but also woke up when people were talking. After a change, install the firmware again. How it was chosen: [the measurement](plans/wake-word-reliability.md#second-measurement-with-the-users-voice).
 
-After "Ehi Thavis" wait for the sound before you ask: what you say in the meantime is lost.
+You can ask in the same breath: "Ehi Thavis, che ore sono?". The microphone stays on while the board opens the connection, which takes about 1 second, and the sound plays at once. The audio waits on the board, 5 seconds at most, and goes to the server right after the message that starts the listening. If the connection takes longer, the beginning is kept and the rest is cut; if it fails, all of it is thrown away. After BOOT or the web page, wait for the sound before you ask.
 
 ## How it works
 
@@ -201,6 +201,7 @@ Not tried yet:
 - An update and a reinstall over Wi-Fi, a download cut in the middle, and going back to the old firmware.
 - How often "Ehi Thavis" works from 2 metres and how often Tha wakes up by mistake in a day, with the threshold of 4. With 3 it always worked, with too many mistakes.
 - "Ehi Thavis" to stop a ringing timer or interrupt an answer.
+- A question in the same breath as "Ehi Thavis", also with the server off or the connection cut meanwhile. The board has no echo cancelling, so its own sound may cover the first words.
 - The key removed from the server and added again.
 - The board removed from the page and paired again.
 - The server stopped while the board starts, and Wi-Fi switched off.

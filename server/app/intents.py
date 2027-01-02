@@ -15,6 +15,11 @@ _SHOW_IT = r"(?:mostr[aeio](?:mi)?|apri|fammi vedere)"
 # One word before a stop is often the wake word misheard: "Degis. Luminosità all'80%", "Dei, mostrami lo stato".
 # Two when the first can be "Ehi": "Eight days. Mostrami il timer", "A. Davis. Volume al 30".
 _FIRST_WORD = re.compile(r"\s*(?:(?:ehi|ehy|hey|ei|hi|a|eight)[.,]?\s+)?[^\W\d]+[.,!?]\s+(?=\S)", re.IGNORECASE)
+# Nothing but the wake word, also misheard: the board sends the audio from the moment it hears it.
+# The forms are the ones of 40 recordings of "Ehi Thavis" made with the board.
+_HEY = r"(?:ehi|ehy|hey|ei|hi|a|eight)"
+_WAKE = rf"(?:(?:{_HEY} )?(?:thavis|tavis|davis|davies|deivis|devis|degis|jarvis|tha)|{_HEY} (?:days|dais|babies|baby|david|b|e))"
+_ONLY_WAKE = re.compile(rf"{_WAKE}(?: {_WAKE})*")
 _NOT_PUNCT = re.compile(r"[^\w\s']")
 _MAX_EXTRA_WORDS = 6
 
@@ -187,6 +192,10 @@ class Intent:
 def normalize(text: str) -> str:
     text = _NOT_PUNCT.sub(" ", text.lower().replace("’", "'"))
     return " ".join(text.split())
+
+
+def only_wake_word(text: str) -> bool:
+    return _ONLY_WAKE.fullmatch(normalize(text)) is not None
 
 
 def _find(pattern: re.Pattern, sentence: str) -> re.Match | None:

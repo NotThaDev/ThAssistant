@@ -37,7 +37,7 @@ index ccae913..e8c8ec6 100644
          bool "GenjuTech ESP32-S3 1.54-inch TFT (亘具科技)"
          depends on IDF_TARGET_ESP32S3
 diff --git a/main/application.cc b/main/application.cc
-index 634cf6f..6055585 100644
+index 634cf6f..4d40680 100644
 --- a/main/application.cc
 +++ b/main/application.cc
 @@ -6,7 +6,6 @@
@@ -48,7 +48,18 @@ index 634cf6f..6055585 100644
  #include "settings.h"
  #include "system_info.h"
  #include "text_glyph_payload.h"
-@@ -504,7 +503,6 @@ void Application::CheckAssetsVersion() {
+@@ -142,6 +141,10 @@ void Application::Initialize() {
+ 
+     // Add state change listeners
+     state_machine_.AddStateChangeListener([this](DeviceState old_state, DeviceState new_state) {
++        // Tha: an error, a disconnection or a cancel: the question that waits is thrown away.
++        if (new_state == kDeviceStateIdle) {
++            audio_service_.DiscardHeldAudio();
++        }
+         xEventGroupSetBits(event_group_, MAIN_EVENT_STATE_CHANGED);
+     });
+ 
+@@ -504,7 +507,6 @@ void Application::CheckAssetsVersion() {
  }
  
  void Application::CheckNewVersion() {
@@ -56,7 +67,7 @@ index 634cf6f..6055585 100644
      int retry_count = 0;
      int retry_delay = 10;  // Initial retry delay in seconds
  
-@@ -516,11 +514,6 @@ void Application::CheckNewVersion() {
+@@ -516,11 +518,6 @@ void Application::CheckNewVersion() {
          auto check = ota_->CheckVersion();
          if (!check) {
              retry_count++;
@@ -68,7 +79,7 @@ index 634cf6f..6055585 100644
              const auto& err = check.error();
              char error_message[160];
              int error_message_length =
-@@ -538,17 +531,19 @@ void Application::CheckNewVersion() {
+@@ -538,17 +535,19 @@ void Application::CheckNewVersion() {
                  alert_message_length >= static_cast<int>(sizeof(buffer))) {
                  snprintf(buffer, sizeof(buffer), "%s", err.Message());
              }
@@ -92,7 +103,7 @@ index 634cf6f..6055585 100644
              continue;
          }
          retry_count = 0;
-@@ -599,14 +594,7 @@ void Application::InitializeProtocol() {
+@@ -599,14 +598,7 @@ void Application::InitializeProtocol() {
  
      display->SetStatus(Lang::Strings::LOADING_PROTOCOL);
  
@@ -108,7 +119,7 @@ index 634cf6f..6055585 100644
  
      protocol_->OnConnected([this]() { DismissAlert(); });
  
-@@ -898,6 +886,17 @@ void Application::StartListening() { xEventGroupSetBits(event_group_, MAIN_EVENT
+@@ -898,6 +890,17 @@ void Application::StartListening() { xEventGroupSetBits(event_group_, MAIN_EVENT
  
  void Application::StopListening() { xEventGroupSetBits(event_group_, MAIN_EVENT_STOP_LISTENING); }
  
@@ -125,6 +136,56 @@ index 634cf6f..6055585 100644
 +
  void Application::HandleToggleChatEvent() {
      auto state = GetDeviceState();
+ 
+@@ -1169,6 +1172,12 @@ void Application::BeginWakeWordInvoke(const std::string& wake_word) {
+         return;
+     }
+ 
++    // Tha: the question can follow at once, so the microphone stays on while the connection opens.
++    // The sound comes last, because starting the voice processing clears the sounds.
++    audio_service_.HoldAudio();
++    audio_service_.EnableVoiceProcessing(true);
++    audio_service_.PlaySound(Lang::Sounds::OGG_POPUP);
++
+     if (!protocol_->IsAudioChannelOpened()) {
+         // Schedule to let the state change be processed first (UI update),
+         // then continue with OpenAudioChannel which may block for ~1 second
+@@ -1209,9 +1218,7 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
+     protocol_->SendWakeWordDetected(wake_word);
+     SetListeningMode(GetDefaultListeningMode());
+ #else
+-    // Set flag to play popup sound after state changes to listening
+-    // (PlaySound here would be cleared by ResetDecoder in EnableVoiceProcessing)
+-    play_popup_on_listening_ = true;
++    // Tha: the popup sound was already played by BeginWakeWordInvoke()
+     SetListeningMode(GetDefaultListeningMode());
+ #endif
+ }
+@@ -1252,6 +1259,12 @@ void Application::HandleStateChangedEvent() {
+             display->SetStatus(Lang::Strings::LISTENING);
+             display->SetEmotion("neutral");
+ 
++            // Tha: the microphone is already on, and the server waits for the "listen" message
++            if (audio_service_.IsAudioHeld()) {
++                StartListeningAudio();
++                break;
++            }
++
+             // Make sure the audio processor is running
+             if (play_popup_on_listening_ || !audio_service_.IsAudioProcessorRunning()) {
+                 // For auto mode, wait for the playback queue to drain before enabling
+@@ -1374,7 +1387,11 @@ void Application::StartListeningAudio() {
+ 
+     // Send the start listening command
+     protocol_->SendStartListening(listening_mode_);
+-    audio_service_.EnableVoiceProcessing(true);
++    if (audio_service_.IsAudioHeld()) {
++        audio_service_.ReleaseAudio();
++    } else {
++        audio_service_.EnableVoiceProcessing(true);
++    }
+ 
+     ConfigureWakeWordForListening();
  
 diff --git a/main/application.h b/main/application.h
 index 8f0d812..7a7f2fd 100644
@@ -156,6 +217,133 @@ index aff9540..fd925e7 100644
      auto& theme_manager = LvglThemeManager::GetInstance();
      auto light_theme = theme_manager.GetTheme("light");
      auto dark_theme = theme_manager.GetTheme("dark");
+diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
+index a3248a1..901d62c 100644
+--- a/main/audio/audio_service.cc
++++ b/main/audio/audio_service.cc
+@@ -490,15 +490,27 @@ void AudioService::OpusCodecTask() {
+                     packet->payload.resize(out.encoded_bytes);
+ 
+                     if (task.type == kAudioTaskTypeEncodeToSendQueue) {
++                        bool first_cut = false;
+                         {
+                             std::lock_guard<std::mutex> lock2(audio_queue_mutex_);
+                             /* Never let a full send queue stall encoding: stale realtime
+-                             * audio is useless to the server, so drop the oldest packet. */
+-                            if (audio_send_queue_.size() >= MAX_SEND_PACKETS_IN_QUEUE) {
+-                                audio_send_queue_.pop_front();
++                             * audio is useless to the server, so drop the oldest packet.
++                             * Tha: held audio is a question, so its beginning is kept and
++                             * push_back() refuses the new packet. */
++                            if (audio_send_queue_.full()) {
++                                if (hold_audio_) {
++                                    first_cut = !held_audio_cut_;
++                                    held_audio_cut_ = true;
++                                } else {
++                                    audio_send_queue_.pop_front();
++                                }
+                             }
+                             audio_send_queue_.push_back(std::move(packet));
+                         }
++                        if (first_cut) {
++                            ESP_LOGW(TAG, "The connection is slow: the question is cut after %d ms",
++                                     MAX_SEND_PACKETS_IN_QUEUE * OPUS_FRAME_DURATION_MS);
++                        }
+                         if (callbacks_.on_send_queue_available) {
+                             callbacks_.on_send_queue_available();
+                         }
+@@ -642,7 +654,7 @@ bool AudioService::PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> pa
+ 
+ std::unique_ptr<AudioStreamPacket> AudioService::PopPacketFromSendQueue() {
+     std::lock_guard<std::mutex> lock(audio_queue_mutex_);
+-    if (audio_send_queue_.empty()) {
++    if (hold_audio_ || audio_send_queue_.empty()) {
+         return nullptr;
+     }
+     auto packet = std::move(audio_send_queue_.front());
+@@ -651,6 +663,37 @@ std::unique_ptr<AudioStreamPacket> AudioService::PopPacketFromSendQueue() {
+     return packet;
+ }
+ 
++void AudioService::HoldAudio() {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    audio_encode_queue_.clear();
++    audio_send_queue_.clear();
++    held_audio_cut_ = false;
++    hold_audio_ = true;
++}
++
++void AudioService::ReleaseAudio() {
++    size_t packets;
++    {
++        std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++        packets = audio_send_queue_.size();
++        hold_audio_ = false;
++    }
++    ESP_LOGI(TAG, "Sending %u ms of audio that waited for the connection",
++             (unsigned)(packets * OPUS_FRAME_DURATION_MS));
++    // The events of the held packets are already spent: without a new one nobody would pop them.
++    if (callbacks_.on_send_queue_available) {
++        callbacks_.on_send_queue_available();
++    }
++}
++
++void AudioService::DiscardHeldAudio() {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    if (hold_audio_) {
++        audio_send_queue_.clear();
++        hold_audio_ = false;
++    }
++}
++
+ void AudioService::EncodeWakeWord() {
+     if (audio_engine_) {
+         audio_engine_->EncodeWakeWordData();
+@@ -738,7 +781,8 @@ void AudioService::EnableVoiceProcessing(bool enable) {
+             return;
+         }
+         ResetDecoder();
+-        audio_input_need_warmup_ = true;
++        // Tha: after the wake word the microphone is already on, and the pause would lose words.
++        audio_input_need_warmup_ = !hold_audio_;
+         {
+             std::lock_guard<std::mutex> lock(input_resampler_mutex_);
+             if (input_resampler_ != nullptr) {
+diff --git a/main/audio/audio_service.h b/main/audio/audio_service.h
+index bb05a0d..9cf8218 100644
+--- a/main/audio/audio_service.h
++++ b/main/audio/audio_service.h
+@@ -41,7 +41,8 @@
+ #define MAX_ENCODE_TASKS_IN_QUEUE 2
+ #define MAX_PLAYBACK_TASKS_IN_QUEUE 2
+ #define MAX_DECODE_PACKETS_IN_QUEUE (1200 / OPUS_FRAME_DURATION_MS)
+-#define MAX_SEND_PACKETS_IN_QUEUE (2400 / OPUS_FRAME_DURATION_MS)
++// Tha: 5 s instead of 2.4, for the question said while the connection opens
++#define MAX_SEND_PACKETS_IN_QUEUE (5000 / OPUS_FRAME_DURATION_MS)
+ #define AUDIO_TESTING_MAX_DURATION_MS 10000
+ // Sessions shorter than this are accidental (button bounce, noisy touch
+ // sensors) and are discarded instead of being replayed to the user.
+@@ -151,6 +152,11 @@ public:
+ 
+     bool PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> packet, bool wait = false);
+     std::unique_ptr<AudioStreamPacket> PopPacketFromSendQueue();
++    // Tha: from the wake word to the "listen" message the audio waits in the send queue.
++    void HoldAudio();         // empties the queues; until the release nothing can be popped
++    void ReleaseAudio();      // the waiting audio can be sent
++    void DiscardHeldAudio();  // does nothing if no audio is held
++    bool IsAudioHeld() const { return hold_audio_; }
+     void PlaySound(const std::string_view& sound);
+     bool ReadAudioData(std::vector<int16_t>& data, int sample_rate, int samples);
+     void ResetDecoder();
+@@ -215,6 +221,8 @@ private:
+ #endif
+     std::atomic<bool> service_stopped_{true};
+     std::atomic<bool> audio_input_need_warmup_{false};
++    std::atomic<bool> hold_audio_{false};  // written with audio_queue_mutex_ locked
++    bool held_audio_cut_ = false;
+ 
+     esp_timer_handle_t audio_power_timer_ = nullptr;
+     std::chrono::steady_clock::time_point last_input_time_;
 diff --git a/main/audio/wake_words/custom_wake_word.cc b/main/audio/wake_words/custom_wake_word.cc
 index 8759ef4..16bd14f 100644
 --- a/main/audio/wake_words/custom_wake_word.cc

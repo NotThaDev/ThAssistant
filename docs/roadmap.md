@@ -54,7 +54,7 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
 ### 5. Wake word
 
 - **Result:** "Ehi Thavis", with "Thavis" said like the English "Davis", wakes the board. It is fixed, not configurable. "Thavis" alone was often missed. The first idea was "Ehi Tha", probably too short to be recognised reliably (not measured).
-- **Plan:** [step-5-wake-word.md](plans/step-5-wake-word.md). It works from close up; the trial at a distance and the day of normal use are still to do. In daily use it is often missed, and the words said right after it are lost: [wake-word-reliability.md](plans/wake-word-reliability.md) is the plan to fix both.
+- **Plan:** [step-5-wake-word.md](plans/step-5-wake-word.md). It works from close up; the trial at a distance and the day of normal use are still to do. In daily use it was often missed, and the words said right after it were lost: [wake-word-reliability.md](plans/wake-word-reliability.md) is the plan to fix both. Both changes are written; the one for the words after it still needs the trial on the board.
 - **Done when:** at least 18 wake-ups out of 20 at 2 metres in a quiet room, and at most 1 false wake-up in a day of normal use.
 
 ## After the steps
