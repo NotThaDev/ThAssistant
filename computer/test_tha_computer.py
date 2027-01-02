@@ -6,6 +6,8 @@ import itertools
 import json
 import os
 import stat
+import subprocess
+import sys
 import types
 
 import pytest
@@ -326,6 +328,30 @@ def test_the_permission_is_logged_for_the_installer(monkeypatch, capsys, answer,
     monkeypatch.setattr(t, "sh", lambda *a, **k: answer)
     t.check_permission()
     assert line in capsys.readouterr().out
+
+
+# --- the Mac app ----------------------------------------------------------------
+
+def test_program_ends_when_the_app_is_gone():
+    code = "import time, tha_computer; tha_computer.exit_with_parent(); print('ready', flush=True); time.sleep(60)"
+    p = subprocess.Popen([sys.executable, "-c", code], cwd=os.path.dirname(t.__file__),
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        assert p.stdout.readline() == b"ready\n" and p.poll() is None
+        p.stdin.close()
+        assert p.wait(timeout=10) == 0
+    finally:
+        p.kill()
+
+
+def test_texts_that_the_app_looks_for():
+    here = os.path.dirname(t.__file__)
+    with open(t.__file__) as program, open(os.path.join(here, "mac", "Status.swift")) as app:
+        program, app = program.read(), app.read()
+    for text in ("Code on the board: ", "Connected.", "Connection closed.", "Connection failed: ",
+                 "Pair the computer again.", "Permission: "):
+        assert text in program and text in app, text
+    assert "Could not reach the server" in program
 
 
 # --- connection messages --------------------------------------------------------

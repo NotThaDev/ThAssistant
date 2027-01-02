@@ -6,32 +6,42 @@ Tha opens and closes apps, changes the volume, controls what is playing, and loc
 
 You need:
 
+- a Mac with Apple Silicon and macOS 14 or later. For an Intel Mac, see [For developers](#for-developers);
 - Tha's server running;
-- a board that is on, with firmware that has the pairing screen: run `firmware/install.sh` again if it is older;
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Mac;
+- a board that is on, with firmware that has the pairing screen: update it from the web page if it is older;
 - a network you trust, at least during the pairing.
 
-On the computer that runs the server, from the project folder:
+1. Download `Tha-<version>.dmg` from the latest "Tha for Mac" in the [releases](https://github.com/NotThaDev/ThAssistant/releases), open it and drag Tha to Applications.
+2. Open Tha from Applications. macOS says that it cannot verify it, because the app is free and not signed with a paid Apple account. Choose **Done**, then **System Settings → Privacy & Security → Open Anyway**.
+3. Type the address of the server: `localhost` on the Mac that runs it, otherwise its name, such as `my-mac.local`. If macOS asks about the local network, allow it.
+4. Type the 8 digits shown on Tha's screen. They are valid for 2 minutes.
+5. If macOS asks to let Tha control "System Events", allow it: restarting and shutting down need it.
 
-```bash
-./computer/install.sh
-```
+![The window that asks for the address of the server](assets/mac-app/address.png)
 
-On another Mac, add the address or the `.local` name of the server:
+From then on Tha is in the menu bar and starts at login. A smiling face means connected. The menu has the state, a new pairing, the start at login and the log, which is `~/Library/Logs/tha-computer.log` and starts again each time Tha opens.
+
+**To update it,** quit Tha, then put the new version in Applications. The pairing stays. macOS can ask for the permissions again.
+
+**To remove it,** turn off "Start at login", quit Tha, move it to the Trash, delete the folder `~/Library/Application Support/Tha`, and remove the computer in the web page, under **Settings → Computers**.
+
+### For developers
+
+`install.sh` runs the same program without the app, with [uv](https://docs.astral.sh/uv/getting-started/installation/), also on an Intel Mac. It refuses to run while the app is installed.
 
 ```bash
 ./computer/install.sh <server address>
 ```
 
-Then type the 8 digits shown on Tha's screen. They are valid for 2 minutes. If macOS asks to let the program control "System Events", choose OK: restarting and shutting down need it.
+On the computer that runs the server, the address can be left out. `./computer/install.sh --uninstall` removes it.
 
-From then on the program starts at every login. Its log is `~/Library/Logs/tha-computer.log`. Run the same command again to update it or after the server's address changes.
-
-To remove it, run this and then remove the computer in the web page, under **Settings → Computers**:
+To build the app, with Xcode and uv installed:
 
 ```bash
-./computer/install.sh --uninstall
+./computer/mac/build.sh
 ```
+
+To publish it, set the version in `computer/VERSION`, then push the tag `computer-v<version>`: CI builds the `.dmg` and attaches it to a GitHub release.
 
 ## What you can say
 
@@ -67,9 +77,10 @@ The first one paired is the default. In **Settings → Computers** you can chang
 | Problem | What to do |
 |---|---|
 | "Turn on the board, then try again." | The code is shown on a board: turn one on and wait until it is connected |
-| "Update the board's firmware first." | Run `firmware/install.sh`, see [firmware.md](firmware.md) |
-| "Could not reach the server on port 8002." | Check the address and that the server runs. In its log, look for a warning about `SECRET_KEY`. On the server's Mac, allow incoming connections in the firewall |
+| "Update the board's firmware first." | Update it from the web page, see [firmware.md](firmware.md) |
+| "Move Tha to Applications, then open it from there." | Drag it from the `.dmg` to Applications: elsewhere the start at login would not work |
+| "Could not reach the server on port 8002." | Allow Tha in System Settings, Privacy & Security, Local Network. Check the address and that the server runs. In its log, look for a warning about `SECRET_KEY`. On the server's Mac, allow incoming connections in the firewall |
 | "MacBook is not connected." | Look at the log. After a change of `SECRET_KEY`, pair again |
-| "MacBook did not give me the permission." | System Settings, Privacy & Security, Automation: allow the program to control System Events |
+| "MacBook did not give me the permission." | System Settings, Privacy & Security, Automation: allow Tha to control System Events |
 
-The design and the reasons are in the [plan](plans/computer-control.md).
+The design and the reasons are in the plans of the [commands](plans/computer-control.md) and of the [app](plans/computer-app.md).

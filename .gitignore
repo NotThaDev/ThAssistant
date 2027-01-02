@@ -10,3 +10,4 @@ samples/
 node_modules/
 server/web/dist/
 firmware/.build/
+computer/mac/.build/
