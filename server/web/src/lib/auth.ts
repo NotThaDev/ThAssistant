@@ -12,6 +12,6 @@ export async function setupNeeded(): Promise<boolean> {
   return (await api.get<{ needed: boolean }>('/setup')).needed;
 }
 
-export function choosePassword(password: string) {
-  return api.post('/setup', { password });
+export function choosePassword(password: string, network: boolean) {
+  return api.post('/setup', { password, network });
 }

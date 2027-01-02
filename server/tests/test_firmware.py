@@ -9,7 +9,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app import db, firmware, live, updates
 from app.config import settings
-from app.main import app
+from app.serve import app
 from test_live import DEVICE, HOST, device, page  # noqa: F401 (fixtures)
 from test_updates import APP, BODY, LOCAL, NEW, OLD, OLD_ASSETS, PARTS, UPDATE, add_local_build, online_board, post_update, write_bundle
 

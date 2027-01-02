@@ -37,7 +37,8 @@ If the user interrupts, the board sends `abort`: the server drops the answer and
 
 | File in `server/app/` | Job |
 |---|---|
-| `serve.py` | Opens the two ports and sends each request to the right application |
+| `serve.py` | Opens the ports (8000, 8001, 8080, 443) and sends each request to the right application, by port |
+| `access.py` | Who can open the web page: checks the Cloudflare token, gets and renews the certificate with lego, keeps the state |
 | `main.py` | Port 8000: web page, `/health`, WebSocket for the test client |
 | `boards.py` | Port 8001: pairing, tokens and the WebSocket for boards |
 | `session.py` | One connected board: the flow above, interruptions, errors |
@@ -124,19 +125,29 @@ The board has no charging pin. `usb` says for certain that a computer is connect
 |---|---|
 | `messages` | Every question, answer and tool call, by device. This is Tha's memory |
 | `boards` | Paired boards: ids, a hash of the token, last connection |
-| `settings` | Values that win over `.env`. The API key is encrypted with `SECRET_KEY`. The password chosen in the web page is a scrypt hash, and `ADMIN_PASSWORD` in `.env` wins over it |
+| `settings` | Values that win over `.env`. The API key and the Cloudflare token are encrypted with `SECRET_KEY`. The password chosen in the web page is a scrypt hash, and `ADMIN_PASSWORD` in `.env` wins over it |
 | `llm_usage` | Tokens of each request and, if the provider reports it, requests left |
 
 Audio is never stored.
 
-## Two ports
+## Ports
 
-| Port | Open to | Answers to |
-|---|---|---|
-| 8000 | this computer only | the web page, `/health`, the test client |
-| 8001 | the home network | boards only; everything else is 404 |
+| Port | Open to | Answers to | Encrypted |
+|---|---|---|---|
+| 8000 | this computer only | the web page, `/health`, the voice WebSocket of the test client (no token) | Not needed |
+| 8001 | the home network | boards only; everything else is 404 | No |
+| 8080 | the home network, only while the page is visible | the web page with the password; in Cloudflare mode it only redirects to HTTPS | No |
+| 443 | the home network, only in Cloudflare mode | the web page and the board routes | Yes |
 
-They are separate because the web page has no HTTPS yet, so it must not be reachable from the network, while the board must reach the server.
+Who can open the web page, and what each choice exposes: [README](../README.md#who-can-open-the-web-page).
+
+- The port decides the rules, never the `Host` header.
+- The voice WebSocket of 8000 has no token, and answers only there.
+- `/xiaozhi/*` goes to the board routes on 443, and on 8080 while the page is visible. The server is ready for boards over HTTPS, the firmware is not yet: boards use 8001.
+- The page has two session cookies: one for HTTP and one for HTTPS. A cookie from HTTP does not open HTTPS.
+- The certificate and its key are in the volume `certs`, readable only by the server. The token is encrypted in the database.
+- [lego](https://go-acme.github.io/lego/) gets the certificate. The server runs it again every 12 hours, and it renews the certificate only when it is due.
+- Each kind of access has its own port, because Docker opens ports when it starts and the page cannot change them.
 
 ### Pairing a board
 

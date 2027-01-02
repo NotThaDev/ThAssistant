@@ -12,9 +12,9 @@ from app import api, auth, boards, db
 from app.api import public, router
 from app.auth import ApiError
 from app.config import settings
-from app.main import app
+from app.serve import app
 
-HOST = "http://localhost"
+HOST = "http://localhost:8000"  # the local port: serve.py decides by it
 ORIGIN = {"Origin": HOST}
 PASSWORD = "correct horse"
 SECRET = "sk-live-SECRET-0123456789"
@@ -23,7 +23,6 @@ SECRET = "sk-live-SECRET-0123456789"
 @pytest.fixture
 async def client(test_db, monkeypatch):
     monkeypatch.setattr(settings, "admin_password", PASSWORD)
-    auth._failures.clear()
     async with AsyncClient(transport=ASGITransport(app=app), base_url=HOST) as c:
         yield c
 
@@ -92,7 +91,8 @@ async def test_cookie_rejected_after_password_change_or_tampering(client, monkey
 def test_non_ascii_cookie_is_401(monkeypatch):
     monkeypatch.setattr(settings, "admin_password", PASSWORD)
     monkeypatch.setattr(settings, "secret_key", Fernet.generate_key().decode())
-    request = Request({"type": "http", "headers": [(b"cookie", "tha_session=\u00e9x".encode())]})
+    request = Request({"type": "http", "scheme": "http", "path": "/", "server": ("localhost", 8000),
+                       "headers": [(b"cookie", "tha_session=\u00e9x".encode())]})
     with pytest.raises(ApiError) as err:
         auth.require_session(request)
     assert err.value.code == "not_authenticated"
@@ -119,8 +119,9 @@ async def test_state_changing_requests_need_same_origin(client):
 
 
 async def test_unknown_host_is_refused(client):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://evil.example") as other:
-        assert (await other.get("/health")).status_code == 400
+    # The local port checks the Host header; a name on the network port is allowed (test_access.py).
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=HOST) as other:
+        assert (await other.get("/health", headers={"Host": "evil.example"})).status_code == 400
 
 
 async def test_security_headers_on_page_and_api_error(client):

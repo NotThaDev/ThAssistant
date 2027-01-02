@@ -15,8 +15,8 @@ processes:
       watchfiles --filter python 'python -m app.serve' app
     environment:
       - DATABASE_URL=postgresql://tha:${POSTGRES_PASSWORD}@127.0.0.1:5432/tha
-      - MAIN_HOST=127.0.0.1
       - MODELS_DIR=${HOME}/.cache/tha
+      - CERTS_DIR=${HOME}/.cache/tha/certs
     depends_on:
       db:
         condition: process_completed_successfully

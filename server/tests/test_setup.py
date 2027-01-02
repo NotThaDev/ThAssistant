@@ -7,16 +7,15 @@ from httpx import ASGITransport, AsyncClient
 
 from app import auth, config, db
 from app.config import settings
-from app.main import app
+from app.serve import app
 
-HOST = "http://localhost"
+HOST = "http://localhost:8000"
 ORIGIN = {"Origin": HOST}
 PASSWORD = "correct horse"
 
 
 @pytest.fixture
 async def client(test_db, monkeypatch):
-    auth._failures.clear()
     async with AsyncClient(transport=ASGITransport(app=app), base_url=HOST) as c:
         yield c
 
@@ -54,9 +53,10 @@ async def test_short_password_is_refused(client):
 
 
 async def test_setup_only_from_the_local_machine(client):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://server") as other:
-        r = await other.post("/api/setup", json={"password": PASSWORD}, headers={"Origin": "http://server"})
-        assert (r.status_code, r.json()) == (403, {"error": "local_only"})
+    # The network port is closed before the password exists: nothing reaches the setup there.
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost:8080") as other:
+        r = await other.post("/api/setup", json={"password": PASSWORD}, headers={"Origin": "http://localhost:8080"})
+        assert r.status_code == 403
     assert (await client.get("/api/setup")).json() == {"needed": True}
 
 

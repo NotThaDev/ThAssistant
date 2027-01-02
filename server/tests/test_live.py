@@ -10,10 +10,10 @@ from httpx import ASGITransport, AsyncClient
 
 from app import api, auth, board_status, boards, db, live
 from app.config import settings
-from app.main import app
+from app.serve import app
 
 BASE = "http://192.168.1.10:8001"
-HOST = "http://localhost"
+HOST = "http://localhost:8000"
 DEVICE = "aa:bb:cc:dd:ee:ff"
 CLIENT = "client-1"
 PASSWORD = "correct horse"
@@ -48,7 +48,6 @@ async def device(test_db):
 @pytest_asyncio.fixture
 async def page(test_db, monkeypatch):
     monkeypatch.setattr(settings, "admin_password", PASSWORD)
-    auth._failures.clear()
     async with AsyncClient(transport=ASGITransport(app=app), base_url=HOST, headers={"Origin": HOST}) as c:
         assert (await c.post("/api/login", json={"password": PASSWORD}, headers={"Origin": HOST})).status_code == 204
         yield c

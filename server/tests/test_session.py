@@ -1,6 +1,7 @@
 """The real app over a real WebSocket, with fake VAD, STT, TTS and LLM."""
 import asyncio
 import json
+import socket
 import threading
 import time
 from datetime import datetime, timedelta
@@ -15,7 +16,8 @@ import websockets
 from app import db, live, llm, main, session, stt, tts, weather
 from app.audio import OpusEncoder
 from app.config import settings
-from app.main import app
+from app import serve
+from app.serve import app
 from app.mcp import McpClient
 from app.texts import TEXTS
 
@@ -77,13 +79,17 @@ def fakes(monkeypatch):
 
 
 @pytest_asyncio.fixture
-async def url(test_db, fakes):
+async def url(test_db, fakes, monkeypatch):
     # lifespan off: test_db already opened the pool, and no models are needed.
-    server = uvicorn.Server(uvicorn.Config(app, port=0, lifespan="off", ws="websockets", log_level="warning"))
-    task = asyncio.create_task(server.serve())
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    monkeypatch.setattr(serve, "MAIN_PORT", port)  # the local port: the WebSocket is open only there
+    server = uvicorn.Server(uvicorn.Config(app, lifespan="off", ws="websockets", log_level="warning"))
+    task = asyncio.create_task(server.serve(sockets=[sock]))
     while not server.started:
         await asyncio.sleep(0.01)
-    yield f"ws://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/xiaozhi/v1/"
+    yield f"ws://127.0.0.1:{port}/xiaozhi/v1/"
     server.should_exit = True
     await task
 

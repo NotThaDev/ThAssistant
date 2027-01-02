@@ -14,11 +14,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
-from app import board_status, boards, db, firmware, live, updates, weather
+from app import access, board_status, boards, db, firmware, live, updates, weather
 from app.auth import (
-    COOKIE, TTL, ApiError, check_login, choose_password, new_cookie_value, require_session, secret_key_ok, setup_needed,
+    TTL, ApiError, check_login, choose_password, cookie_name, new_cookie_value, over_https, require_session,
+    secret_key_ok, setup_needed,
 )
-from app.config import LANGUAGES, get_language, get_llm_config, key_for
+from app.config import LANGUAGES, get_language, get_llm_config, key_for, settings
 from app.providers import PRESETS, normalize_url, reports_daily_limit, summarize_usage
 from app.usage import board_data as usage_board_data
 
@@ -40,6 +41,15 @@ class LoginIn(BaseModel):
 
 class SetupIn(BaseModel):
     password: str = Field(min_length=8, max_length=200)
+    network: bool = True
+
+
+class AccessIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    mode: Literal["local", "cloudflare"]
+    network: bool | None = None
+    domain: str = Field("", max_length=253)
+    token: str = Field("", max_length=200)
 
 
 class LLMIn(BaseModel):
@@ -149,16 +159,18 @@ async def _settings_body() -> dict:
     }
 
 
-def _session() -> Response:
+def _session(request: Request) -> Response:
     response = Response(status_code=204)
-    response.set_cookie(COOKIE, new_cookie_value(), max_age=TTL, httponly=True, samesite="strict", path="/")
+    https = over_https(request)
+    response.set_cookie(cookie_name(request), new_cookie_value(https), max_age=TTL, httponly=True,
+                        samesite="strict", path="/", secure=https)
     return response
 
 
 @public.post("/login", status_code=204)
-async def login(body: LoginIn) -> Response:
-    await check_login(body.password)
-    return _session()
+async def login(body: LoginIn, request: Request) -> Response:
+    await check_login(body.password, "local" if request.scope.get("access") == "local" else "network")
+    return _session(request)
 
 
 @public.get("/setup")
@@ -168,18 +180,41 @@ async def setup_status() -> dict:
 
 @public.post("/setup", status_code=204)
 async def setup(body: SetupIn, request: Request) -> Response:
-    # When the page is open on the network, nobody else can choose the password first.
-    if request.url.hostname not in ("localhost", "127.0.0.1"):
+    # Only this computer chooses the password: nobody on the network can choose it first.
+    if request.scope.get("access") != "local":
         raise ApiError(403, "local_only")
     await choose_password(body.password)
-    return _session()
+    await db.save_settings({"network": "1" if body.network else "0"})
+    settings.network = body.network
+    return _session(request)
 
 
 @router.post("/logout", status_code=204)
-async def logout() -> Response:
+async def logout(request: Request) -> Response:
     response = Response(status_code=204)
-    response.delete_cookie(COOKIE, httponly=True, samesite="strict", path="/")
+    response.delete_cookie(cookie_name(request), httponly=True, samesite="strict", path="/",
+                           secure=over_https(request))
     return response
+
+
+@router.get("/access")
+async def get_access(request: Request) -> dict:
+    return await access.body(request.scope.get("access", ""))
+
+
+@router.put("/access", status_code=202)
+async def put_access(body: AccessIn, request: Request) -> dict:
+    kind = request.scope.get("access", "")
+    if body.mode == "local":
+        if body.network is None:
+            raise _invalid(["network"])
+        await access.set_local(body.network)
+    else:
+        # The token would travel unencrypted: X-Forwarded-Proto does not count, anyone can write it.
+        if kind == "network":
+            raise ApiError(403, "not_encrypted")
+        await access.set_cloudflare(body.domain, body.token)
+    return await access.body(kind)
 
 
 @router.get("/status")
@@ -231,7 +266,8 @@ async def _live_state() -> dict:
 @router.get("/status/stream", response_class=EventSourceResponse)
 async def status_stream(request: Request) -> AsyncIterable[dict]:
     with live.watch():
-        while not live.closing:
+        # The switch can be turned off while the page is open.
+        while not live.closing and access.allowed(request.scope.get("access", "")):
             try:
                 require_session(request)  # it can expire while the page stays open
             except ApiError:

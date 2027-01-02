@@ -122,9 +122,46 @@ To understand what happens in between, read [How the voice server works](docs/vo
 
 ### Web page
 
-<http://localhost:8000>, with the password chosen at the first start. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. The page is reachable only from the computer that runs the server.
+<http://localhost:8000>, with the password chosen at the first start. From there you can change language, provider, model, API key and weather city, test the connection to the provider, and see history and usage. The **Board** page shows the state of the board, changes volume and brightness, and lets you write to Tha instead of speaking. Who else can open it is set in Settings: see [Who can open the web page](#who-can-open-the-web-page).
 
-The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Two ports](docs/voice-server.md#two-ports).
+The **Boards** section in Settings pairs a board with the server. Boards use their own port, 8001, open on the home network: see [Ports](docs/voice-server.md#ports).
+
+### Who can open the web page
+
+| In Settings | Address | Who can open it | Encrypted |
+|---|---|---|---|
+| Always | `http://localhost:8000` | Only the computer that runs the server | Not needed: it never leaves the computer |
+| **Local**, the default, with **Visible on the home network** on | `http://<address of the computer>:8080` | Every device on the home network, with the password | **No** |
+| **Local**, with the switch off | none | Nobody else | — |
+| **Cloudflare** | `https://<your domain>` | Every device on the home network, with the password | **Yes** |
+
+**In HTTP, the password and the conversations can be read by whoever controls the network. On a network you do not trust, choose "Only this computer" or Cloudflare.**
+
+**Local.** In **Settings**, section **Who can open this page**, turn on **Visible on the home network**. The first start asks this, and the switch is on by default. An installation updated from an older version stays closed until you choose.
+
+**Cloudflare**, with a domain managed by Cloudflare:
+
+1. Create an API token limited to your domain, with **Zone: Read** and **DNS: Edit**. Whoever has it can change every DNS record of that domain.
+2. Add an `A` record with the address of the server on your home network, and the proxy off (**DNS only**). The name and the address become public: choose a name that says nothing private.
+3. Reserve the address of the server in your router, so the record stays right.
+4. In **Settings**, on <http://localhost:8000>, type the domain and the token. It can take a few minutes. By turning it on you accept the [terms of Let's Encrypt](https://letsencrypt.org/repository/).
+
+**Your own proxy.** Put it in front of port 8080, keep the original `Host` header, and set `X-Forwarded-Proto` to `https`. The page must be visible on the network.
+
+**Never forward ports 8000, 8001, 8080 or 443 in the router.** Tha is not made to be on the internet.
+
+**`ADMIN_PASSWORD` in `.env` must have at least 8 characters,** or the page stays closed to the network. On `localhost` it still works.
+
+**Computer without a screen:** the first password is chosen only at <http://localhost:8000>. From another computer, run `ssh -L 8000:localhost:8000 <server>`, then open <http://localhost:8000>.
+
+#### If something goes wrong
+
+| Problem | What to do |
+|---|---|
+| Port 8080 or 443 already in use | The server does not start, `localhost` included. Set `NETWORK_PORT` or `HTTPS_PORT` in `.env`. This applies also if you never use HTTPS, and after an update |
+| The name does not open at home | Some routers block public names that point to a private address: allow the domain in the router |
+| Certificate not obtained | Run `docker compose logs server` |
+| Docker Engine older than 28 on Linux | Update Docker. Older versions can let a device on the same network reach ports meant only for this computer |
 
 ### Settings in a file
 
@@ -134,7 +171,6 @@ Everything works without a configuration file. The first start generates the pas
 cp .env.example .env
 ```
 
-- **Server without a screen:** the first password can be chosen only from the server itself. From another computer, open a tunnel with `ssh -L 8000:localhost:8000 <server>`, then <http://localhost:8000>.
 - **Forgotten password:** set `ADMIN_PASSWORD` in `.env` and run `docker compose up -d`. Or delete the saved one, and the page asks for a new one:
 
   ```bash

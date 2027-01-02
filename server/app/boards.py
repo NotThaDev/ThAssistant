@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app import db, live, updates
+from app import auth, db, live, updates
 from app.config import get_language, get_llm_config
 from app.session import Session
 from app.texts import TEXTS
@@ -124,7 +124,7 @@ async def ota(request: Request) -> dict:
             "timestamp": int(time.time() * 1000),
             "timezone_offset": int(now.utcoffset().total_seconds() // 60),
         },
-        "websocket": {"url": f"ws://{request.headers['host']}/xiaozhi/v1/"},
+        "websocket": {"url": f"{'wss' if auth.over_https(request) else 'ws'}://{request.headers['host']}/xiaozhi/v1/"},
     }
     board = await db.get_board(device_id)
     if board and board["client_id"] == client_id:

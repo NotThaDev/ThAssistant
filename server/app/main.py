@@ -10,9 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app import db, stt, tts, updates
+from app import access, db, stt, tts, updates
 from app.api import public, router
 from app.auth import ApiError, origin_ok
 from app.config import get_llm_config, settings
@@ -29,7 +28,9 @@ async def lifespan(app: FastAPI):
     await updates.restore(await db.updating_ids())
     await asyncio.to_thread(stt.load)
     await asyncio.to_thread(tts.load)
+    await access.start()
     yield
+    await access.close()  # before the database: HTTPS may still use it
     await updates.stop()
     await db.close_db()
 
@@ -75,9 +76,6 @@ async def http_error(request: Request, exc: StarletteHTTPException):
     return _error(exc.status_code, code)
 
 
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "server"])
-
-
 @app.middleware("http")
 async def origin_check(request: Request, call_next):
     # Every state-changing API call must come from this site: blocks cross-site forms.
@@ -115,7 +113,8 @@ async def health() -> dict:
 @app.websocket("/xiaozhi/v1/")
 async def xiaozhi(ws: WebSocket) -> None:
     # Browsers always send Origin, the board never does: a web page must not reach localhost.
-    if "origin" in ws.headers:
+    # No token here: only this computer may open it.
+    if "origin" in ws.headers or ws.scope.get("access") != "local":
         await ws.close()
         return
     await ws.accept()
