@@ -91,7 +91,7 @@ The **Board** page of the web app shows the state of a paired board, changes its
 
 The WebSocket is open only during a conversation, so the page reaches the board in another way:
 
-1. The board sends its data with `POST /xiaozhi/status` on port 8001, with its token.
+1. The board sends its data with `POST /xiaozhi/status` on port 8001 (443 with an encrypted connection), with its token.
 2. The server keeps the request waiting for up to 8 seconds, and answers as soon as the page has a command: `{"llm": "ok", "commands": {"volume": 30}}`.
 3. The board applies the commands and asks again.
 
@@ -143,7 +143,7 @@ Who can open the web page, and what each choice exposes: [README](../README.md#w
 
 - The port decides the rules, never the `Host` header.
 - The voice WebSocket of 8000 has no token, and answers only there.
-- `/xiaozhi/*` goes to the board routes on 443, and on 8080 while the page is visible. The server is ready for boards over HTTPS, the firmware is not yet: boards use 8001.
+- `/xiaozhi/*` goes to the board routes on 443, and on 8080 while the page is visible. A board with an `https://` address uses 443, checks the certificate and keeps one connection open for its status reports; the others use 8001: see [Encrypted connection](firmware.md#encrypted-connection).
 - The page has two session cookies: one for HTTP and one for HTTPS. A cookie from HTTP does not open HTTPS.
 - The certificate and its key are in the volume `certs`, readable only by the server. The token is encrypted in the database.
 - [lego](https://go-acme.github.io/lego/) gets the certificate. The server runs it again every 12 hours, and it renews the certificate only when it is due.

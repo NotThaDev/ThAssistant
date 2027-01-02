@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the ThAssistant firmware (xiaozhi-esp32 + our patch and board) and flashes it over USB.
-# Usage: ./install.sh [--build-only] [http://<computer-address>:8001/xiaozhi/ota/]
+# Usage: ./install.sh [--build-only] [http://<computer-address>:8001/xiaozhi/ota/ | https://<domain>/xiaozhi/ota/]
 #        ./install.sh --local     builds this folder for the web page, flashes nothing: the builder service runs it
 #        ./install.sh --release   the same, for the published firmware: CI runs it
 set -euo pipefail
@@ -32,8 +32,8 @@ for arg in "$@"; do
 done
 
 # The URL goes into sdkconfig as CONFIG_OTA_URL="...", so quotes and spaces would break it.
-if [[ -n $URL ]] && [[ $URL != http://* || $URL == *[[:space:]\"\']* ]]; then
-  die "the server address must start with http:// and contain no quotes or spaces: $URL"
+if [[ -n $URL ]] && [[ ( $URL != http://* && $URL != https://* ) || $URL == *[[:space:]\"\']* ]]; then
+  die "the server address must start with http:// or https:// and contain no quotes or spaces: $URL"
 fi
 
 default_ip() {

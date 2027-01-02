@@ -103,6 +103,9 @@ Done. What each view does: [Dashboards and timer](firmware.md#dashboards-and-tim
   - **Plan:** [easy-install.md](plans/easy-install.md).
   - **Already known:** the license of the repository is MIT. The first firmware is published only after an update has worked on a real board.
   - **Done when:** a board erased completely becomes a paired Tha by following only the README, and a later update needs no cable.
+- **Encryption for the board.** In progress. Plan: [https-board.md](plans/https-board.md). How to turn it on: [Encrypted connection](firmware.md#encrypted-connection).
+  - **Left:** the trial on the real board, with the memory and the audio measured again.
+  - **Done when:** the board connects only over an encrypted connection, and the audio has no gaps.
 - **User registration.** Today there is one user, with one password. Do it after HTTPS.
   - **To decide first:** who can register (anyone on the network, or only with an invitation), whether settings, history and API key are shared or separate for each user, which user a board belongs to, and how to recover a password.
   - **Already known:** it needs a users table with hashed passwords, and the sign-in limit, now shared by everyone, must count each user separately.

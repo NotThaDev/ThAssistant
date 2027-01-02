@@ -12,6 +12,7 @@
 #include "application.h"
 #include "button.h"
 #include "config.h"
+#include "http.h"
 #include "mcp_server.h"
 #include "adc_battery_monitor.h"
 #include "settings.h"
@@ -24,6 +25,7 @@
 #include <cmath>
 #include <cstring>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -259,25 +261,27 @@ private:
     }
 
     // One POST /xiaozhi/status with the report. Any failure (no answer, non-200, bad body) is kUnreachable.
-    static ThaDisplay::ServerState CheckServer(const std::string& url, std::string token,
+    static ThaDisplay::ServerState CheckServer(Http& http, const std::string& url, std::string token,
                                                ThaDisplay* display, const std::string& assets,
                                                ServerCommands& commands) {
         if (token.find(' ') == std::string::npos) token = "Bearer " + token;
-        auto http = Board::GetInstance().GetNetwork()->CreateHttp(0);
+        // A new encrypted connection for each report would cost a full handshake.
+        const bool keep_alive = url.rfind("https://", 0) == 0;
+        http.SetKeepAlive(keep_alive);
         // The server holds the request up to 8 seconds before it answers.
-        http->SetTimeout(15000);
-        http->SetHeader("Authorization", token);
-        http->SetHeader("Device-Id", SystemInfo::GetMacAddress());
-        http->SetHeader("Content-Type", "application/json");
-        http->SetContent(BuildReport(display, assets));
-        if (!http->Open("POST", url)) return ThaDisplay::ServerState::kUnreachable;
-        auto status = http->GetStatusCode();
+        http.SetTimeout(15000);
+        http.SetHeader("Authorization", token);
+        http.SetHeader("Device-Id", SystemInfo::GetMacAddress());
+        http.SetHeader("Content-Type", "application/json");
+        http.SetContent(BuildReport(display, assets));
+        if (!http.Open("POST", url)) return ThaDisplay::ServerState::kUnreachable;
+        auto status = http.GetStatusCode();
         if (!status || *status != 200) {
-            http->Close();
+            http.Close();
             return ThaDisplay::ServerState::kUnreachable;
         }
-        std::string body = http->ReadAll();
-        http->Close();
+        std::string body = http.ReadAll();
+        if (!keep_alive) http.Close();
 
         ThaDisplay::ServerState result = ThaDisplay::ServerState::kUnreachable;
         cJSON* root = cJSON_Parse(body.c_str());
@@ -286,6 +290,7 @@ private:
             if (strcmp(llm->valuestring, "ok") == 0) result = ThaDisplay::ServerState::kOk;
             else if (strcmp(llm->valuestring, "missing_key") == 0) result = ThaDisplay::ServerState::kMissingKey;
         }
+        if (result == ThaDisplay::ServerState::kUnreachable) http.Close();
         // Only a valid answer can carry commands.
         cJSON* cmds = result != ThaDisplay::ServerState::kUnreachable ? cJSON_GetObjectItem(root, "commands") : nullptr;
         if (cJSON_IsObject(cmds)) {
@@ -323,6 +328,9 @@ private:
         int delay_ms = 5000;
         bool pending_verify = IsPendingVerify();
         std::string assets;  // hashed once: they change only with a restart
+        std::unique_ptr<Http> http;
+        // The address in use, wherever it comes from: the Wi-Fi setup page, the firmware or the last update.
+        const bool encrypted = Ota().GetCheckVersionUrl().rfind("https://", 0) == 0;
 
         while (true) {
             vTaskDelay(pdMS_TO_TICKS(delay_ms));
@@ -346,13 +354,17 @@ private:
             std::string token = settings.GetString("token");
             // Not paired yet.
             if (ws_url.empty() || token.empty()) continue;
+            // After a change to an https address, the saved one is still ws:// until the server answers: never send the token there.
+            if (encrypted && ws_url.rfind("wss://", 0) != 0) continue;
 
             const std::string base = HttpBaseFromWs(ws_url);
             if (base.empty()) continue;
             if (assets.empty() && state == kDeviceStateIdle) assets = HashAssets();
 
+            // Over HTTPS the same client, so the connection stays open; otherwise a new one each time.
+            if (!http || !encrypted) http = Board::GetInstance().GetNetwork()->CreateHttp(0);
             ServerCommands commands;
-            auto result = CheckServer(base + "/xiaozhi/status", token, display, assets, commands);
+            auto result = CheckServer(*http, base + "/xiaozhi/status", token, display, assets, commands);
             // The request can last several seconds: read the state again.
             state = app.GetDeviceState();
 
@@ -374,6 +386,7 @@ private:
                     stack_logged = true;
                 }
                 if ((!commands.update_app.empty() || !commands.update_assets.empty()) && state == kDeviceStateIdle) {
+                    http.reset();  // the download needs the memory of a second encrypted connection
                     self->Update(base, commands);
                     continue;
                 }

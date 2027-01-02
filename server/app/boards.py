@@ -9,7 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
@@ -191,7 +191,7 @@ async def restore(device_id: str) -> None:
 
 
 @device_app.post("/xiaozhi/status")
-async def status_report(request: Request, body: StatusIn) -> dict:
+async def status_report(request: Request, response: Response, body: StatusIn) -> dict:
     device_id = request.headers.get("device-id", "")
     if not await verify(device_id, request.headers.get("authorization")):
         raise HTTPException(401, "unauthorized")
@@ -199,6 +199,8 @@ async def status_report(request: Request, body: StatusIn) -> dict:
     await restore(device_id)
     if state := live.state_to_save(device_id):  # up to the previous report, which is intended
         await db.save_state(device_id, state)
+    if auth.over_https(request):  # the board reuses its connection, and the handshake, only if the answer says so
+        response.headers["Connection"] = "keep-alive"
     report = body.model_dump()
     await updates.on_report(device_id, report)  # before the wait: a command it queues leaves with this answer
     ticket = await live.wait(device_id, report)

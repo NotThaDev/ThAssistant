@@ -491,3 +491,12 @@ async def test_last_is_none_while_online():
     live.take(DEVICE, await live.wait(DEVICE, REPORT))
     assert live.online(DEVICE)
     assert live.last(DEVICE) is None
+
+
+async def test_status_keeps_the_connection_open_only_over_https(device):
+    token = await pair(device)
+    headers = {"Device-Id": DEVICE, "Authorization": f"Bearer {token}"}
+    plain = await device.post("/xiaozhi/status", json=REPORT, headers=headers)
+    https = await device.post("/xiaozhi/status", json=REPORT, headers={**headers, "X-Forwarded-Proto": "https"})
+    assert plain.status_code == https.status_code == 200
+    assert "connection" not in plain.headers and https.headers["connection"] == "keep-alive"

@@ -146,6 +146,8 @@ The **Boards** section in Settings pairs a board with the server. Boards use the
 3. Reserve the address of the server in your router, so the record stays right.
 4. In **Settings**, on <http://localhost:8000>, type the domain and the token. It can take a few minutes. By turning it on you accept the [terms of Let's Encrypt](https://letsencrypt.org/repository/).
 
+The board keeps its unencrypted connection until you give it the domain too: see [Encrypted connection](docs/firmware.md#encrypted-connection).
+
 **Your own proxy.** Put it in front of port 8080, keep the original `Host` header, and set `X-Forwarded-Proto` to `https`. The page must be visible on the network.
 
 **Never forward ports 8000, 8001, 8080 or 443 in the router.** Tha is not made to be on the internet.

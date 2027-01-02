@@ -34,7 +34,7 @@ For a new board, with no ESP-IDF and no terminal. It was tried only with a fake 
 1. On a computer, open the web page in **Chrome or Edge**, on `localhost` or over HTTPS: browsers allow USB only there.
 2. Connect the board by USB, open **Settings**, then **Boards**, press the button of one of the [two sources](#two-sources) and choose the board in the list of the browser. Writing takes about two minutes.
 3. On your phone, join the Wi-Fi network whose name is on the screen of the board, and open the address shown there.
-4. Open **Advanced**, enter the server's address as **Custom OTA URL** and save: `http://<address of the server>:8001/xiaozhi/ota/`. Do this before choosing the Wi-Fi, or the board opens its network again to ask for it.
+4. Open **Advanced**, enter the server's address as **Custom OTA URL** and save: `http://<address of the server>:8001/xiaozhi/ota/`, or the `https://` one for an [encrypted connection](#encrypted-connection). Do this before choosing the Wi-Fi, or the board opens its network again to ask for it.
 5. Choose your Wi-Fi, then enter the pairing code of the board in **Settings**, **Boards**.
 
 A second install keeps Wi-Fi and pairing. It does not keep an address that `install.sh` compiled into the old firmware: the board asks for it. The page refuses a board that is not an ESP32-S3 with 16 MB, before writing anything.
@@ -60,8 +60,26 @@ The script puts this computer's address in the firmware, builds it in the offici
 | `./install.sh --local` | Builds for the web page, as the builder does |
 | `./install.sh http://<computer-address>:8001/xiaozhi/ota/` | Uses this address instead of the detected one |
 | `./install.sh "http://$(scutil --get LocalHostName).local:8001/xiaozhi/ota/"` | On a Mac: uses its name, so the board still finds it when its IP address changes |
+| `./install.sh https://<domain>/xiaozhi/ota/` | Encrypted connection, see [below](#encrypted-connection) |
 
-Pass the address when the detected one is wrong (for example with a VPN on); it must start with `http://` and contain no spaces or quotes. With no board connected, the script builds and stops. With several serial ports, run it in a terminal to choose one.
+Pass the address when the detected one is wrong (for example with a VPN on); it must start with `http://` or `https://` and contain no spaces or quotes. With no board connected, the script builds and stops. With several serial ports, run it in a terminal to choose one.
+
+## Encrypted connection
+
+By default the voice and the token of the board travel unencrypted on the home network. With **Cloudflare** chosen in [Who can open the web page](../README.md#who-can-open-the-web-page), the board can use the same domain. It was not tried yet on a real board.
+
+1. Update the server and check that the page opens at `https://<domain>` from another device.
+2. Connect the board by USB and install the firmware with the domain, in `firmware/`:
+
+   ```bash
+   ./install.sh https://tha.example.com/xiaozhi/ota/
+   ```
+
+   A new board installed from the browser takes the same address as **Custom OTA URL**.
+
+Wi-Fi and pairing are kept, and updates over Wi-Fi keep the address. With `install.sh`, pass it every time. From then on the board talks only to a server with a valid certificate for that name, and never goes back to plain HTTP by itself.
+
+**Before going back to Local**, install the firmware again with the `http://` address, or the board stays disconnected.
 
 ## Update over Wi-Fi
 
@@ -171,7 +189,7 @@ flowchart TB
     B[Board: microphone, speaker, screen]
     S[Server on this computer]
     L[LLM provider]
-    B -- "audio and tools, WebSocket, port 8001" --> S
+    B -- "audio and tools, WebSocket" --> S
     S -- "answer audio, face, tts" --> B
     S -- "questions" --> L
 ```
@@ -185,6 +203,7 @@ The board sends sound and shows what the server says; it reports its state to th
 | Disconnected face, "Can't reach the server" | The server runs (`http://127.0.0.1:8000/health` answers on the computer); the firmware has this computer's current address or its `.local` name; board and computer share the network |
 | Error face, no voice | The server has no API key or the limit is reached. Check Settings on the web page. |
 | Board cannot reach the server, computer is the same | Mac firewall: allow incoming connections for the server on port 8001 (System Settings, Network, Firewall). |
+| Disconnected face only after moving to an `https://` address | The page opens at the same domain from another device; no other server address is saved in the board's Wi-Fi setup page, because that one wins; `docker compose logs server` |
 | Board does not answer over USB, `install.sh` cannot flash | Unplug and replug the cable. Use a cable that carries data, not only power. Then run again. |
 | The page says that the board is in use | Close the serial monitor and other tabs of the page |
 | The page says that the board does not answer | Unplug it, hold BOOT while you plug it back in, and try again |
