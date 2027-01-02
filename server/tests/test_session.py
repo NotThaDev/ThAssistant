@@ -317,6 +317,57 @@ async def test_empty_transcript_resumes_listening(url, fakes):
     await c.ws.close()
 
 
+def heard(monkeypatch, *texts):
+    """Speech to text that takes a moment and gives these texts, one for each call."""
+    left = iter(texts)
+
+    async def transcribe(audio):
+        await asyncio.sleep(0.2)
+        return next(left)
+
+    monkeypatch.setattr(stt, "transcribe", transcribe)
+
+
+@pytest.mark.parametrize("first", ["Ehi Thavis.", "Eight days.", ""])
+async def test_question_in_the_same_burst_as_the_wake_word_or_a_noise(url, monkeypatch, first):
+    heard(monkeypatch, first, "raccontami una storia")
+    c = await connect(url)
+    await c.listen()
+    await c.say()  # the end of the wake word and a pause
+    await c.say()  # the question, which arrives before the first text is ready
+    await asyncio.sleep(0.5)
+    await c.ws.send(QUIET)  # the board never stops sending
+    assert (await c.until("stt"))["text"] == "raccontami una storia"
+    await c.until("tts", "stop")
+    assert [m["content"] for m in await db.get_history("dev") if m["role"] == "user"] == ["raccontami una storia"]
+    await c.ws.close()
+
+
+async def test_only_the_wake_word_is_not_answered(url, monkeypatch):
+    heard(monkeypatch, "Hey Davis.")
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    assert (await c.until("llm"))["emotion"] == "thinking"
+    assert (await c.until("llm"))["emotion"] == "neutral"
+    assert await c.drain() == []
+    assert await db.get_history("dev") == []
+    await c.ws.close()
+
+
+async def test_audio_after_a_question_is_not_kept(url, monkeypatch):
+    heard(monkeypatch, "raccontami una storia", "never asked")
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.say()  # while the question is written down
+    await c.until("tts", "stop")
+    await c.listen()
+    await c.ws.send(QUIET)
+    assert await c.drain() == []
+    await c.ws.close()
+
+
 async def test_missing_key(url, monkeypatch):
     monkeypatch.setattr(settings, "llm_api_key", None)
     c = await connect(url)

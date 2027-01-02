@@ -6,6 +6,7 @@ import logging
 import re
 import time
 import uuid
+from collections import deque
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -25,6 +26,7 @@ IDLE_POLL = 1.0
 FRAME_SECONDS = 0.06
 VIEW_SECONDS = 30  # a dashboard that only goes with an answer; one asked for by name stays open
 LEVEL_TOOLS = {"volume": "self.audio_speaker.set_volume", "brightness": "self.screen.set_brightness"}  # xiaozhi's own tools
+KEPT_FRAMES = 500  # audio kept during speech to text: 30 s, as long as the longest question
 LEAD_FRAMES = 5  # the board queue holds 20
 NEVER_MS = 3_600_000  # manual mode: silence never ends the utterance, only the 30 s cap does
 HISTORY_LIMIT = 6  # messages sent to the model: enough for the follow-up questions, few tokens
@@ -42,6 +44,7 @@ class Session:
         self.listening = False
         self.eou: EndOfUtterance | None = None
         self.listen_since = 0.0
+        self.kept: deque[bytes] | None = None  # packets that arrive during speech to text, for the next listening
         self.decoder = OpusDecoder()
         self.encoder = OpusEncoder()
         self.send_lock = asyncio.Lock()
@@ -180,6 +183,7 @@ class Session:
         # A new instance rather than reset(): the silence threshold depends on the mode.
         self.eou = EndOfUtterance(silence_ms=NEVER_MS) if self.mode == "manual" else EndOfUtterance()
         self.listen_since = time.monotonic()
+        self.kept = None
         self.listening = True
 
     async def _on_text(self, text: str | None) -> None:
@@ -252,14 +256,21 @@ class Session:
 
     async def _on_audio(self, packet: bytes) -> None:
         if not self.listening:
+            if self.kept is not None:
+                self.kept.append(packet)
             return
+        packets = deque([*(self.kept or ()), packet])
+        self.kept = None
         eou = self.eou
-        ended = await asyncio.to_thread(lambda: eou.feed(self.decoder.decode(packet)))
-        if ended and self.listening and eou is self.eou:
-            self._end_utterance()
+        while packets and self.listening and eou is self.eou:
+            ended = await asyncio.to_thread(lambda: eou.feed(self.decoder.decode(packets.popleft())))
+            if ended and self.listening and eou is self.eou:
+                self._end_utterance()
+                self.kept.extend(packets)
 
     def _end_utterance(self) -> None:
         self.listening = False
+        self.kept = deque(maxlen=KEPT_FRAMES)
         self.pipeline = asyncio.create_task(self._run_turn(self.eou.audio))
 
     async def _cancel_pipeline(self) -> None:
@@ -290,6 +301,7 @@ class Session:
                      f"{first - self.turn['end']:.2f}s" if first else "-")
 
     async def _fail(self, err: llm.LLMError) -> None:
+        self.kept = None
         self.error = err
         if isinstance(err, MODEL_ERRORS):
             LAST_MODEL_ERROR[self.device_id] = err
@@ -309,13 +321,15 @@ class Session:
             started = time.monotonic()
             text = await stt.transcribe(audio)
             self.turn["stt"] = time.monotonic() - started
-        if not text:
+        if not text or (audio is not None and intents.only_wake_word(text)):
             await self.send_json({"type": "llm", "emotion": "neutral"})
             if self.mode != "manual":
-                since = self.listen_since
+                since, kept = self.listen_since, self.kept
                 self.listen()  # the board is still listening and will not ask again
                 self.listen_since = since  # a noise is not a question: it must not keep the conversation open
+                self.kept = kept  # may already hold the question: the next packet brings it in
             return
+        self.kept = None
         intent = intents.match(text)
         if intent:
             await self.send_json({"type": "stt", "text": text})

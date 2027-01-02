@@ -141,8 +141,8 @@ The conversations already saved stay visible and can be marked. Their wake-ups a
 
 | File | Change |
 |---|---|
-| `firmware/xiaozhi.patch`, `application.cc` | On the wake word, in this order: empty the queues, start the voice processing, play the sound. The order matters, because starting the voice processing clears the sounds. A flag `hold_audio_` stops the main loop from taking audio out of the queue, or it would try to send it before the connection exists and throw it away. The code that starts listening always runs when the flag is set, sends the "listen" message, does not start the voice processing again, clears the flag and wakes the loop up. Going back to idle for any reason, such as an error, a disconnection or a cancel, clears the flag and the queue |
-| `firmware/xiaozhi.patch`, `audio_service` | While the audio waits, the queue holds about 5 seconds and refuses new audio when it is full, instead of dropping the oldest |
+| `firmware/xiaozhi.patch`, `application.cc` | On the wake word, in this order: empty the queues, start the voice processing, play the sound. The order matters, because starting the voice processing clears the sounds. The pause of 0.12 seconds for the microphone is skipped, because it is already on. A flag `hold_audio_` stops the main loop from taking audio out of the queue, or it would try to send it before the connection exists and throw it away. The code that starts listening always runs when the flag is set, sends the "listen" message, does not start the voice processing again, clears the flag and wakes the loop up. Going back to idle for any reason, such as an error, a disconnection or a cancel, clears the flag and the queue |
+| `firmware/xiaozhi.patch`, `audio_service` | The queue holds about 5 seconds instead of 2.4. While the audio waits it refuses new audio when it is full, instead of dropping the oldest |
 | `firmware/xiaozhi.patch`, `custom_wake_word.cc` | The interval becomes 6 seconds. The level is raised in `FeedSamples`, before MultiNet only, up to 30 times and less when the sound is loud, so that a voice near the board is not clipped. The other settings, such as the gain of the chip, would change the audio for the server too |
 | `firmware/boards/tha-freenove-2.8/config.json`, `scripts/build_default_assets.py` in the patch | "Ehi Thavis" as the word shown, `hey davis` as the phrase, threshold 0.04, interval of 6 seconds |
 | `server/app/intents.py`, `session.py` | "Ehi Thavis" is accepted before a command, like "Thavis" today. A text with only the wake word, also misheard, is treated like a noise. Audio that arrives while the server writes down a text is kept: if that text was a noise or only the wake word, the kept audio goes into the next listening. Today it is thrown away, and with a burst it could be the question itself |
@@ -171,9 +171,9 @@ Each one ends with a check. Tasks 1, 4 and 7 need the user and the board, task 2
    1. Firmware with "Ehi Thavis" and the settings above; "Ehi Thavis" accepted by the server in front of a command; docs.
    2. With the user: "Ehi Thavis" 20 times at 2 metres and once very near the board, then normal use. If Tha wakes up by itself too often, the threshold goes to 0.04. When the History page is ready, it counts the wake-ups, the ones without a question and the probable misses; until then the user does. The words said right after the wake word are still lost, because that part comes in task 5.
    3. Once the board tells the server about each wake-up, ten of them, while idle, during an answer and with the timer ringing, must all be on the History page.
-5. **Firmware**: the message of each wake-up with the near misses, and the audio kept from the wake word on. `./install.sh --build-only` passes.
-6. **Server**, with tests: only the wake word; the wake word, a pause of 0.9 seconds and then the question, all in one burst; the wake word and a question together.
-7. **On the board, with the user**: the numbers of "Done when", 10 questions in one breath with the sound and 10 without, a wake-up during an answer, one with the timer ringing, the server off while waking, the connection cut while waking. Free memory is compared with today.
+5. **Firmware**: the message of each wake-up with the near misses, and the audio kept from the wake word on. `./install.sh --build-only` passes. The kept audio is done, in a PR of its own; the message belongs to the History page.
+6. **Done. Server**, with tests: only the wake word; the wake word, a pause of 0.9 seconds and then the question, all in one burst; the wake word and a question together.
+7. **On the board, with the user**: the numbers of "Done when", 10 questions in one breath with the sound and 10 without (volume at 0 from the Board page, and the questions read in the History page), a wake-up during an answer, one with the timer ringing, the server off while waking, the connection cut while waking. Free memory is compared with today.
 8. **Docs**, with the new wake word everywhere, and step 5 closed in the roadmap if the numbers are reached.
 
 ## Errors
@@ -192,7 +192,7 @@ Each one ends with a check. Tasks 1, 4 and 7 need the user and the board, task 2
 - **Other open PRs change the firmware too**: updates over Wi-Fi, encryption for the board, control of the computer. The code starts from `main` after the user says which ones go first. The user's board must keep the version that it has, plus this change.
 - **The numbers of the page can mislead** when they are few or the user marks only the wrong answers. That is why the number of marked answers is always shown.
 - **The live server runs a version with other open PRs.** For the trial, the History page is joined to that version, and the user confirms before it is replaced.
-- **More memory** for the queue, in PSRAM: 5 seconds of compressed audio are a few tens of kB.
+- **More memory** for the queue, in PSRAM: 5 seconds are 83 packets, and each one keeps the whole buffer of the encoder, not only the compressed audio. How much it is must be measured on the board.
 - **The patch grows.** It is tied to one version of xiaozhi, as today.
 
 ## Out of scope

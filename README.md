@@ -171,7 +171,7 @@ cd firmware
 ./install.sh
 ```
 
-Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The web page can install it too, with no script: [Install from the browser](docs/firmware.md#install-from-the-browser). The wake word is "Thavis", said like "Davis".
+Then connect it to your Wi-Fi and pair it from the web page: [Tha on the board](docs/firmware.md) explains every step. The web page can install it too, with no script: [Install from the browser](docs/firmware.md#install-from-the-browser). The wake word is "Ehi Thavis", with "Thavis" said like "Davis".
 
 Later updates need no cable. The page installs the latest release, or builds and installs the code of this repository: [Update over Wi-Fi](docs/firmware.md#update-over-wi-fi).
 

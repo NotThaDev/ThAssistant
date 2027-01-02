@@ -1,12 +1,15 @@
+import asyncio
 import hashlib
+import json
 import time
 
 import numpy as np
 import pytest
 
 from app import stt, tts
-from app.audio import EndOfUtterance, resample
+from app.audio import EndOfUtterance, OpusEncoder, resample
 from app.download import fetch
+from app.session import Session
 
 ITALIAN = "Ciao, mi chiamo Tha. Che tempo fa oggi?"
 ENGLISH = "Hi, I'm Tha. It is fourteen degrees and clear outside."
@@ -66,6 +69,39 @@ async def test_kokoro_speech_is_detected_and_transcribed(language, sentence, wor
     text = (await stt.transcribe(audio)).lower()
     for word in words:
         assert word in text, text
+
+
+@pytest.mark.parametrize("pause", [0.9, 0])
+async def test_wake_word_and_question_in_one_burst(test_db, pause):
+    """The board sends at once what it kept while it connected: the texts are the ones of real time."""
+    class Board:
+        def __init__(self):
+            self.messages = []
+
+        async def send_text(self, text):
+            self.messages.append(json.loads(text))
+
+        async def send_bytes(self, packet):
+            pass
+
+        def texts(self):
+            return [m["text"] for m in self.messages if m["type"] == "stt"]
+
+    wake, question = [await tts.synthesize(s, "en") for s in ("Hey Davis.", "What time is it?")]
+    audio = np.concatenate([wake, np.zeros(int(pause * 24000), np.int16), question, np.zeros(36000, np.int16)])
+    silence = OpusEncoder().encode(np.zeros(1440, np.int16))[0]
+    board = Board()
+    session = Session(board, "dev")
+    session.listen()
+    for packet in OpusEncoder().encode(audio):
+        await session._on_audio(packet)
+    started = time.monotonic()
+    while not board.texts() and time.monotonic() - started < 20:
+        await session._on_audio(silence)  # then live audio, in real time
+        await asyncio.sleep(0.06)
+    session.pipeline.cancel()
+    await asyncio.wait([session.pipeline])
+    assert len(board.texts()) == 1 and "what time is it" in board.texts()[0].lower(), board.texts()
 
 
 async def test_long_speech_is_not_cut():
