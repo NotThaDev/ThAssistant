@@ -18,6 +18,7 @@ export interface WeatherCity {
 
 export interface Settings {
   language: string;
+  spoken_language: string;
   llm: { base_url: string; model: string; key: { source: KeySource; last4: string | null } };
   weather: WeatherCity;
   presets: Preset[];
@@ -25,6 +26,7 @@ export interface Settings {
 
 export interface SettingsUpdate {
   language?: string;
+  spoken_language?: string;
   llm?: { base_url: string; model: string; api_key?: string | null }; // null removes the saved key
   weather?: WeatherCity;
 }

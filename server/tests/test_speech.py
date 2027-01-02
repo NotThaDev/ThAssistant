@@ -100,6 +100,25 @@ def test_text_in_another_alphabet_is_kept_when_there_is_no_latin_one(monkeypatch
     assert stt._transcribe(np.ones(10, dtype=np.float32)) == "Фермай таймер."
 
 
+@pytest.mark.parametrize("texts, expected, reads", [
+    (["Ferma il timer."], "Ferma il timer.", 1),
+    (["Fair made time.", "Ferma il timer."], "Ferma il timer.", 2),
+    (["Fair made time.", "Fairment of"], "Fair made time.", 2),
+    (["Fair made time.", ""], "Fair made time.", 2),
+    ([""], "", 1),
+])
+def test_a_refused_text_is_read_again_louder(monkeypatch, texts, expected, reads):
+    peaks = []
+
+    def read(audio):
+        peaks.append(float(np.abs(audio).max()))
+        return texts[len(peaks) - 1]
+
+    monkeypatch.setattr(stt, "_read", read)
+    assert stt._transcribe(np.full(10, 0.01, dtype=np.float32), lambda text: text.startswith("Ferma")) == expected
+    assert peaks == pytest.approx([0.01, 0.3][:reads])
+
+
 async def test_transcribe_silence_returns_empty_string():
     assert await stt.transcribe(np.zeros(3 * 16000, dtype=np.float32)) == ""
 

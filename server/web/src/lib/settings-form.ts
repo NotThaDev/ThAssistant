@@ -4,10 +4,11 @@ import type { Message } from './message.ts';
 
 export const OTHER = '__other__'; // select value for "Other…": the name is typed by hand
 
-export type Form = { language: string; base_url: string; model: string; api_key: string; city: string };
+export type Form = { language: string; spoken_language: string; base_url: string; model: string; api_key: string; city: string };
 
 export const FIELD_ERRORS: Record<string, string> = {
   language: 'Choose English or Italian.',
+  spoken_language: 'Choose any language or only Italian.',
   'llm.base_url': 'Enter an http or https address, without user name, query or fragment.',
   'llm.model': 'Enter a model name of 1 to 200 characters.',
   'llm.api_key': 'Keys are printable ASCII without spaces, up to 500 characters.',
@@ -39,6 +40,7 @@ export function cityTyped(form: Form, saved: Settings, picked: WeatherCity | nul
 export function isDirty(form: Form, saved: Settings, picked: WeatherCity | null) {
   return (
     form.language !== saved.language ||
+    form.spoken_language !== saved.spoken_language ||
     normalizeUrl(form.base_url) !== normalizeUrl(saved.llm.base_url) ||
     form.model.trim() !== saved.llm.model.trim() ||
     form.api_key.trim() !== '' ||
@@ -63,6 +65,7 @@ export function buildUpdate(form: Form, saved: Settings, picked: WeatherCity | n
   const model = form.model.trim();
   const key = form.api_key.trim();
   if (form.language !== saved.language) body.language = form.language;
+  if (form.spoken_language !== saved.spoken_language) body.spoken_language = form.spoken_language;
   if (url !== normalizeUrl(saved.llm.base_url) || model !== saved.llm.model.trim() || key) {
     body.llm = key ? { base_url: url, model, api_key: key } : { base_url: url, model };
   }

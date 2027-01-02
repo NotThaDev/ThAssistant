@@ -18,12 +18,13 @@ import type { Preset, Settings } from './settings.ts';
 
 const saved: Settings = {
   language: 'en',
+  spoken_language: 'any',
   llm: { base_url: 'https://api.example.com/v1', model: 'm1', key: { source: 'db', last4: 'abcd' } },
   weather: { city: 'Rome', lat: 41.9, lon: 12.5 },
   presets: [],
 };
 
-const base: Form = { language: 'en', base_url: 'https://api.example.com/v1', model: 'm1', api_key: '', city: 'Rome' };
+const base: Form = { language: 'en', spoken_language: 'any', base_url: 'https://api.example.com/v1', model: 'm1', api_key: '', city: 'Rome' };
 const form = (over: Partial<Form> = {}): Form => ({ ...base, ...over });
 
 const presets: Preset[] = [
@@ -77,6 +78,12 @@ test('buildUpdate returns an empty body when nothing changed', () => {
 
 test('buildUpdate sends only the language that changed', () => {
   assert.deepEqual(buildUpdate(form({ language: 'it' }), saved, null), { language: 'it' });
+});
+
+test('the spoken language is a change of its own', () => {
+  const edited = form({ spoken_language: 'italian' });
+  assert.equal(isDirty(edited, saved, null), true);
+  assert.deepEqual(buildUpdate(edited, saved, null), { spoken_language: 'italian' });
 });
 
 test('buildUpdate sends base_url, model and api_key when a new key is typed', () => {

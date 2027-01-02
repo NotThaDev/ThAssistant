@@ -160,6 +160,15 @@ async def test_422_names_fields_and_never_echoes_values(client):
     assert r.json() == {"error": "invalid_input", "fields": ["language"]}
 
 
+async def test_spoken_language(client):
+    await login(client)
+    assert (await client.get("/api/settings")).json()["spoken_language"] == "any"
+    r = await client.put("/api/settings", json={"spoken_language": "italian"}, headers=ORIGIN)
+    assert r.json()["spoken_language"] == "italian"
+    r = await client.put("/api/settings", json={"spoken_language": "it"}, headers=ORIGIN)
+    assert r.json() == {"error": "invalid_input", "fields": ["spoken_language"]}
+
+
 async def test_old_page_speech_language_is_ignored(client):
     await login(client)
     r = await client.put("/api/settings", json={"speech_language": "it"}, headers=ORIGIN)

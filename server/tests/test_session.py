@@ -49,7 +49,7 @@ class Fakes:
         self.tool_result = None
         self.seconds = SENTENCE
 
-    async def transcribe(self, audio):
+    async def transcribe(self, audio, accept=None):
         return self.text
 
     async def synthesize(self, sentence, language):
@@ -314,6 +314,55 @@ async def test_empty_transcript_resumes_listening(url, fakes):
     fakes.text = "ciao"
     await c.say()
     assert (await c.until("stt"))["text"] == "ciao"
+    await c.ws.close()
+
+
+async def test_italian_only_asks_to_repeat_once(url, fakes, test_db):
+    await db.save_settings({"spoken_language": "italian"})
+    unclear = TEXTS["en"]["fallback"]
+    fakes.text = "Get a song."
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    assert " ".join(c.sentences()) == unclear
+    assert "stt" not in c.kinds() and await db.get_turns("dev", None, 10) == []
+    # The second in a row is a noise: Tha does not answer people who talk near it for ever.
+    await c.listen()
+    await c.say()
+    assert (await c.until("llm"))["emotion"] == "thinking"
+    assert (await c.until("llm"))["emotion"] == "neutral"
+    assert await c.drain() == []
+    # A question that is understood starts the count again.
+    fakes.text = "Quanti anni hai?"
+    await c.say()
+    await c.until("tts", "stop")
+    fakes.text = "Get a song."
+    await c.listen()
+    await c.say()
+    await c.until("tts", "stop")
+    assert " ".join(c.sentences()).count(unclear) == 2
+    await c.ws.close()
+
+
+@pytest.mark.parametrize("spoken, text", [("any", "Get a song."), ("italian", "what time is it"), ("italian", "Apri Netflix")])
+async def test_accepted_texts_get_an_answer(url, fakes, test_db, spoken, text):
+    await db.save_settings({"spoken_language": spoken})
+    fakes.text = text
+    c = await connect(url)
+    await c.listen()
+    await c.say()
+    assert (await c.until("stt"))["text"] == text
+    await c.until("tts", "stop")
+    await c.ws.close()
+
+
+async def test_written_question_is_never_checked(url, fakes, registered, test_db):
+    await db.save_settings({"spoken_language": "italian"})
+    c = await connect(url)
+    await c.listen()
+    await live.session_of("dev").ask("Get a song.")
+    assert (await c.until("stt"))["text"] == "Get a song."
     await c.ws.close()
 
 
@@ -920,7 +969,7 @@ async def test_text_while_speaking_cuts_and_waits_for_listen_start(url, fakes, r
 async def test_text_while_thinking_replaces_the_turn(url, fakes, registered, monkeypatch):
     gate = asyncio.Event()
 
-    async def slow(audio):
+    async def slow(audio, accept=None):
         await gate.wait()
         return "primo"
 
@@ -938,7 +987,7 @@ async def test_text_while_thinking_replaces_the_turn(url, fakes, registered, mon
 async def test_state_follows_the_conversation(url, registered, monkeypatch):
     gate = asyncio.Event()
 
-    async def slow(audio):
+    async def slow(audio, accept=None):
         await gate.wait()
         return "raccontami una storia"
 

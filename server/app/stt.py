@@ -2,6 +2,7 @@ import asyncio
 import copy
 import os
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -60,7 +61,7 @@ def load():
     _latin = _only_latin(_model)
 
 
-def _transcribe(audio: np.ndarray) -> str:
+def _read(audio: np.ndarray) -> str:
     audio = speech_only(audio)
     # The language is recognized by the model, which cannot be told which one to expect.
     if not len(audio):
@@ -69,9 +70,24 @@ def _transcribe(audio: np.ndarray) -> str:
     return _latin.recognize(audio, sample_rate=RATE_IN).strip() or _model.recognize(audio, sample_rate=RATE_IN).strip()
 
 
-async def transcribe(audio: np.ndarray) -> str:
+def _louder(audio: np.ndarray) -> np.ndarray:
+    peak = float(np.abs(audio).max(initial=0))
+    return audio * min(0.3 / peak, 60) if peak else audio
+
+
+def _transcribe(audio: np.ndarray, accept: Callable[[str], bool] | None = None) -> str:
+    text = _read(audio)
+    if not text or accept is None or accept(text):
+        return text
+    # Louder always would lose some sentences that are fine now: only for a second try.
+    again = _read(_louder(audio))
+    return again if again and accept(again) else text
+
+
+async def transcribe(audio: np.ndarray, accept: Callable[[str], bool] | None = None) -> str:
+    """When `accept` refuses the text, the audio is read again. The result can still be a text that it refuses."""
     await _lock.acquire()
     # Cancelling the caller does not stop the thread: release the lock only when it ends.
-    work = asyncio.ensure_future(asyncio.to_thread(_transcribe, audio))
+    work = asyncio.ensure_future(asyncio.to_thread(_transcribe, audio, accept))
     work.add_done_callback(lambda _: _lock.release())
     return await asyncio.shield(work)
